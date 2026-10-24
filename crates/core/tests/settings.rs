@@ -46,6 +46,12 @@ fn the_settings_file_round_trips_and_ignores_what_it_does_not_know() {
     Settings::default().save(&file).unwrap();
     let parsed = Settings::parse("# a comment\nnonsense line\nfuture_key = 3\n  session_folder =  /Volumes/Big/ws  \n");
     assert_eq!(parsed.session_folder, Some(PathBuf::from("/Volumes/Big/ws")));
+    let context_off = Settings { context_channels: false, ..Settings::default() };
+    context_off.save(&file).unwrap();
+    assert_eq!(Settings::load(&file), context_off, "context_channels=off round trips");
+    assert!(parsed.context_channels, "context-sensitive channel selection is on unless turned off");
+    assert!(!Settings::parse("context_channels = off\n").context_channels);
+    assert!(Settings::parse("context_channels = on\n").context_channels);
 }
 
 #[test]

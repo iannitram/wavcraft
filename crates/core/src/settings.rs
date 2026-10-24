@@ -3,7 +3,7 @@
 //! Settings live in a small text file, `settings.txt` in the system's config folder under
 //! `wavcraft` (`%APPDATA%\wavcraft` on Windows, `~/Library/Application Support/wavcraft` on a
 //! Mac, `~/.config/wavcraft` on Linux): one `key = value` per line, `#` for comments. Today it
-//! holds `session_folder` and `hidden_panels`.
+//! holds `session_folder`, `hidden_panels`, and `context_channels`.
 //!
 //! The **session folder** is where opening a file writes its session store (one subfolder per
 //! open file). The first of these that is set wins: the `--session-dir` command-line flag, the
@@ -23,15 +23,25 @@ pub const HOW_TO_CHANGE: &str = "File › Session Folder… in WavCraft, or the 
 
 const KEY_SESSION_FOLDER: &str = "session_folder";
 const KEY_HIDDEN_PANELS: &str = "hidden_panels";
+const KEY_CONTEXT_CHANNELS: &str = "context_channels";
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
 
 /// What the settings file holds.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     /// Where session stores go (`None`: the default).
     pub session_folder: Option<PathBuf>,
     /// Ids of the panels the person hid (`crate::panels`); a panel not listed is shown.
     pub hidden_panels: Vec<String>,
+    /// Context-sensitive channel editing: a drag near the top or bottom of a stereo file selects
+    /// one channel (default on).
+    pub context_channels: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { session_folder: None, hidden_panels: Vec::new(), context_channels: true }
+    }
 }
 
 impl Settings {
@@ -67,6 +77,7 @@ impl Settings {
             match key.trim() {
                 KEY_SESSION_FOLDER => s.session_folder = (!value.is_empty()).then(|| PathBuf::from(value)),
                 KEY_HIDDEN_PANELS => s.hidden_panels = value.split(',').map(str::trim).filter(|v| !v.is_empty()).map(String::from).collect(),
+                KEY_CONTEXT_CHANNELS => s.context_channels = !matches!(value.to_ascii_lowercase().as_str(), "off" | "false" | "no" | "0"),
                 _ => {}
             }
         }
@@ -83,6 +94,8 @@ impl Settings {
             out.push_str("# hidden_panels: ids of panels hidden in the Window menu, comma separated (empty: all shown).\n");
             out.push_str(&format!("{KEY_HIDDEN_PANELS} = {}\n", self.hidden_panels.join(",")));
         }
+        out.push_str("# context_channels: on/off. A drag near the top or bottom of a stereo file selects one channel.\n");
+        out.push_str(&format!("{KEY_CONTEXT_CHANNELS} = {}\n", if self.context_channels { "on" } else { "off" }));
         out
     }
 
