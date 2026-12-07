@@ -76,6 +76,8 @@ pub struct Palette {
     pub selection: Color32,
     /// The playhead line.
     pub playhead: Color32,
+    /// Large transport timecode readout (cyan in dark/studio, LED green in classic).
+    pub timecode: Color32,
     /// The spectral band's fill and outline.
     pub band_fill: Color32,
     pub band_outline: Color32,
@@ -123,6 +125,7 @@ pub static DARK: Palette = Palette {
     range_fill: Color32::from_rgba_premultiplied(24, 31, 50, 50),
     selection: Color32::from_rgba_premultiplied(70, 90, 130, 90),
     playhead: Color32::from_rgb(250, 250, 250),
+    timecode: Color32::from_rgb(76, 198, 224),
     band_fill: Color32::from_rgba_premultiplied(60, 70, 20, 60),
     band_outline: Color32::from_rgb(240, 220, 90),
     marker: Color32::from_rgb(240, 190, 70),
@@ -162,6 +165,7 @@ pub static LIGHT: Palette = Palette {
     range_fill: Color32::from_rgba_premultiplied(6, 16, 33, 40),
     selection: Color32::from_rgba_premultiplied(40, 70, 140, 70),
     playhead: Color32::from_rgb(20, 20, 20),
+    timecode: Color32::from_rgb(16, 118, 152),
     band_fill: Color32::from_rgba_premultiplied(40, 60, 20, 50),
     band_outline: Color32::from_rgb(150, 120, 0),
     marker: Color32::from_rgb(170, 110, 0),
@@ -201,6 +205,7 @@ pub static STUDIO: Palette = Palette {
     range_fill: Color32::from_rgba_premultiplied(28, 62, 108, 64),
     selection: Color32::from_rgba_premultiplied(54, 118, 186, 96),
     playhead: Color32::from_rgb(255, 255, 255),
+    timecode: Color32::from_rgb(56, 196, 232),
     band_fill: Color32::from_rgba_premultiplied(48, 74, 24, 64),
     band_outline: Color32::from_rgb(244, 218, 78),
     marker: Color32::from_rgb(244, 194, 66),
@@ -241,6 +246,7 @@ pub static CLASSIC: Palette = Palette {
     range_fill: Color32::from_rgba_premultiplied(24, 80, 48, 80),
     selection: Color32::from_rgba_premultiplied(185, 215, 200, 110),
     playhead: Color32::from_rgb(255, 255, 96),
+    timecode: Color32::from_rgb(0, 232, 64),
     band_fill: Color32::from_rgba_premultiplied(50, 90, 20, 72),
     band_outline: Color32::from_rgb(255, 240, 64),
     marker: Color32::from_rgb(255, 204, 0),
@@ -352,9 +358,10 @@ pub fn visuals_for(set: ThemeSet) -> egui::Visuals {
             v.code_bg_color = Color32::from_rgb(232, 228, 220);
             v.window_corner_radius = CornerRadius::ZERO;
             v.window_stroke = Stroke::new(1.0, border);
-            v.override_text_color = Some(Color32::from_rgb(16, 16, 16));
+            let ink = Color32::from_rgb(16, 16, 16);
             for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
                 w.corner_radius = CornerRadius::ZERO;
+                w.fg_stroke = Stroke::new(1.0, ink);
             }
             v.widgets.noninteractive.bg_fill = chrome;
             v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
@@ -445,6 +452,13 @@ pub struct Metrics {
     /// Width of the menu button in an editor panel.
     pub panel_menu_button_width: f32,
     pub panel_menu_button_height: f32,
+    /// Studio workbench layout dimensions.
+    pub studio_left_width: f32,
+    pub studio_bottom_height: f32,
+    pub studio_selection_width: f32,
+    pub studio_transport_height: f32,
+    pub studio_timecode_size: f32,
+    pub studio_mt_nav_height: f32,
 }
 
 /// The sizes as drawn with Large controls off.
@@ -492,6 +506,12 @@ pub const DEFAULT_METRICS: Metrics = Metrics {
     divider_corner_hit_size: 20.0,
     panel_menu_button_width: 26.0,
     panel_menu_button_height: 20.0,
+    studio_left_width: 245.0,
+    studio_bottom_height: 92.0,
+    studio_selection_width: 290.0,
+    studio_transport_height: 32.0,
+    studio_timecode_size: 20.0,
+    studio_mt_nav_height: 28.0,
 };
 
 /// The least size of a touch target with Large controls on (M4).
@@ -572,6 +592,7 @@ mod tests {
             ("range_fill", p.range_fill),
             ("selection", p.selection),
             ("playhead", p.playhead),
+            ("timecode", p.timecode),
             ("band_fill", p.band_fill),
             ("band_outline", p.band_outline),
             ("marker", p.marker),

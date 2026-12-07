@@ -168,7 +168,7 @@ impl PrefPage {
 /// What a click in the Preferences dialog asks for (carried out after the dialog is drawn).
 enum PrefAction {
     Set(&'static str, String),
-    LookPreset(settings::Theme, settings::SpecPalette),
+    LookPreset(settings::Theme, settings::LayoutStyle, settings::SpecPalette),
     ChooseSessionFolder,
     ChooseRecordingsFolder,
     Preset(&'static str, String),
@@ -179,6 +179,28 @@ enum PrefAction {
     CleanUp(u32),
     RefreshUsage,
     ClearMaps,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StudioLeftTop {
+    Files,
+    History,
+    Favorites,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StudioLeftBottom {
+    Markers,
+    Properties,
+    Rack,
+    Match,
+    Findings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StudioCenterTab {
+    Editor,
+    Mixer,
 }
 
 /// The output choice the preferences describe.
@@ -875,6 +897,10 @@ pub struct WaveApp {
     contrast: f32,
     /// The Appearance page's preset name box.
     preset_name: String,
+    /// Active tabs in the Studio workbench layout (two-pane left column + Editor/Mixer center).
+    studio_left_top: StudioLeftTop,
+    studio_left_bottom: StudioLeftBottom,
+    studio_center_tab: StudioCenterTab,
     /// The devices the Audio Hardware page lists (read when the dialog opens or on Refresh).
     devices: Devices,
     /// The device list being read (the system can be slow to answer).
@@ -1206,6 +1232,9 @@ impl WaveApp {
             brightness: 1.0,
             contrast: 1.0,
             preset_name: String::new(),
+            studio_left_top: StudioLeftTop::Files,
+            studio_left_bottom: StudioLeftBottom::Markers,
+            studio_center_tab: StudioCenterTab::Editor,
             devices: Devices::default(),
             devices_rx: None,
             profiles: profiles_path.as_deref().map(ProfileStore::load).unwrap_or_default(),
@@ -1919,16 +1948,23 @@ impl WaveApp {
                         }
                         PrefPage::Appearance => {
                             pref_choice(ui, "Theme", "theme", self.settings.theme.name(), settings::Theme::ALL.iter().map(|c| c.name()), &mut action);
+                            pref_choice(ui, "Window layout", "layout_style", self.settings.layout_style.name(), settings::LayoutStyle::ALL.iter().map(|c| c.name()), &mut action);
                             ui.horizontal_wrapped(|ui| {
                                 ui.label("Quick look:");
-                                for (label, t, sp) in [
-                                    ("Studio Dark", settings::Theme::Studio, settings::SpecPalette::Ember),
-                                    ("Classic Retro", settings::Theme::Classic, settings::SpecPalette::Forest),
-                                    ("Default Dark", settings::Theme::Dark, settings::SpecPalette::Ember),
-                                    ("Default Light", settings::Theme::Light, settings::SpecPalette::Ember),
+                                for (label, t, lay, sp) in [
+                                    ("Studio Dark", settings::Theme::Studio, settings::LayoutStyle::Studio, settings::SpecPalette::Ember),
+                                    ("Classic Retro", settings::Theme::Classic, settings::LayoutStyle::Studio, settings::SpecPalette::Forest),
+                                    ("Default Dark", settings::Theme::Dark, settings::LayoutStyle::Standard, settings::SpecPalette::Ember),
+                                    ("Default Light", settings::Theme::Light, settings::LayoutStyle::Standard, settings::SpecPalette::Ember),
                                 ] {
-                                    if ui.selectable_label(self.settings.theme == t && self.settings.colors == appearance::Colors::default(), label).clicked() {
-                                        action = Some(PrefAction::LookPreset(t, sp));
+                                    if ui
+                                        .selectable_label(
+                                            self.settings.theme == t && self.settings.layout_style == lay && self.settings.colors == appearance::Colors::default(),
+                                            label,
+                                        )
+                                        .clicked()
+                                    {
+                                        action = Some(PrefAction::LookPreset(t, lay, sp));
                                     }
                                 }
                             });
@@ -2141,8 +2177,9 @@ impl WaveApp {
                 self.prefs_usage = None;
                 r
             }
-            Some(PrefAction::LookPreset(t, sp)) => {
+            Some(PrefAction::LookPreset(t, lay, sp)) => {
                 self.settings.theme = t;
+                self.settings.layout_style = lay;
                 self.settings.waveform_colour = settings::WaveColour::Green;
                 self.settings.colors = appearance::Colors::default();
                 self.settings.spec_palette = sp;
@@ -3304,6 +3341,7 @@ impl WaveApp {
         let cur = self.docs.current();
         let busy = self.saving.is_some() || self.making.is_some() || self.save_all.is_some();
         let (mut go, mut open, mut close, mut reveal, mut import, mut unlist) = (None, false, false, false, false, None);
+        let mut insert_mt: Option<PathBuf> = None;
         let columns = self.files.columns.clone();
         egui::ScrollArea::both().max_height((ui.available_height() - 40.0).max(60.0)).show(ui, |ui| {
             egui::Grid::new("files_grid").striped(true).show(ui, |ui| {
@@ -3359,6 +3397,10 @@ impl WaveApp {
                                     go = Some(r.doc);
                                     ui.close();
                                 }
+                                if v1::offered(Feature::Multitrack) && !r.path.is_empty() && ui.button("Insert into Multitrack").clicked() {
+                                    insert_mt = Some(PathBuf::from(&r.path));
+                                    ui.close();
+                                }
                                 if ui.button("Remove from the list").clicked() {
                                     unlist = Some(r.doc);
                                     ui.close();
@@ -3368,6 +3410,10 @@ impl WaveApp {
                         }
                         resp.context_menu(|ui| {
                             go = Some(r.doc);
+                            if v1::offered(Feature::Multitrack) && !r.path.is_empty() && ui.button("Insert into Multitrack").clicked() {
+                                insert_mt = Some(PathBuf::from(&r.path));
+                                ui.close();
+                            }
                             if ui.button("Open…").clicked() {
                                 open = true;
                                 ui.close();
@@ -3441,6 +3487,13 @@ impl WaveApp {
         }
         if reveal && let Err(e) = self.reveal_file(self.docs.current()) {
             self.error = Some(e);
+        }
+        if let Some(path) = insert_mt {
+            self.mtv.show = true;
+            self.studio_center_tab = StudioCenterTab::Editor;
+            if let Err(e) = self.mtv.insert_files_on_tracks(&[path]) {
+                self.error = Some(e);
+            }
         }
     }
 
@@ -4044,6 +4097,458 @@ impl WaveApp {
         self.zone_rects.push((zone, rect));
         if shown.response.contains_pointer() {
             self.hover_next = Some(front);
+        }
+    }
+
+    /// Studio workbench layout: menu bar, single compact toolbar (Waveform / Multitrack switcher,
+    /// tools, quick theme & layout toggle), full-height two-pane left column (Files/History/Favorites
+    /// over Markers/Properties/Effects Rack, no right dock), and full-width center column with
+    /// Editor/Mixer tabs, integrated Timecode/Transport/Zoom bar, and side-by-side Levels +
+    /// Selection/View bottom strip.
+    fn ui_studio(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let m = theme::metrics();
+        egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        self.editor_screen_rect = None;
+        self.toolbar_rect = None;
+        let toolbar = egui::Panel::top("studio-toolbar").show(ui, |ui| self.studio_toolbar(ui));
+        self.toolbar_rect = Some(toolbar.response.rect);
+        egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
+
+        if self.meters.show_stats {
+            let target = self.editor.as_ref().map(|e| {
+                let state = e.history.current().clone();
+                let (range, scope) = if self.selection.is_empty() {
+                    (0..state.len_frames(), "the whole file")
+                } else {
+                    (self.selection.start() as u64..self.selection.end() as u64, "the selection")
+                };
+                (state, range, scope.to_string())
+            });
+            self.meters.stats_window(&ctx, target);
+        }
+        let session_shot = if self.mtv.show {
+            self.mtv.mt.as_ref().and_then(|mt| {
+                let secs =
+                    if self.mtv.transport.is_playing() { self.mtv.transport.position() as f64 / f64::from(mt.rate()) } else { mt.playhead_seconds() };
+                mt.video_at(secs)
+            })
+        } else {
+            None
+        };
+        if let Some(shot) = &session_shot {
+            self.sync_session_video(&shot.path, &ctx);
+        }
+        if self.show_video && self.video.is_some() {
+            let secs = if session_shot.is_some() { session_shot.as_ref().map(|s| s.movie_secs) } else { self.playhead_secs() };
+            if let Some(v) = self.video.as_mut() {
+                if let Some(secs) = secs {
+                    v.follow(secs);
+                }
+                egui::Panel::right("video").default_size(m.video_panel_width).show(ui, |ui| v.ui(ui));
+            }
+        }
+        if self.show_metadata {
+            egui::Panel::right("metadata").default_size(m.metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
+        }
+        self.mtv.dialog_ui(&ctx);
+        self.mtv.props_ui(&ctx);
+        if let Some((track, i)) = self.mtv.edit_request.take() {
+            let r = self.edit_clip_source(track, i, &ctx);
+            self.report(r);
+        }
+        if self.clip_edit.is_some() && !self.mtv.show {
+            egui::Panel::top("clip_edit_bar").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let name = self.clip_edit.as_ref().map(|c| c.name.clone()).unwrap_or_default();
+                    ui.label(format!("Editing the source of clip \u{201c}{name}\u{201d}: its clips change when you return."));
+                    if ui.button("Return to session").clicked() {
+                        let r = self.return_to_session(&ctx).map(|_| ());
+                        self.report(r);
+                    }
+                });
+            });
+        }
+
+        self.tab_rects.clear();
+        self.zone_rects.clear();
+        self.hover_next = None;
+
+        // Left column: stacked two-pane sidebar (no right dock).
+        egui::Panel::left("studio-left").resizable(true).default_size(m.studio_left_width).show(ui, |ui| {
+            self.studio_left_panel(ui);
+        });
+
+        // Main center-right area: Editor/Mixer tabs at top, Transport + Levels/Selection at bottom.
+        let panel_bg = egui::Frame::NONE.fill(ui.visuals().panel_fill);
+        egui::CentralPanel::default().frame(panel_bg).show(ui, |ui| {
+            egui::Panel::top("studio-editor-tabs").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let editor_title = if self.mtv.show {
+                        self.mtv.session_summary().map_or_else(|| "Editor: Multitrack".to_string(), |(name, _, _)| format!("Editor: {name}"))
+                    } else {
+                        self.doc.as_ref().map_or_else(|| "Editor".to_string(), |d| format!("Editor: {}", d.name()))
+                    };
+                    if ui.selectable_label(self.studio_center_tab == StudioCenterTab::Editor, editor_title).clicked() {
+                        self.studio_center_tab = StudioCenterTab::Editor;
+                    }
+                    if v1::offered(Feature::Multitrack) && ui.selectable_label(self.studio_center_tab == StudioCenterTab::Mixer, "Mixer").clicked() {
+                        self.mtv.ensure_session();
+                        self.studio_center_tab = StudioCenterTab::Mixer;
+                    }
+                    if !self.mtv.show && self.docs.len(self.editor.is_some()) > 1 {
+                        ui.separator();
+                        self.doc_tabs(ui);
+                    }
+                });
+            });
+
+            if self.meters.show_levels {
+                let compact = egui::Frame::NONE.fill(ui.visuals().panel_fill).inner_margin(egui::Margin::symmetric(8, 4));
+                egui::Panel::bottom("studio-bottom").frame(compact).exact_size(m.studio_bottom_height).show(ui, |ui| {
+                    egui::Panel::right("studio-selview").frame(compact).exact_size(m.studio_selection_width).show(ui, |ui| {
+                        self.studio_selection_view(ui);
+                    });
+                    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(ui.visuals().panel_fill)).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.strong("Levels");
+                            ui.separator();
+                            self.input_strip(ui);
+                        });
+                        self.meters.panel(ui);
+                    });
+                });
+            }
+
+            egui::Panel::bottom("studio-transport").exact_size(m.studio_transport_height).show(ui, |ui| {
+                self.studio_transport_bar(ui);
+            });
+
+            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                if self.studio_center_tab == StudioCenterTab::Mixer && v1::offered(Feature::Multitrack) {
+                    self.mixer.show(ui, self.mtv.mt.as_mut().map(|mt| &mut mt.session));
+                } else if self.cdv.show {
+                    let current = self.editor.as_ref().map(|e| e.history.current().clone());
+                    let (name, sessions) = (self.doc.as_ref().map(|d| d.name()).unwrap_or_default(), self.sessions.path.clone());
+                    self.cdv.ui(ui, current, &name, &sessions);
+                } else if self.mtv.show {
+                    self.mtv.ui(ui, self.doc.as_ref());
+                } else {
+                    egui::Panel::top("studio-wave-nav").show(ui, |ui| self.navigator(ui));
+                    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                        self.editor(ui);
+                    });
+                    if self.spectral_dirty && !ui.ctx().input(|i| i.pointer.any_down()) {
+                        self.save_spectral_now();
+                    }
+                }
+            });
+        });
+    }
+
+    fn studio_toolbar(&mut self, ui: &mut egui::Ui) {
+        let labels = tool_labels(&self.keymap, cfg!(target_os = "macos"));
+        let mut chosen_action: Option<ActionId> = None;
+        let mut run_save = false;
+        let mut toggle_spectral = false;
+        ui.horizontal(|ui| {
+            let wave_on = !self.mtv.show && !self.cdv.show;
+            if ui.add(egui::Button::new("Waveform").selected(wave_on)).on_hover_text("Single-file Waveform Editor").clicked() {
+                self.mtv.show = false;
+                self.cdv.show = false;
+                self.studio_center_tab = StudioCenterTab::Editor;
+            }
+            if v1::offered(Feature::Multitrack)
+                && ui.add(egui::Button::new("Multitrack").selected(self.mtv.show)).on_hover_text("Multitrack Session Editor").clicked()
+            {
+                self.mtv.ensure_session();
+                self.mtv.show = true;
+                self.cdv.show = false;
+                self.studio_center_tab = StudioCenterTab::Editor;
+            }
+            ui.separator();
+            for (tool, label) in labels {
+                if ui.selectable_label(self.tool == tool, label).clicked() {
+                    self.tool = tool;
+                }
+            }
+            if self.tool == Tool::Marquee {
+                let (mut hz, mut ms) = (self.feather_hz, self.feather_ms);
+                let a = ui.add(egui::DragValue::new(&mut hz).range(0.0..=12_000.0).suffix(" Hz"));
+                let b = ui.add(egui::DragValue::new(&mut ms).range(0.0..=5_000.0).suffix(" ms"));
+                if a.changed() || b.changed() {
+                    (self.feather_hz, self.feather_ms) = (hz, ms);
+                    if let Some((band, _)) = self.band.as_mut() {
+                        (band.feather_hz, band.feather_ms) = (hz, ms);
+                    }
+                }
+            }
+            ui.separator();
+            let mut snap = self.settings.snap.enabled;
+            if ui.toggle_value(&mut snap, "Snap").on_hover_text("Toggle snapping (S)").changed() {
+                self.settings.snap.enabled = snap;
+                let _ = self.save_settings();
+            }
+            let spec_on = self.panels.is_shown("spectral");
+            if ui.add(egui::Button::new("Spectral").selected(spec_on)).on_hover_text("Toggle Spectral Frequency Display (Shift+D)").clicked() {
+                toggle_spectral = true;
+            }
+            ui.separator();
+            if ui.add_enabled(self.editor.is_some(), egui::Button::new("Undo").small()).on_hover_text("Undo (Ctrl+Z)").clicked() {
+                chosen_action = Some(ActionId::Undo);
+            }
+            if ui.add_enabled(self.editor.is_some(), egui::Button::new("Redo").small()).on_hover_text("Redo (Ctrl+Shift+Z)").clicked() {
+                chosen_action = Some(ActionId::Redo);
+            }
+            if ui.add_enabled(self.editor.is_some(), egui::Button::new("Save").small()).on_hover_text("Save (Ctrl+S)").clicked() {
+                run_save = true;
+            }
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Standard Layout").on_hover_text("Switch back to 3-zone dock layout").clicked() {
+                    self.settings.layout_style = settings::LayoutStyle::Standard;
+                    let _ = self.save_settings();
+                }
+                ui.separator();
+                let is_classic = self.settings.theme == settings::Theme::Classic;
+                if ui.selectable_label(is_classic, "Classic").on_hover_text("Retro gray chrome + black canvas + green waveform").clicked() {
+                    self.settings.theme = settings::Theme::Classic;
+                    let _ = self.save_settings();
+                }
+                let is_studio = self.settings.theme == settings::Theme::Studio;
+                if ui.selectable_label(is_studio, "Studio").on_hover_text("Modern dark charcoal studio look").clicked() {
+                    self.settings.theme = settings::Theme::Studio;
+                    let _ = self.save_settings();
+                }
+            });
+        });
+        if toggle_spectral {
+            let next = !self.panels.is_shown("spectral");
+            self.set_panel("spectral", next);
+        }
+        if let Some(id) = chosen_action {
+            let _ = self.run_action(id, ui.ctx());
+        }
+        if run_save {
+            let r = self.save(ui.ctx(), false, None, false);
+            self.report(r);
+        }
+    }
+
+    fn studio_left_panel(&mut self, ui: &mut egui::Ui) {
+        let total_h = ui.available_height();
+        let top_h = (total_h * 0.46).max(theme::metrics().float_min_height);
+        // Top-left pane: Files | History | Favorites
+        ui.allocate_ui(vec2(ui.available_width(), top_h), |ui| {
+            ui.horizontal(|ui| {
+                if ui.selectable_label(self.studio_left_top == StudioLeftTop::Files, "Files").clicked() {
+                    self.studio_left_top = StudioLeftTop::Files;
+                }
+                if ui.selectable_label(self.studio_left_top == StudioLeftTop::History, "History").clicked() {
+                    self.studio_left_top = StudioLeftTop::History;
+                }
+                if ui.selectable_label(self.studio_left_top == StudioLeftTop::Favorites, "Favorites").clicked() {
+                    self.studio_left_top = StudioLeftTop::Favorites;
+                }
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().id_salt("studio-left-top-scroll").auto_shrink([false, false]).show(ui, |ui| match self.studio_left_top {
+                StudioLeftTop::Files => self.files_panel(ui),
+                StudioLeftTop::History => self.history_panel(ui),
+                StudioLeftTop::Favorites => self.studio_favorites_panel(ui),
+            });
+        });
+        ui.separator();
+        // Bottom-left pane: Markers | Properties | Effects Rack (+ Match / Check)
+        ui.horizontal_wrapped(|ui| {
+            for (tab, label) in [
+                (StudioLeftBottom::Markers, "Markers"),
+                (StudioLeftBottom::Properties, "Properties"),
+                (StudioLeftBottom::Rack, "Effects Rack"),
+                (StudioLeftBottom::Match, "Match"),
+                (StudioLeftBottom::Findings, "Check"),
+            ] {
+                if ui.selectable_label(self.studio_left_bottom == tab, label).clicked() {
+                    self.studio_left_bottom = tab;
+                }
+            }
+        });
+        ui.separator();
+        egui::ScrollArea::vertical().id_salt("studio-left-bottom-scroll").auto_shrink([false, false]).show(ui, |ui| match self.studio_left_bottom {
+            StudioLeftBottom::Markers => self.markers_panel(ui),
+            StudioLeftBottom::Properties => self.properties_panel(ui),
+            StudioLeftBottom::Rack => {
+                let can_apply = self.editor.is_some() && self.saving.is_none() && self.running.is_none();
+                let playing = self.player.is_playing();
+                self.rack.show(ui, playing, can_apply);
+            }
+            StudioLeftBottom::Match => self.match_panel(ui),
+            StudioLeftBottom::Findings => self.panel_body("findings", ui),
+        });
+    }
+
+    fn studio_favorites_panel(&mut self, ui: &mut egui::Ui) {
+        let sel = self.selection_range();
+        let mut chosen = None;
+        for f in menus::FAVORITES {
+            let Some(a) = menus::favorite_action(f) else { continue };
+            let enabled = self.editor.as_ref().is_some_and(|e| e.enabled(a.id, &sel)) && self.saving.is_none() && self.running.is_none();
+            if ui.add_enabled(enabled, egui::Button::new(f.label).min_size(vec2(ui.available_width(), 0.0))).clicked() {
+                chosen = Some(a.id);
+            }
+        }
+        if let Some(id) = chosen {
+            if let ActionId::Effect(i) = id {
+                self.open_effect_dialog(i);
+            } else {
+                let _ = self.run_action(id, ui.ctx());
+            }
+        }
+    }
+
+    fn studio_transport_bar(&mut self, ui: &mut egui::Ui) {
+        let m = theme::metrics();
+        let mut chosen: Option<ActionId> = None;
+        ui.horizontal_centered(|ui| {
+            // Left: bright cyan/green monospace timecode readout.
+            let tc = if self.mtv.show {
+                self.mtv.timecode_text()
+            } else {
+                let frame = if self.playhead_live() { self.player.position() } else { self.selection.start() };
+                let rate = self.doc.as_ref().map_or(0, Document::sample_rate);
+                self.time_format.format_with(frame, rate, &self.tempo)
+            };
+            ui.label(egui::RichText::new(tc).monospace().size(m.studio_timecode_size).color(theme::pal().timecode));
+            ui.separator();
+
+            // Center: transport controls (Multitrack or Waveform depending on active editor).
+            if self.mtv.show {
+                if ui.button("|◀").on_hover_text("Move playhead to start").clicked() {
+                    self.mtv.go_start();
+                }
+                let playing = self.mtv.is_playing();
+                if ui.add(egui::Button::new(if playing { "||" } else { "▶" }).selected(playing)).on_hover_text("Play / Pause").clicked() {
+                    self.mtv.toggle_play();
+                }
+                if ui.button("■").on_hover_text("Stop").clicked() {
+                    self.mtv.stop();
+                }
+                if ui.button("▶|").on_hover_text("Move playhead to end").clicked() {
+                    self.mtv.go_end();
+                }
+                let rec = self.mtv.is_recording();
+                let rec_btn = egui::Button::new(egui::RichText::new("Rec").strong().color(theme::pal().alert)).selected(rec);
+                if ui.add(rec_btn).on_hover_text("Record armed tracks").clicked() {
+                    self.mtv.toggle_record();
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button("Fit").on_hover_text("Zoom out full").clicked() {
+                        self.mtv.zoom_fit();
+                    }
+                    if ui.small_button("T+").on_hover_text("Zoom in time").clicked() {
+                        self.mtv.zoom_in();
+                    }
+                    if ui.small_button("T-").on_hover_text("Zoom out time").clicked() {
+                        self.mtv.zoom_out();
+                    }
+                });
+            } else {
+                let enabled = self.doc.is_some() && self.saving.is_none();
+                let t = self.transport;
+                ui.add_enabled_ui(enabled, |ui| {
+                    if ui.button("|◀").on_hover_text("Go to start (Home)").clicked() {
+                        chosen = Some(ActionId::CursorToStart);
+                    }
+                    if ui.button("■").on_hover_text("Stop").clicked() {
+                        chosen = Some(ActionId::Stop);
+                    }
+                    if ui.add(egui::Button::new("▶").selected(t.mode == Mode::Playing)).on_hover_text("Play (Space)").clicked() {
+                        chosen = Some(ActionId::Play);
+                    }
+                    if ui.add(egui::Button::new("||").selected(t.mode == Mode::Paused)).on_hover_text("Pause").clicked() {
+                        chosen = Some(ActionId::Pause);
+                    }
+                    if ui.button("▶|").on_hover_text("Go to end (End)").clicked() {
+                        chosen = Some(ActionId::CursorToEnd);
+                    }
+                    if ui.add(egui::Button::new("Loop").small().selected(t.looping)).on_hover_text("Toggle Loop (Ctrl+L)").clicked() {
+                        chosen = Some(ActionId::ToggleLoop);
+                    }
+                    if ui.add(egui::Button::new("Skip").small().selected(t.skip_selection)).on_hover_text("Skip Selection").clicked() {
+                        chosen = Some(ActionId::ToggleSkipSelection);
+                    }
+                });
+                let rec = self.rec.is_active();
+                let rec_btn = egui::Button::new(egui::RichText::new("Rec").strong().color(theme::pal().alert)).selected(rec);
+                if ui.add(rec_btn).on_hover_text("Record (Shift+Space)").clicked() {
+                    if rec {
+                        self.finish_recording(true, ui.ctx());
+                    } else {
+                        let _ = self.quick_record();
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_enabled_ui(enabled, |ui| {
+                        if ui.small_button("Fit").on_hover_text("Zoom Out Full").clicked() {
+                            chosen = Some(ActionId::ZoomOutFull);
+                        }
+                        if ui
+                            .add_enabled(!self.selection.is_empty(), egui::Button::new("Sel").small())
+                            .on_hover_text("Zoom to Selection (Shift+S)")
+                            .clicked()
+                        {
+                            chosen = Some(ActionId::ZoomToSelection);
+                        }
+                        if ui.small_button("T+").on_hover_text("Zoom In Time (=)").clicked() {
+                            chosen = Some(ActionId::ZoomIn);
+                        }
+                        if ui.small_button("T-").on_hover_text("Zoom Out Time (-)").clicked() {
+                            chosen = Some(ActionId::ZoomOut);
+                        }
+                        if ui.small_button("A+").on_hover_text("Zoom In Amplitude (Alt+=)").clicked() {
+                            chosen = Some(ActionId::ZoomAmpIn);
+                        }
+                        if ui.small_button("A-").on_hover_text("Zoom Out Amplitude (Alt+-)").clicked() {
+                            chosen = Some(ActionId::ZoomAmpOut);
+                        }
+                    });
+                });
+            }
+        });
+        if let Some(id) = chosen {
+            let _ = self.run_action(id, ui.ctx());
+        }
+    }
+
+    fn studio_selection_view(&mut self, ui: &mut egui::Ui) {
+        ui.strong("Selection/View");
+        if self.mtv.show {
+            let (sel, (v0, v1)) = self.mtv.selection_and_view_secs();
+            let (s0, s1) = sel.unwrap_or((self.mtv.playhead_secs(), self.mtv.playhead_secs()));
+            let fmt = |secs: f64| {
+                let s = secs.max(0.0);
+                let mins = (s / 60.0).floor() as u64;
+                format!("{mins}:{:06.3}", s - (mins as f64) * 60.0)
+            };
+            egui::Grid::new("studio-mt-selview").num_columns(4).show(ui, |ui| {
+                ui.label("");
+                ui.weak("Start");
+                ui.weak("End");
+                ui.weak("Duration");
+                ui.end_row();
+                ui.label("Selection");
+                ui.monospace(fmt(s0));
+                ui.monospace(fmt(s1));
+                ui.monospace(fmt((s1 - s0).max(0.0)));
+                ui.end_row();
+                ui.label("View");
+                ui.monospace(fmt(v0));
+                ui.monospace(fmt(v1));
+                ui.monospace(fmt((v1 - v0).max(0.0)));
+                ui.end_row();
+            });
+        } else {
+            self.selection_view_panel(ui);
         }
     }
 
@@ -5403,7 +5908,11 @@ impl WaveApp {
                 Ok(false)
             }
             Command::PlayStop => {
-                self.toggle_play();
+                if self.mtv.show {
+                    self.mtv.toggle_play();
+                } else {
+                    self.toggle_play();
+                }
                 Ok(false)
             }
             Command::Open => {
@@ -6474,6 +6983,12 @@ impl WaveApp {
                     }
                 }
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Studio Layout").on_hover_text("Switch to two-pane left column + full-width editor layout").clicked() {
+                    self.settings.layout_style = settings::LayoutStyle::Studio;
+                    let _ = self.save_settings();
+                }
+            });
         });
         if let Some(item) = chosen
             && let Err(e) = self.run_item(item, ui.ctx(), false)
@@ -11934,6 +12449,12 @@ impl WaveApp {
     }
 
     fn draw_hud(&mut self, ctx: &egui::Context) {
+        if self.mtv.show
+            || self.cdv.show
+            || (self.settings.layout_style == settings::LayoutStyle::Studio && self.studio_center_tab == StudioCenterTab::Mixer)
+        {
+            return;
+        }
         if !actions::hud_visible(self.hud.hidden, self.hud.only_for_selection, !self.selection.is_empty()) {
             return;
         }
@@ -13150,148 +13671,165 @@ impl eframe::App for WaveApp {
                 }
             }
         }
-        let (dropped, hovering, dropped_without_path) = ctx.input(|i| {
+        let (dropped, dropped_all, hovering, dropped_without_path) = ctx.input(|i| {
             (
                 dropped_path(&i.raw.dropped_files),
+                dropped_paths(&i.raw.dropped_files),
                 !i.raw.hovered_files.is_empty(),
                 !i.raw.dropped_files.is_empty() && dropped_path(&i.raw.dropped_files).is_none(),
             )
         });
-        if let Some(path) = dropped {
+        if self.mtv.show && v1::offered(Feature::Multitrack) && !dropped_all.is_empty() {
+            if let Err(e) = self.mtv.insert_files_on_tracks(&dropped_all) {
+                self.error = Some(e);
+            }
+        } else if let Some(path) = dropped {
             self.request_open(vec![path]);
         } else if dropped_without_path {
             self.error = Some("The dropped item has no file path here, so it was not opened (use File › Open)".to_string());
         }
         if hovering {
-            // The OS is carrying a file over the window: say that dropping opens it.
+            // The OS is carrying a file over the window: say what dropping does here.
+            let drop_msg = if self.mtv.show && v1::offered(Feature::Multitrack) {
+                "Drop audio files to insert into Multitrack"
+            } else {
+                "Drop a file to open it"
+            };
             egui::Area::new(egui::Id::new("drop-hint")).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
                 &ctx,
                 |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| ui.heading("Drop a file to open it"));
+                    egui::Frame::popup(ui.style()).show(ui, |ui| ui.heading(drop_msg));
                 },
             );
         }
         self.send_title(&ctx);
 
-        egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
-        if self.docs.len(self.editor.is_some()) > 1 {
-            egui::Panel::top("docs").show(ui, |ui| self.doc_tabs(ui));
-        }
-        self.editor_screen_rect = None;
-        self.toolbar_rect = None;
-        let toolbar = egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
-        self.toolbar_rect = Some(toolbar.response.rect);
-        egui::Panel::top("tools").show(ui, |ui| self.tools_bar(ui));
-        egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
-        if self.meters.show_levels {
-            egui::Panel::bottom("levels").show(ui, |ui| {
-                self.input_strip(ui);
-                self.meters.panel(ui);
-            });
-        }
-        if self.meters.show_stats {
-            let target = self.editor.as_ref().map(|e| {
-                let state = e.history.current().clone();
-                let (range, scope) = if self.selection.is_empty() {
-                    (0..state.len_frames(), "the whole file")
-                } else {
-                    (self.selection.start() as u64..self.selection.end() as u64, "the selection")
-                };
-                (state, range, scope.to_string())
-            });
-            self.meters.stats_window(&ctx, target);
-        }
-        // In the Multitrack view the panel follows the session playhead through the Video track.
-        let session_shot = if self.mtv.show {
-            self.mtv.mt.as_ref().and_then(|m| {
-                let secs =
-                    if self.mtv.transport.is_playing() { self.mtv.transport.position() as f64 / f64::from(m.rate()) } else { m.playhead_seconds() };
-                m.video_at(secs)
-            })
+        if self.settings.layout_style == settings::LayoutStyle::Studio {
+            self.ui_studio(ui);
         } else {
-            None
-        };
-        if let Some(shot) = &session_shot {
-            self.sync_session_video(&shot.path, &ctx);
-        }
-        if self.show_video && self.video.is_some() {
-            let secs = if session_shot.is_some() { session_shot.as_ref().map(|s| s.movie_secs) } else { self.playhead_secs() };
-            if let Some(v) = self.video.as_mut() {
-                if let Some(secs) = secs {
-                    v.follow(secs);
-                }
-                egui::Panel::right("video").default_size(theme::metrics().video_panel_width).show(ui, |ui| v.ui(ui));
+            egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+            if self.docs.len(self.editor.is_some()) > 1 {
+                egui::Panel::top("docs").show(ui, |ui| self.doc_tabs(ui));
             }
-        }
-        if self.show_metadata {
-            egui::Panel::right("metadata").default_size(theme::metrics().metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
-        }
-        if self.show_mixer && v1::offered(Feature::Multitrack) {
-            egui::Panel::bottom("mixer")
-                .resizable(true)
-                .default_size(theme::metrics().mixer_panel_height)
-                .show(ui, |ui| self.mixer.show(ui, self.mtv.mt.as_mut().map(|m| &mut m.session)));
-        }
-        self.mtv.dialog_ui(&ctx);
-        self.mtv.props_ui(&ctx);
-        if let Some((track, i)) = self.mtv.edit_request.take() {
-            let r = self.edit_clip_source(track, i, &ctx);
-            self.report(r);
-        }
-        if self.clip_edit.is_some() && !self.mtv.show {
-            egui::Panel::top("clip_edit_bar").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let name = self.clip_edit.as_ref().map(|c| c.name.clone()).unwrap_or_default();
-                    ui.label(format!("Editing the source of clip \u{201c}{name}\u{201d}: its clips change when you return."));
-                    if ui.button("Return to session").clicked() {
-                        let r = self.return_to_session(&ctx).map(|_| ());
-                        self.report(r);
+            self.editor_screen_rect = None;
+            self.toolbar_rect = None;
+            let toolbar = egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
+            self.toolbar_rect = Some(toolbar.response.rect);
+            egui::Panel::top("tools").show(ui, |ui| self.tools_bar(ui));
+            egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
+            if self.meters.show_levels {
+                egui::Panel::bottom("levels").show(ui, |ui| {
+                    self.input_strip(ui);
+                    self.meters.panel(ui);
+                });
+            }
+            if self.meters.show_stats {
+                let target = self.editor.as_ref().map(|e| {
+                    let state = e.history.current().clone();
+                    let (range, scope) = if self.selection.is_empty() {
+                        (0..state.len_frames(), "the whole file")
+                    } else {
+                        (self.selection.start() as u64..self.selection.end() as u64, "the selection")
+                    };
+                    (state, range, scope.to_string())
+                });
+                self.meters.stats_window(&ctx, target);
+            }
+            // In the Multitrack view the panel follows the session playhead through the Video track.
+            let session_shot = if self.mtv.show {
+                self.mtv.mt.as_ref().and_then(|m| {
+                    let secs = if self.mtv.transport.is_playing() {
+                        self.mtv.transport.position() as f64 / f64::from(m.rate())
+                    } else {
+                        m.playhead_seconds()
+                    };
+                    m.video_at(secs)
+                })
+            } else {
+                None
+            };
+            if let Some(shot) = &session_shot {
+                self.sync_session_video(&shot.path, &ctx);
+            }
+            if self.show_video && self.video.is_some() {
+                let secs = if session_shot.is_some() { session_shot.as_ref().map(|s| s.movie_secs) } else { self.playhead_secs() };
+                if let Some(v) = self.video.as_mut() {
+                    if let Some(secs) = secs {
+                        v.follow(secs);
+                    }
+                    egui::Panel::right("video").default_size(theme::metrics().video_panel_width).show(ui, |ui| v.ui(ui));
+                }
+            }
+            if self.show_metadata {
+                egui::Panel::right("metadata").default_size(theme::metrics().metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
+            }
+            if self.show_mixer && v1::offered(Feature::Multitrack) {
+                egui::Panel::bottom("mixer")
+                    .resizable(true)
+                    .default_size(theme::metrics().mixer_panel_height)
+                    .show(ui, |ui| self.mixer.show(ui, self.mtv.mt.as_mut().map(|m| &mut m.session)));
+            }
+            self.mtv.dialog_ui(&ctx);
+            self.mtv.props_ui(&ctx);
+            if let Some((track, i)) = self.mtv.edit_request.take() {
+                let r = self.edit_clip_source(track, i, &ctx);
+                self.report(r);
+            }
+            if self.clip_edit.is_some() && !self.mtv.show {
+                egui::Panel::top("clip_edit_bar").show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let name = self.clip_edit.as_ref().map(|c| c.name.clone()).unwrap_or_default();
+                        ui.label(format!("Editing the source of clip \u{201c}{name}\u{201d}: its clips change when you return."));
+                        if ui.button("Return to session").clicked() {
+                            let r = self.return_to_session(&ctx).map(|_| ());
+                            self.report(r);
+                        }
+                    });
+                });
+            }
+            self.tab_rects.clear();
+            self.zone_rects.clear();
+            self.hover_next = None;
+            let maximized = self.layout.maximized(&self.panels).filter(|id| panels::is_movable(id)).map(String::from);
+            if let Some(id) = maximized {
+                // One docked panel fills the window; the tab strips are not drawn.
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong(panels::by_id(&id).map_or("", |p| p.title));
+                        if ui.small_button("Restore (`)").clicked() {
+                            self.layout.restore();
+                        }
+                    });
+                    ui.separator();
+                    self.panel_body(&id, ui);
+                    if ui.rect_contains_pointer(ui.max_rect()) {
+                        self.hover_next = panels::by_id(&id).map(|p| p.id);
                     }
                 });
-            });
-        }
-        self.tab_rects.clear();
-        self.zone_rects.clear();
-        self.hover_next = None;
-        let maximized = self.layout.maximized(&self.panels).filter(|id| panels::is_movable(id)).map(String::from);
-        if let Some(id) = maximized {
-            // One docked panel fills the window; the tab strips are not drawn.
-            egui::CentralPanel::default().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.strong(panels::by_id(&id).map_or("", |p| p.title));
-                    if ui.small_button("Restore (`)").clicked() {
-                        self.layout.restore();
+            } else {
+                if self.layout.maximized(&self.panels).is_none() {
+                    self.dock_zone(ui, DockSide::Left);
+                    self.dock_zone(ui, DockSide::Right);
+                    self.dock_zone(ui, DockSide::Bottom);
+                }
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                    if self.cdv.show {
+                        let current = self.editor.as_ref().map(|e| e.history.current().clone());
+                        let (name, sessions) = (self.doc.as_ref().map(|d| d.name()).unwrap_or_default(), self.sessions.path.clone());
+                        self.cdv.ui(ui, current, &name, &sessions);
+                    } else if self.mtv.show {
+                        self.mtv.ui(ui, self.doc.as_ref());
+                    } else {
+                        self.editor(ui);
+                        // The divider or the display options changed: save once the pointer is up.
+                        if self.spectral_dirty && !ui.ctx().input(|i| i.pointer.any_down()) {
+                            self.save_spectral_now();
+                        }
                     }
                 });
-                ui.separator();
-                self.panel_body(&id, ui);
-                if ui.rect_contains_pointer(ui.max_rect()) {
-                    self.hover_next = panels::by_id(&id).map(|p| p.id);
+                if self.layout.maximized(&self.panels).is_none() {
+                    self.dividers(ui);
                 }
-            });
-        } else {
-            if self.layout.maximized(&self.panels).is_none() {
-                self.dock_zone(ui, DockSide::Left);
-                self.dock_zone(ui, DockSide::Right);
-                self.dock_zone(ui, DockSide::Bottom);
-            }
-            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-                if self.cdv.show {
-                    let current = self.editor.as_ref().map(|e| e.history.current().clone());
-                    let (name, sessions) = (self.doc.as_ref().map(|d| d.name()).unwrap_or_default(), self.sessions.path.clone());
-                    self.cdv.ui(ui, current, &name, &sessions);
-                } else if self.mtv.show {
-                    self.mtv.ui(ui, self.doc.as_ref());
-                } else {
-                    self.editor(ui);
-                    // The divider or the display options changed: save once the pointer is up.
-                    if self.spectral_dirty && !ui.ctx().input(|i| i.pointer.any_down()) {
-                        self.save_spectral_now();
-                    }
-                }
-            });
-            if self.layout.maximized(&self.panels).is_none() {
-                self.dividers(ui);
             }
         }
         self.floating_windows(&ctx);
@@ -13455,6 +13993,10 @@ fn history_arrow_target(cursor: usize, len: usize, down: bool) -> Option<usize> 
 /// compositors, #66); then nothing is opened.
 fn dropped_path(files: &[Arc<dyn egui::DroppedFile + Send + Sync>]) -> Option<PathBuf> {
     files.iter().map(|f| f.path()).find(|p| !p.as_os_str().is_empty()).map(std::path::Path::to_path_buf)
+}
+
+fn dropped_paths(files: &[Arc<dyn egui::DroppedFile + Send + Sync>]) -> Vec<PathBuf> {
+    files.iter().map(|f| f.path()).filter(|p| !p.as_os_str().is_empty()).map(std::path::Path::to_path_buf).collect()
 }
 
 /// The paths of a control line: tab-separated when there is a tab, else by spaces.
@@ -14577,6 +15119,43 @@ mod look_tests {
         assert_eq!(theme::pal(), &theme::LIGHT);
 
         theme::set_dark(true);
+    }
+
+    #[test]
+    fn studio_layout_renders_waveform_and_multitrack_without_right_dock() {
+        let _guard = theme::SET_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("wavcraft-studio-layout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
+        let mut app = WaveApp::new(&cc, None, Some(dir.join("sessions")), false);
+        app.settings_path = None;
+        app.recent_path = None;
+        app.settings.theme = settings::Theme::Studio;
+        app.settings.layout_style = settings::LayoutStyle::Studio;
+        let ctx = app.ctx.clone();
+        let mut frame = eframe::Frame::_new_kittest();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0));
+
+        // Waveform frame in Studio layout.
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            <WaveApp as eframe::App>::ui(&mut app, ui, &mut frame);
+        });
+        out.textures_delta.clear();
+        assert!(app.zone_rects.is_empty(), "Studio layout uses two-pane left column and no 3-zone right dock");
+
+        // Multitrack frame with 6 tracks in Studio layout.
+        app.mtv.ensure_session();
+        app.mtv.show = true;
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            <WaveApp as eframe::App>::ui(&mut app, ui, &mut frame);
+        });
+        out.textures_delta.clear();
+        assert_eq!(app.mtv.mt.as_ref().map(|m| m.track_count()), Some(6));
+        assert_eq!(theme::pal(), &theme::STUDIO);
+
+        theme::set_dark(true);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

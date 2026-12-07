@@ -145,4 +145,9 @@ fn studio_and_classic_themes_round_trip_and_adjust_default_waveform() {
     // An explicit non-green waveform pick always wins over the theme default.
     s.set("waveform_colour", "amber").unwrap();
     assert_eq!(s.waveform_rgb(), WaveColour::Amber.rgb());
+
+    s.set("layout_style", "studio").unwrap();
+    assert_eq!(s.get("layout_style").unwrap(), "studio");
+    assert_eq!(Settings::parse(&s.to_text()).layout_style, wavcraft_core::settings::LayoutStyle::Studio);
+    assert!(s.set("layout_style", "unknown").is_err());
 }

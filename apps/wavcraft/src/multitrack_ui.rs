@@ -17,10 +17,115 @@ use wavcraft_core::multitrack::soundcraft_model::{AutoParam, BitDepthSetting, Ch
 use wavcraft_core::multitrack::{AudioType, ClipProps, MtError, Multitrack, VideoMeta, bit_depth_from_bits, bits_of, parse_track_format};
 use wavcraft_core::session_file;
 
-const HEADER_W: f32 = 230.0;
-const ROW_H: f32 = 64.0;
-const RULER_H: f32 = 20.0;
+const HEADER_W: f32 = 216.0;
+const ROW_H: f32 = 82.0;
+const RULER_H: f32 = 22.0;
 const RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
+const PEAK_BINS_PER_SEC: f32 = 250.0;
+
+/// Cached min/max amplitude peaks per channel for one loaded clip source, for fast clip waveform drawing.
+struct SourcePeaks {
+    channels: usize,
+    frames: usize,
+    sample_rate: u32,
+    bins_per_sec: f32,
+    peaks: Vec<Vec<(f32, f32)>>,
+}
+
+impl SourcePeaks {
+    fn build(buf: &wavcraft_core::multitrack::ModelBuffer) -> SourcePeaks {
+        let channels = buf.channels.len();
+        let frames = buf.frames();
+        let rate = buf.sample_rate.max(1);
+        let frames_per_bin = ((rate as f32 / PEAK_BINS_PER_SEC).round() as usize).max(1);
+        let bin_count = frames.div_ceil(frames_per_bin);
+        let mut peaks = Vec::with_capacity(channels);
+        for ch in &buf.channels {
+            let mut row = Vec::with_capacity(bin_count);
+            for chunk in ch.chunks(frames_per_bin) {
+                let (mut lo, mut hi) = (0.0f32, 0.0f32);
+                for &s in chunk {
+                    lo = lo.min(s);
+                    hi = hi.max(s);
+                }
+                row.push((lo, hi));
+            }
+            peaks.push(row);
+        }
+        SourcePeaks { channels, frames, sample_rate: rate, bins_per_sec: rate as f32 / frames_per_bin as f32, peaks }
+    }
+}
+
+fn format_mt_time(secs: f64) -> String {
+    let s = secs.max(0.0);
+    let mins = (s / 60.0).floor() as u64;
+    let rem = s - (mins as f64) * 60.0;
+    format!("{mins}:{rem:02.0}")
+}
+
+fn format_mt_timecode(secs: f64) -> String {
+    let s = secs.max(0.0);
+    let mins = (s / 60.0).floor() as u64;
+    let rem = s - (mins as f64) * 60.0;
+    format!("{mins}:{rem:06.3}")
+}
+
+fn brighten_wave(c: egui::Color32) -> egui::Color32 {
+    let lift = |v: u8| ((f32::from(v) * 1.25 + 32.0).clamp(0.0, 255.0)) as u8;
+    theme::rgb(lift(c.r()), lift(c.g()), lift(c.b()))
+}
+
+fn draw_clip_waveform(
+    p: &egui::Painter,
+    body: Rect,
+    peaks: &SourcePeaks,
+    offset_samples: i64,
+    length_samples: i64,
+    gain_db: f32,
+    colour: egui::Color32,
+) {
+    if body.width() < 2.0 || body.height() < 6.0 || peaks.peaks.is_empty() || length_samples <= 0 {
+        return;
+    }
+    let ch_count = peaks.peaks.len().min(2);
+    let lane_h = body.height() / ch_count as f32;
+    let gain = 10.0f32.powf(gain_db / 20.0).clamp(0.0, 8.0);
+    let rate = f64::from(peaks.sample_rate.max(1));
+    let start_sec = (offset_samples.max(0) as f64) / rate;
+    let dur_sec = (length_samples as f64) / rate;
+    let cols = (body.width().ceil() as usize).clamp(1, 2400);
+    let col_w = body.width() / cols as f32;
+    let wave_col = brighten_wave(colour);
+    let mid_col = theme::with_alpha(colour, 90);
+    for (ci, row) in peaks.peaks.iter().take(ch_count).enumerate() {
+        if row.is_empty() {
+            continue;
+        }
+        let top = body.top() + ci as f32 * lane_h;
+        let mid = top + lane_h * 0.5;
+        let half = (lane_h * 0.5 - 1.5).max(1.0);
+        p.line_segment([pos2(body.left(), mid), pos2(body.right(), mid)], Stroke::new(1.0, mid_col));
+        for col in 0..cols {
+            let t0 = start_sec + dur_sec * (col as f64 / cols as f64);
+            let t1 = start_sec + dur_sec * ((col + 1) as f64 / cols as f64);
+            let b0 = ((t0 * f64::from(peaks.bins_per_sec)).floor() as usize).min(row.len() - 1);
+            let b1 = ((t1 * f64::from(peaks.bins_per_sec)).ceil() as usize).clamp(b0 + 1, row.len());
+            let (mut lo, mut hi) = (0.0f32, 0.0f32);
+            for &(a, b) in &row[b0..b1] {
+                lo = lo.min(a);
+                hi = hi.max(b);
+            }
+            let y_top = mid - (hi * gain).clamp(-1.0, 1.0) * half;
+            let y_bot = mid - (lo * gain).clamp(-1.0, 1.0) * half;
+            let x = body.left() + (col as f32 + 0.5) * col_w;
+            if (y_bot - y_top).abs() < 0.75 {
+                p.line_segment([pos2(x, mid - 0.5), pos2(x, mid + 0.5)], Stroke::new(col_w.max(1.0), wave_col));
+            } else {
+                p.line_segment([pos2(x, y_top), pos2(x, y_bot)], Stroke::new(col_w.max(1.0), wave_col));
+            }
+        }
+    }
+}
 
 /// The session's transport (f114): a device player, or the silent clock under `WAVCRAFT_NO_AUDIO=1`.
 /// Only output is ever opened; no input device.
@@ -139,8 +244,6 @@ pub struct MtView {
     px_per_sec: f32,
     import_at: f64,
     sessions_made: u32,
-    /// Marker being renamed (1-based position) and its text.
-    marker_rename: Option<(usize, String)>,
     /// The ruler drag in progress: the time it started at.
     ruler_drag: Option<f64>,
     /// Normalize a mixdown to this peak (menu check box).
@@ -152,6 +255,16 @@ pub struct MtView {
     /// Counts the sessions loaded in place of another (SESSION new or open, File menu); a clip
     /// edit remembers it, so Return refuses to write into a session other than the one it came from (f116, #979).
     session_gen: u64,
+    /// Cached per-source amplitude peak envelopes for drawing waveforms inside multitrack clips.
+    peak_cache: HashMap<SourceId, SourcePeaks>,
+    /// Active horizontal clip drag: (track, clip, original start sample, press x).
+    clip_drag: Option<(TrackId, ClipId, i64, f32)>,
+    /// Horizontal scroll offset of the timeline scroll area (pixels), synced with the overview navigator.
+    scroll_x: f32,
+    /// Last measured timeline lane width in points (for navigator and Selection/View readout).
+    last_lane_width: f32,
+    /// Toggle for showing inline punch in/out controls in the slim multitrack bar.
+    show_punch: bool,
 }
 
 impl Default for MtView {
@@ -171,15 +284,19 @@ impl Default for MtView {
             recorder: None,
             arm_input: 1,
             edit_request: None,
-            px_per_sec: 60.0,
+            px_per_sec: 32.0,
             import_at: 0.0,
             sessions_made: 0,
-            marker_rename: None,
             ruler_drag: None,
             mix_normalize: false,
             lanes: HashMap::new(),
             dragging: None,
             session_gen: 0,
+            peak_cache: HashMap::new(),
+            clip_drag: None,
+            scroll_x: 0.0,
+            last_lane_width: 800.0,
+            show_punch: false,
         }
     }
 }
@@ -252,6 +369,9 @@ impl MtView {
                 self.selected = None;
                 self.sel_clips.clear();
                 self.rename = None;
+                self.peak_cache.clear();
+                self.clip_drag = None;
+                self.scroll_x = 0.0;
                 self.show = true;
                 self.message = (!offline.is_empty()).then(|| format!("Opened with {} file(s) offline: {}", offline.len(), offline.join("; ")));
                 Ok(offline.len())
@@ -273,8 +393,211 @@ impl MtView {
         self.selected = None;
         self.sel_clips.clear();
         self.rename = None;
+        self.peak_cache.clear();
+        self.clip_drag = None;
+        self.scroll_x = 0.0;
         self.show = true;
         Ok(())
+    }
+
+    /// Make sure a Multitrack session exists (creating a ready 48 kHz 32-bit float session with 6
+    /// tracks when none is open) so clicking the Multitrack tab lands directly on a usable timeline.
+    pub fn ensure_session(&mut self) {
+        if self.mt.is_some() {
+            return;
+        }
+        self.sessions_made += 1;
+        let name = format!("Untitled Session {}", self.sessions_made);
+        let depth = bit_depth_from_bits(32).unwrap_or_default();
+        if self.create_with_master(&name, 48_000, depth, ChannelFormat::Stereo).is_ok()
+            && let Some(mt) = &mut self.mt
+        {
+            for i in 1..=6 {
+                let _ = mt.add_track(Some(&format!("Track {i}")), 2);
+            }
+            self.selected = mt.track_ids().first().copied();
+        }
+    }
+
+    pub fn session_summary(&self) -> Option<(String, u32, u32)> {
+        self.mt.as_ref().map(|mt| (mt.name().to_string(), mt.rate(), bits_of(mt.session.bit_depth)))
+    }
+
+    /// Insert one or more audio files onto consecutive tracks starting at the selected track
+    /// (creating extra stereo tracks automatically if needed).
+    pub fn insert_files_on_tracks(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        self.ensure_session();
+        let Some(mt) = &mut self.mt else { return Err("no multitrack session".to_string()) };
+        let ids = mt.track_ids();
+        let start_idx = self.selected.and_then(|sel| ids.iter().position(|id| *id == sel)).unwrap_or(0);
+        let at = mt.playhead_seconds();
+        for (offset, path) in paths.iter().enumerate() {
+            while mt.track_ids().len() <= start_idx + offset {
+                mt.add_track(None, 2).map_err(|e| e.to_string())?;
+            }
+            let Some(tid) = mt.track_ids().get(start_idx + offset).copied() else {
+                return Err("no track available".to_string());
+            };
+            mt.add_clip_file(tid, path, at).map_err(|e| e.to_string())?;
+            self.selected = Some(tid);
+        }
+        self.message = None;
+        Ok(())
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.transport.is_playing()
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.recorder.is_some()
+    }
+
+    pub fn playhead_secs(&self) -> f64 {
+        let Some(mt) = &self.mt else { return 0.0 };
+        if self.transport.is_playing() { self.transport.position() as f64 / f64::from(mt.rate().max(1)) } else { mt.playhead_seconds() }
+    }
+
+    pub fn timecode_text(&self) -> String {
+        format_mt_timecode(self.playhead_secs())
+    }
+
+    pub fn toggle_play(&mut self) {
+        let Some(mt) = &mut self.mt else { return };
+        if self.transport.is_playing() {
+            let at = self.transport.position() as f64 / f64::from(mt.rate().max(1));
+            self.transport.stop();
+            let _ = mt.set_playhead(at);
+        } else if mt.session.content_end() > 0 {
+            let start = mt.session.edit.playhead.max(0);
+            let end = mt.session.content_end();
+            self.transport.play(mt, if start < end { start } else { 0 });
+        }
+    }
+
+    pub fn stop(&mut self) {
+        if self.recorder.is_some() {
+            self.toggle_record();
+            return;
+        }
+        self.transport.stop();
+    }
+
+    pub fn toggle_record(&mut self) {
+        let Some(mt) = &mut self.mt else { return };
+        let mut failure = None;
+        if self.recorder.is_some() {
+            note(&mut failure, stop_recording(&mut self.recorder, mt, &mut self.transport).and_then(|(n, f)| stop_result(n, &f)).map(|_| ()));
+        } else {
+            let at = mt.playhead_seconds();
+            note(&mut failure, start_recording(&mut self.recorder, mt, &mut self.transport, &self.take_dir, at));
+        }
+        if failure.is_some() {
+            self.message = failure;
+        }
+    }
+
+    pub fn go_start(&mut self) {
+        if let Some(mt) = &mut self.mt {
+            let _ = mt.set_playhead(0.0);
+        }
+        self.scroll_x = 0.0;
+    }
+
+    pub fn go_end(&mut self) {
+        if let Some(mt) = &mut self.mt {
+            let end = mt.end_seconds();
+            let _ = mt.set_playhead(end);
+        }
+    }
+
+    pub fn zoom_in(&mut self) {
+        self.px_per_sec = (self.px_per_sec * 1.4).clamp(4.0, 600.0);
+    }
+
+    pub fn zoom_out(&mut self) {
+        self.px_per_sec = (self.px_per_sec / 1.4).clamp(4.0, 600.0);
+    }
+
+    pub fn zoom_fit(&mut self) {
+        if let Some(mt) = &self.mt {
+            let total = (mt.end_seconds() + 10.0).max(30.0) as f32;
+            let lane_w = self.last_lane_width.max(200.0);
+            self.px_per_sec = (lane_w / total).clamp(4.0, 600.0);
+            self.scroll_x = 0.0;
+        }
+    }
+
+    pub fn selection_and_view_secs(&self) -> (Option<(f64, f64)>, (f64, f64)) {
+        let Some(mt) = &self.mt else { return (None, (0.0, 0.0)) };
+        let v0 = f64::from((self.scroll_x / self.px_per_sec.max(1.0)).max(0.0));
+        let v1 = v0 + f64::from(self.last_lane_width.max(1.0) / self.px_per_sec.max(1.0));
+        (mt.selection_seconds(), (v0, v1))
+    }
+
+    fn ensure_peaks(&mut self, source: SourceId) {
+        let Some(mt) = &self.mt else { return };
+        let Some(loaded) = mt.session.pool.get(source) else { return };
+        let stale = self.peak_cache.get(&source).is_none_or(|p| p.frames != loaded.buffer.frames() || p.channels != loaded.buffer.channels.len());
+        if stale {
+            self.peak_cache.insert(source, SourcePeaks::build(&loaded.buffer));
+        }
+    }
+
+    /// Full-width overview navigator bar above the Multitrack timeline: draws colored clip mini-bars
+    /// for every track, the current visible viewport box, and the playhead; click or drag to pan.
+    fn draw_navigator(&mut self, ui: &mut egui::Ui, total_secs: f64) {
+        let Some(mt) = &self.mt else { return };
+        let nav_h = theme::metrics().studio_mt_nav_height;
+        let avail_w = ui.available_width().max(60.0);
+        let (rect, resp) = ui.allocate_exact_size(vec2(avail_w, nav_h), Sense::click_and_drag());
+        let p = ui.painter_at(rect);
+        p.rect_filled(rect, 0.0, theme::pal().well);
+        let total = total_secs.max(1.0);
+        let ids = mt.track_ids();
+        let track_n = ids.len().max(1);
+        let band_h = ((rect.height() - 4.0) / track_n as f32).max(2.0);
+        let rate = f64::from(mt.rate().max(1));
+        for (ti, id) in ids.iter().enumerate() {
+            let Some(t) = mt.session.track(*id) else { continue };
+            let [r, g, b] = t.color;
+            let col = theme::rgb(r, g, b);
+            let y0 = rect.top() + 2.0 + ti as f32 * band_h;
+            for c in t.clips() {
+                let s0 = (c.start as f64 / rate) / total;
+                let s1 = ((c.start + c.length) as f64 / rate) / total;
+                let x0 = rect.left() + (s0.clamp(0.0, 1.0) as f32) * rect.width();
+                let x1 = (rect.left() + (s1.clamp(0.0, 1.0) as f32) * rect.width()).max(x0 + 2.0);
+                p.rect_filled(Rect::from_min_max(pos2(x0, y0), pos2(x1, (y0 + band_h - 0.5).max(y0 + 1.5))), 1.0, col);
+            }
+        }
+        // Visible viewport handle.
+        let view_secs = f64::from(self.last_lane_width.max(1.0) / self.px_per_sec.max(1.0));
+        let v0_frac = (f64::from(self.scroll_x) / f64::from(self.px_per_sec.max(1.0)) / total).clamp(0.0, 1.0) as f32;
+        let v1_frac = ((f64::from(self.scroll_x) / f64::from(self.px_per_sec.max(1.0)) + view_secs) / total).clamp(0.0, 1.0) as f32;
+        let vx0 = rect.left() + v0_frac * rect.width();
+        let vx1 = (rect.left() + v1_frac * rect.width()).max(vx0 + 12.0).min(rect.right());
+        let handle = Rect::from_min_max(pos2(vx0, rect.top() + 1.0), pos2(vx1, rect.bottom() - 1.0));
+        p.rect_filled(handle, 2.0, theme::pal().accent_fill);
+        p.rect_stroke(handle, 2.0, Stroke::new(1.5, theme::pal().divider), StrokeKind::Inside);
+
+        // Playhead line in navigator.
+        let ph_frac = (self.playhead_secs() / total).clamp(0.0, 1.0) as f32;
+        let ph_x = rect.left() + ph_frac * rect.width();
+        p.line_segment([pos2(ph_x, rect.top()), pos2(ph_x, rect.bottom())], Stroke::new(1.5, theme::pal().alert));
+        p.line_segment([pos2(rect.left(), rect.bottom()), pos2(rect.right(), rect.bottom())], Stroke::new(1.0, theme::pal().divider));
+
+        if (resp.clicked() || resp.dragged())
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let center_frac = f64::from(((pos.x - rect.left()) / rect.width().max(1.0)).clamp(0.0, 1.0));
+            let target_start = (center_frac * total - view_secs * 0.5).max(0.0);
+            let max_scroll = ((total as f32 * self.px_per_sec) - self.last_lane_width).max(0.0);
+            self.scroll_x = (target_start as f32 * self.px_per_sec).clamp(0.0, max_scroll);
+        }
     }
 
     /// The "new session" dialog, when it is up.
@@ -336,218 +659,192 @@ impl MtView {
         }
     }
 
-    /// The Multitrack editor: toolbar, then a header column and the timeline for each track.
+    /// The Multitrack editor: overview navigator, slim action strip, sleek track headers, and dark
+    /// timeline with real stereo/mono clip waveforms and horizontal clip dragging.
     pub fn ui(&mut self, ui: &mut egui::Ui, doc: Option<&Document>) {
-        let Some(mt) = &mut self.mt else {
+        if self.mt.is_none() {
             ui.centered_and_justified(|ui| {
-                ui.label("File › New › Multitrack Session… makes a session; View › Waveform editor goes back to the file.");
-            });
-            return;
-        };
-        let mut failure: Option<String> = None;
-        ui.horizontal(|ui| {
-            ui.strong(format!(
-                "{} · {} Hz · {}",
-                mt.name(),
-                mt.rate(),
-                if bits_of(mt.session.bit_depth) == 32 { "32-bit float".into() } else { format!("{}-bit", bits_of(mt.session.bit_depth)) }
-            ));
-            ui.separator();
-            let end_frames = mt.session.content_end();
-            self.transport.tick(end_frames);
-            if self.transport.is_playing() {
-                if ui.button("■ Stop").clicked() {
-                    self.transport.stop();
-                }
-                ui.ctx().request_repaint();
-            } else if ui.add_enabled(end_frames > 0, egui::Button::new("▶ Play")).on_hover_text("play the session from the start").clicked() {
-                self.transport.play(mt, 0);
-            }
-            if self.recorder.is_some() {
-                if ui.button("■ Stop Recording").clicked() {
-                    note(&mut failure, stop_recording(&mut self.recorder, mt, &mut self.transport).and_then(|(n, f)| stop_result(n, &f)).map(|_| ()));
-                }
-                ui.ctx().request_repaint();
-            } else if ui.button("● Record").on_hover_text("record the armed tracks from the start while the others play").clicked() {
-                note(&mut failure, start_recording(&mut self.recorder, mt, &mut self.transport, &self.take_dir, 0.0));
-            }
-            let at = self.transport.position() as f64 / f64::from(mt.rate());
-            ui.monospace(format!("{:02}:{:05.2}", (at / 60.0) as u32, at % 60.0));
-            ui.separator();
-            let rate = mt.session.sample_rate;
-            let (mut pin, mut pout) = mt.punch.range.map_or((0.0, 0.0), |r| (rate.seconds(r.start), rate.seconds(r.end)));
-            ui.label("Punch");
-            let moved = ui.add(egui::DragValue::new(&mut pin).speed(0.1).range(0.0..=36_000.0).suffix(" s")).changed()
-                | ui.add(egui::DragValue::new(&mut pout).speed(0.1).range(0.0..=36_000.0).suffix(" s")).changed();
-            if moved {
-                note(&mut failure, mt.punch.set(rate.samples(pin), rate.samples(pout.max(pin + 0.01))));
-            }
-            let mut on = mt.punch.on;
-            if ui.toggle_value(&mut on, "Punch").on_hover_text("record only inside the range, with a pre-roll").changed() {
-                if on && mt.punch.range.is_none() {
-                    failure = Some("set a punch range first".into());
-                } else {
-                    mt.punch.on = on;
-                }
-            }
-            ui.separator();
-            if ui.button("Add Stereo Track").clicked() {
-                note(&mut failure, mt.add_track(None, 2).map(|_| ()));
-            }
-            if ui.button("Add Mono Track").clicked() {
-                note(&mut failure, mt.add_track(None, 1).map(|_| ()));
-            }
-            if ui.button("Add 5.1 Track").clicked() {
-                note(&mut failure, mt.add_track_format(None, ChannelFormat::Surround51).map(|_| ()));
-            }
-            ui.separator();
-            ui.label("Clip at");
-            ui.add(egui::DragValue::new(&mut self.import_at).speed(0.1).range(0.0..=36_000.0).suffix(" s"));
-            let target = self.selected.filter(|id| mt.session.track(*id).is_some()).or_else(|| mt.track_ids().first().copied());
-            if ui.add_enabled(target.is_some(), egui::Button::new("Import File as Clip…")).on_hover_text("onto the selected track").clicked()
-                && let Some(t) = target
-                && let Some(path) =
-                    rfd::FileDialog::new().add_filter("Audio", &["wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "caf"]).pick_file()
-            {
-                note(&mut failure, mt.add_clip_file(t, &path, self.import_at).map(|_| ()));
-            }
-            if ui.add_enabled(target.is_some() && doc.is_some(), egui::Button::new("Import Open Document as Clip")).clicked()
-                && let (Some(t), Some(d)) = (target, doc)
-            {
-                note(&mut failure, mt.add_clip_document(t, d, self.import_at).map(|_| ()));
-            }
-            let sel = self.sel_clip.filter(|(t, c)| mt.session.track(*t).is_some_and(|t| t.clips().iter().any(|x| x.id == *c)));
-            if ui.add_enabled(sel.is_some(), egui::Button::new("Clip Properties…")).on_hover_text("click a clip first").clicked()
-                && let Some((t, c)) = sel
-            {
-                let (cl, m) = (mt.session.track(t).and_then(|t| t.clips().iter().find(|x| x.id == c)).cloned(), mt.clip_tempo(c));
-                if let Some(cl) = cl {
-                    self.props = Some(PropsForm {
-                        track: t,
-                        clip: c,
-                        name: cl.name,
-                        gain: cl.gain_db,
-                        bpm: m.bpm.map(|b| b.to_string()).unwrap_or_default(),
-                        beats: m.beats.map(|b| b.to_string()).unwrap_or_default(),
-                        key: m.key.unwrap_or_default(),
+                ui.vertical_centered(|ui| {
+                    ui.heading("Multitrack Editor");
+                    ui.add_space(theme::metrics().space_m);
+                    ui.horizontal(|ui| {
+                        if ui.button("Quick New Session (48 kHz, 6 Tracks)").clicked() {
+                            self.ensure_session();
+                        }
+                        if ui.button("New Session with Options…").clicked() {
+                            self.open_dialog();
+                        }
+                        if ui.button("Open Session…").clicked() {
+                            self.open_session_dialog();
+                        }
                     });
-                }
-            }
-            ui.separator();
-            ui.label("Zoom");
-            ui.add(egui::Slider::new(&mut self.px_per_sec, 5.0..=400.0).logarithmic(true).show_value(false));
-            ui.separator();
-            if ui.button("Add Marker").on_hover_text("at the playhead (click the ruler to place it)").clicked() {
-                note(&mut failure, mt.add_marker_at_playhead().map(|_| ()));
-            }
-            if ui.button("Add Range").on_hover_text("from the time selection (drag on the ruler to make one)").clicked() {
-                note(&mut failure, mt.add_marker_from_selection().map(|_| ()));
-            }
-            if ui.button("<").on_hover_text("Previous marker").clicked() {
-                note(&mut failure, mt.prev_marker().map(|_| ()));
-            }
-            if ui.button(">").on_hover_text("Next marker").clicked() {
-                note(&mut failure, mt.next_marker().map(|_| ()));
-            }
-        });
-        // The marker list: each marker's name (double-click to rename), jump and delete.
-        if mt.marker_count() > 0 {
-            let mut jump = None;
-            let mut delete = None;
-            ui.horizontal_wrapped(|ui| {
-                ui.weak("Markers:");
-                for m in mt.markers_json() {
-                    let i = m["index"].as_u64().unwrap_or(0) as usize;
-                    if let Some((ri, text)) = self.marker_rename.as_mut().filter(|(ri, _)| *ri == i) {
-                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(90.0));
-                        resp.request_focus();
-                        let (enter, esc) = ui.input(|k| (k.key_pressed(egui::Key::Enter), k.key_pressed(egui::Key::Escape)));
-                        if enter {
-                            let to = text.clone();
-                            note(&mut failure, mt.rename_marker(*ri, &to));
-                            self.marker_rename = None;
-                        } else if esc {
-                            self.marker_rename = None;
-                        }
-                    } else {
-                        let name = m["name"].as_str().unwrap_or("").to_string();
-                        let l =
-                            ui.add(egui::Label::new(egui::RichText::new(format!("{i}. {name}")).color(theme::pal().marker)).sense(Sense::click()));
-                        if l.clicked() {
-                            jump = m["start"].as_f64();
-                        }
-                        if l.double_clicked() {
-                            self.marker_rename = Some((i, name));
-                        }
-                        l.context_menu(|ui| {
-                            if ui.button("Rename").clicked() {
-                                self.marker_rename = Some((i, m["name"].as_str().unwrap_or("").to_string()));
-                                ui.close();
-                            }
-                            if ui.button("Delete").clicked() {
-                                delete = Some(i);
-                                ui.close();
-                            }
-                        });
-                        if ui.small_button("x").on_hover_text("Delete this marker").clicked() {
-                            delete = Some(i);
-                        }
-                    }
-                }
-            });
-            if let Some(t) = jump {
-                note(&mut failure, mt.set_playhead(t));
-            }
-            if let Some(i) = delete {
-                self.marker_rename = None;
-                note(&mut failure, mt.delete_marker(i));
-            }
-        }
-        // Audio types (f123): assign to the selected clips, filter the view, and the properties line.
-        ui.horizontal(|ui| {
-            ui.label("Audio type");
-            let sel = self.sel_clips.clone();
-            let kinds = sel.iter().map(|c| mt.clip_type(*c)).collect::<Vec<_>>();
-            let current = match kinds.first() {
-                Some(k) if kinds.iter().all(|x| x == k) => k.map_or("None", AudioType::label),
-                Some(_) => "Mixed",
-                None => "-",
-            };
-            ui.add_enabled_ui(!sel.is_empty(), |ui| {
-                egui::ComboBox::from_id_salt("clip-type").selected_text(current).show_ui(ui, |ui| {
-                    for t in AudioType::ALL {
-                        if ui.selectable_label(false, t.label()).clicked() {
-                            note(&mut failure, mt.set_clip_type(&sel, Some(t)));
-                        }
-                    }
-                    if ui.selectable_label(false, "None").clicked() {
-                        note(&mut failure, mt.set_clip_type(&sel, None));
-                    }
                 });
             });
-            ui.weak(format!("{} clip(s) selected (click a clip; Shift/Ctrl adds)", sel.len()));
-            ui.separator();
-            ui.label("Show");
-            egui::ComboBox::from_id_salt("type-filter").selected_text(mt.type_filter.map_or("All clips", AudioType::label)).show_ui(ui, |ui| {
-                ui.selectable_value(&mut mt.type_filter, None, "All clips");
-                for t in AudioType::ALL {
-                    ui.selectable_value(&mut mt.type_filter, Some(t), t.label());
+            return;
+        }
+        // Refresh waveform peak caches before taking a mutable borrow of `self.mt`.
+        let needed_sources: Vec<SourceId> = self
+            .mt
+            .as_ref()
+            .map(|mt| mt.session.tracks.iter().flat_map(|t| t.clips().iter().filter_map(|c| c.source())).collect())
+            .unwrap_or_default();
+        for src in needed_sources {
+            self.ensure_peaks(src);
+        }
+
+        let total_secs = self.mt.as_ref().map_or(60.0, |mt| (mt.end_seconds() + 30.0).max(120.0));
+        self.draw_navigator(ui, total_secs);
+
+        let Some(mt) = &mut self.mt else { return };
+        let mut failure: Option<String> = None;
+        let end_frames = mt.session.content_end();
+        self.transport.tick(end_frames);
+        if self.transport.is_playing() || self.recorder.is_some() {
+            ui.ctx().request_repaint();
+        }
+
+        // Slim 1-row Multitrack action strip (no sprawling multi-row toolbar clutter).
+        egui::Frame::NONE.fill(ui.visuals().panel_fill).inner_margin(egui::Margin::symmetric(6, 3)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if ui.small_button("+ Stereo").on_hover_text("Add stereo track").clicked() {
+                    note(&mut failure, mt.add_track(None, 2).map(|_| ()));
+                }
+                if ui.small_button("+ Mono").on_hover_text("Add mono track").clicked() {
+                    note(&mut failure, mt.add_track(None, 1).map(|_| ()));
+                }
+                if ui.small_button("+ 5.1").on_hover_text("Add 5.1 surround track").clicked() {
+                    note(&mut failure, mt.add_track_format(None, ChannelFormat::Surround51).map(|_| ()));
+                }
+                ui.separator();
+                let target = self.selected.filter(|id| mt.session.track(*id).is_some()).or_else(|| mt.track_ids().first().copied());
+                if ui
+                    .add_enabled(target.is_some(), egui::Button::new("Import Clip…").small())
+                    .on_hover_text("Import audio file onto the selected track at the playhead")
+                    .clicked()
+                    && let Some(t) = target
+                    && let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Audio", &["wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "caf"])
+                        .pick_file()
+                {
+                    let at = if self.import_at > 0.0 { self.import_at } else { mt.playhead_seconds() };
+                    note(&mut failure, mt.add_clip_file(t, &path, at).map(|_| ()));
+                }
+                if ui
+                    .add_enabled(target.is_some() && doc.is_some(), egui::Button::new("+ Open File").small())
+                    .on_hover_text("Place open Waveform document on selected track")
+                    .clicked()
+                    && let (Some(t), Some(d)) = (target, doc)
+                {
+                    let at = if self.import_at > 0.0 { self.import_at } else { mt.playhead_seconds() };
+                    note(&mut failure, mt.add_clip_document(t, d, at).map(|_| ()));
+                }
+                let sel = self.sel_clip.filter(|(t, c)| mt.session.track(*t).is_some_and(|t| t.clips().iter().any(|x| x.id == *c)));
+                if ui
+                    .add_enabled(sel.is_some(), egui::Button::new("Clip Props…").small())
+                    .on_hover_text("Edit selected clip gain, name, and tempo")
+                    .clicked()
+                    && let Some((t, c)) = sel
+                {
+                    let (cl, m) = (mt.session.track(t).and_then(|t| t.clips().iter().find(|x| x.id == c)).cloned(), mt.clip_tempo(c));
+                    if let Some(cl) = cl {
+                        self.props = Some(PropsForm {
+                            track: t,
+                            clip: c,
+                            name: cl.name,
+                            gain: cl.gain_db,
+                            bpm: m.bpm.map(|b| b.to_string()).unwrap_or_default(),
+                            beats: m.beats.map(|b| b.to_string()).unwrap_or_default(),
+                            key: m.key.unwrap_or_default(),
+                        });
+                    }
+                }
+                ui.separator();
+                ui.toggle_value(&mut self.show_punch, "Punch").on_hover_text("Toggle punch-in range controls");
+                if self.show_punch {
+                    let rate = mt.session.sample_rate;
+                    let (mut pin, mut pout) = mt.punch.range.map_or((0.0, 0.0), |r| (rate.seconds(r.start), rate.seconds(r.end)));
+                    let moved = ui.add(egui::DragValue::new(&mut pin).speed(0.1).range(0.0..=36_000.0).suffix(" s")).changed()
+                        | ui.add(egui::DragValue::new(&mut pout).speed(0.1).range(0.0..=36_000.0).suffix(" s")).changed();
+                    if moved {
+                        note(&mut failure, mt.punch.set(rate.samples(pin), rate.samples(pout.max(pin + 0.01))));
+                    }
+                    let mut on = mt.punch.on;
+                    if ui.toggle_value(&mut on, "Active").changed() {
+                        if on && mt.punch.range.is_none() {
+                            failure = Some("set a punch range first".into());
+                        } else {
+                            mt.punch.on = on;
+                        }
+                    }
+                }
+                if ui.small_button("+ Marker").on_hover_text("Add marker at playhead").clicked() {
+                    note(&mut failure, mt.add_marker_at_playhead().map(|_| ()));
+                }
+                if ui.small_button("+ Range").on_hover_text("Add marker from selection").clicked() {
+                    note(&mut failure, mt.add_marker_from_selection().map(|_| ()));
+                }
+                ui.separator();
+                egui::ComboBox::from_id_salt("type-filter").selected_text(mt.type_filter.map_or("All clips", AudioType::label)).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut mt.type_filter, None, "All clips");
+                    for t in AudioType::ALL {
+                        ui.selectable_value(&mut mt.type_filter, Some(t), t.label());
+                    }
+                });
+                if !self.sel_clips.is_empty() {
+                    let sel_ids = self.sel_clips.clone();
+                    let kinds = sel_ids.iter().map(|c| mt.clip_type(*c)).collect::<Vec<_>>();
+                    let current = match kinds.first() {
+                        Some(k) if kinds.iter().all(|x| x == k) => k.map_or("Type: None", AudioType::label),
+                        Some(_) => "Type: Mixed",
+                        None => "Type: -",
+                    };
+                    egui::ComboBox::from_id_salt("clip-type").selected_text(current).show_ui(ui, |ui| {
+                        for t in AudioType::ALL {
+                            if ui.selectable_label(false, t.label()).clicked() {
+                                note(&mut failure, mt.set_clip_type(&sel_ids, Some(t)));
+                            }
+                        }
+                        if ui.selectable_label(false, "None").clicked() {
+                            note(&mut failure, mt.set_clip_type(&sel_ids, None));
+                        }
+                    });
+                }
+                if let Some(m) = &self.message {
+                    ui.colored_label(theme::pal().alert, m);
                 }
             });
         });
-        if let Some(m) = &self.message {
-            ui.colored_label(theme::pal().alert, m);
-        }
+
         ui.separator();
+        let avail_lane_w = (ui.available_width() - HEADER_W).max(200.0);
+        self.last_lane_width = avail_lane_w;
+        // Ctrl+Wheel over the multitrack area zooms time smoothly.
+        let zoom_delta = ui.input(|i| if i.modifiers.ctrl { i.smooth_scroll_delta.y } else { 0.0 });
+        if zoom_delta != 0.0 && ui.rect_contains_pointer(ui.max_rect()) {
+            let factor = if zoom_delta > 0.0 { 1.15 } else { 1.0 / 1.15 };
+            self.px_per_sec = (self.px_per_sec * factor).clamp(4.0, 600.0);
+        }
+
         let ids = mt.track_ids();
-        let width = (((mt.end_seconds() + 10.0).max(30.0)) as f32 * self.px_per_sec).max(200.0);
+        let width = (total_secs as f32 * self.px_per_sec).max(avail_lane_w);
         let mut remove = None;
-        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+        let mut delete_clip: Option<(TrackId, ClipId)> = None;
+        let mut move_clip_to: Option<(TrackId, ClipId, i64)> = None;
+        let scroll_out = egui::ScrollArea::both().auto_shrink([false, false]).horizontal_scroll_offset(self.scroll_x).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
             // The time ruler, offset by the header column.
             let (rr, ruler_resp) = ui.allocate_exact_size(vec2(HEADER_W + width, RULER_H), Sense::click_and_drag());
             let painter = ui.painter_at(rr);
-            // Click sets the playhead; a drag makes the time selection (the "Add Range" source).
+            painter.rect_filled(rr, 0.0, theme::pal().ruler);
+            painter.line_segment([pos2(rr.left(), rr.bottom()), pos2(rr.right(), rr.bottom())], Stroke::new(1.0, theme::pal().divider));
+            painter.text(
+                pos2(rr.left() + 8.0, rr.center().y),
+                egui::Align2::LEFT_CENTER,
+                "Tracks",
+                egui::FontId::proportional(11.0),
+                theme::pal().text_dim,
+            );
+            // Click sets the playhead; a drag makes the time selection.
             let time_at = |x: f32| f64::from(((x - rr.left() - HEADER_W) / self.px_per_sec).max(0.0));
             if let Some(p) = ruler_resp.interact_pointer_pos().filter(|p| p.x >= rr.left() + HEADER_W) {
                 if ruler_resp.drag_started() {
@@ -564,30 +861,36 @@ impl MtView {
             if ruler_resp.drag_stopped() {
                 self.ruler_drag = None;
             }
-            let step = ruler_step(60.0 / self.px_per_sec);
+            let step = ruler_step(80.0 / self.px_per_sec);
+            let mut tick_xs: Vec<f32> = Vec::new();
             let mut s = 0.0_f64;
             while (s as f32) * self.px_per_sec < width {
                 let x = rr.left() + HEADER_W + s as f32 * self.px_per_sec;
-                painter.line_segment([pos2(x, rr.bottom() - 6.0), pos2(x, rr.bottom())], Stroke::new(1.0, theme::pal().text_faint));
-                painter.text(pos2(x + 3.0, rr.top()), egui::Align2::LEFT_TOP, format!("{s}s"), egui::FontId::monospace(10.0), theme::pal().text_faint);
+                tick_xs.push(x);
+                painter.line_segment([pos2(x, rr.bottom() - 6.0), pos2(x, rr.bottom())], Stroke::new(1.0, theme::pal().divider));
+                painter.text(
+                    pos2(x + 4.0, rr.top() + 3.0),
+                    egui::Align2::LEFT_TOP,
+                    format_mt_time(s),
+                    egui::FontId::monospace(10.0),
+                    theme::pal().text_dim,
+                );
                 s += step;
             }
-            // Session markers and ranges on the ruler, then the selection and the playhead.
-            let rate_hz = f64::from(mt.rate());
+            let rate_hz = f64::from(mt.rate().max(1));
             let xs = |samples: i64| rr.left() + HEADER_W + (samples as f64 / rate_hz) as f32 * self.px_per_sec;
             for m in &mt.session.markers {
                 let (x0, x1) = (xs(m.start), xs(m.end));
                 if m.end > m.start {
                     painter.rect_filled(
-                        Rect::from_min_max(pos2(x0, rr.bottom() - 10.0), pos2(x1.max(x0 + 2.0), rr.bottom())),
+                        Rect::from_min_max(pos2(x0, rr.bottom() - 8.0), pos2(x1.max(x0 + 2.0), rr.bottom())),
                         0.0,
                         theme::pal().marker.gamma_multiply(0.45),
                     );
                 }
                 painter.line_segment([pos2(x0, rr.top()), pos2(x0, rr.bottom())], Stroke::new(1.5, theme::pal().marker));
-                painter.text(pos2(x0 + 3.0, rr.top() + 10.0), egui::Align2::LEFT_TOP, &m.name, egui::FontId::proportional(11.0), theme::pal().marker);
+                painter.text(pos2(x0 + 3.0, rr.top() + 10.0), egui::Align2::LEFT_TOP, &m.name, egui::FontId::proportional(10.0), theme::pal().marker);
             }
-            // Punch range band (f126): red while punch is on, grey while it is set but off.
             if let Some(r) = mt.punch.range {
                 let rate = mt.session.sample_rate;
                 let band = Rect::from_min_max(
@@ -602,31 +905,50 @@ impl MtView {
                     pos2(rr.left() + HEADER_W + a as f32 * self.px_per_sec, rr.top()),
                     pos2(rr.left() + HEADER_W + b as f32 * self.px_per_sec, rr.bottom()),
                 );
-                painter.rect_filled(r, 0.0, theme::pal().range_fill);
+                painter.rect_filled(r, 0.0, theme::pal().selection);
             }
-            let px = xs(mt.session.edit.playhead);
-            painter.line_segment([pos2(px, rr.top()), pos2(px, rr.bottom())], Stroke::new(1.0, theme::pal().white));
+            let ph_samples = if self.transport.is_playing() { self.transport.position() } else { mt.session.edit.playhead };
+            let ph_x = xs(ph_samples);
+            // Playhead handle cap on the timeline ruler.
+            let cap = Rect::from_center_size(pos2(ph_x, rr.bottom() - 5.0), vec2(9.0, 9.0));
+            painter.rect_filled(cap, 2.0, theme::pal().accent);
+
             for id in ids {
                 let Some(t) = mt.session.track(id) else { continue };
                 let (name, chans, clips, [r, g, b]) = (t.name.clone(), t.channels(), t.clips().to_vec(), t.color);
-                let fmt_label = t.format.label();
+                let fmt_label = match t.format {
+                    ChannelFormat::Mono => "M",
+                    ChannelFormat::Stereo => "St",
+                    ChannelFormat::Surround51 => "5.1",
+                    _ => t.format.label(),
+                };
                 let (mut mute, mut solo, mut vol) = (t.mixer.mute, t.mixer.solo, t.mixer.volume_db);
+                let mut pan =
+                    if t.mixer.pan.len() >= 2 { (t.mixer.pan[0] + t.mixer.pan[1]) * 0.5 } else { t.mixer.pan.first().copied().unwrap_or(0.0) };
+                let mut pan_changed = false;
                 let mut arm = t.mixer.record_arm;
                 let (row, _) = ui.allocate_exact_size(vec2(HEADER_W + width, ROW_H), Sense::hover());
-                let header = Rect::from_min_size(row.min, vec2(HEADER_W - 4.0, ROW_H));
+                let header = Rect::from_min_size(row.min, vec2(HEADER_W - 2.0, ROW_H));
                 let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(width, ROW_H));
                 let selected = self.selected == Some(id);
                 let p = ui.painter();
-                p.rect_filled(header, 3.0, if selected { theme::pal().track_header_selected } else { theme::pal().track_header });
+                p.rect_filled(header, 0.0, if selected { theme::pal().track_header_selected } else { theme::pal().track_header });
                 p.rect_filled(lane, 0.0, theme::pal().background);
+                p.line_segment([pos2(row.left(), row.bottom()), pos2(row.right(), row.bottom())], Stroke::new(1.0, theme::pal().grid));
+                p.line_segment([pos2(header.right(), row.top()), pos2(header.right(), row.bottom())], Stroke::new(1.0, theme::pal().divider));
                 let colour = theme::rgb(r, g, b);
                 p.rect_filled(Rect::from_min_size(header.min, vec2(4.0, ROW_H)), 0.0, colour);
-                // Header: name (click to select, double-click to rename), M, S, volume, remove.
+
+                // Sleek 3-row Track Header:
+                // Row 1: Track Name + M / S / R buttons
+                // Row 2: Vol dB + Pan + Auto ("Read") + format badge + menu
+                // Row 3: Compact horizontal level fader
                 let mut h =
-                    ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 3.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+                    ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 4.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+                h.spacing_mut().item_spacing = vec2(4.0, 3.0);
                 h.horizontal(|ui| {
                     if let Some((rid, text)) = self.rename.as_mut().filter(|(rid, _)| *rid == id) {
-                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(110.0));
+                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(105.0));
                         resp.request_focus();
                         let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
                         if enter {
@@ -637,44 +959,89 @@ impl MtView {
                             self.rename = None;
                         }
                     } else {
-                        let l = ui.add(egui::Label::new(egui::RichText::new(&name).strong()).sense(Sense::click()));
+                        let l = ui.add(egui::Label::new(egui::RichText::new(&name).strong()).truncate().sense(Sense::click()));
                         if l.clicked() {
                             self.selected = Some(id);
                         }
                         if l.double_clicked() {
                             self.rename = Some((id, name.clone()));
                         }
-                        ui.weak(fmt_label).on_hover_text(format!("{chans} channel(s); a clip of another channel count is refused, mono into stereo is duplicated, stereo into mono averaged"));
                     }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let r_btn = egui::Button::new(egui::RichText::new("R").color(if arm { theme::pal().white } else { theme::pal().text_dim }))
+                            .small()
+                            .fill(if arm { theme::pal().alert } else { theme::pal().button_off });
+                        if ui.add(r_btn).on_hover_text("Arm track for recording").clicked() {
+                            arm = !arm;
+                        }
+                        let s_btn = egui::Button::new(egui::RichText::new("S").color(if solo { theme::pal().black } else { theme::pal().text_dim }))
+                            .small()
+                            .fill(if solo { theme::pal().caution } else { theme::pal().button_off });
+                        if ui.add(s_btn).on_hover_text("Solo track").clicked() {
+                            solo = !solo;
+                        }
+                        let m_btn = egui::Button::new(egui::RichText::new("M").color(if mute { theme::pal().white } else { theme::pal().text_dim }))
+                            .small()
+                            .fill(if mute { theme::pal().accent } else { theme::pal().button_off });
+                        if ui.add(m_btn).on_hover_text("Mute track").clicked() {
+                            mute = !mute;
+                        }
+                    });
                 });
                 h.horizontal(|ui| {
-                    ui.toggle_value(&mut mute, "M").on_hover_text("Mute");
-                    ui.toggle_value(&mut solo, "S").on_hover_text("Solo");
-                    ui.toggle_value(&mut arm, "R").on_hover_text("Arm for recording");
-                    if arm {
-                        ui.add(egui::DragValue::new(&mut self.arm_input).range(1..=FAKE_CHANNELS).prefix("In ")).on_hover_text("input channel");
-                    }
-                    if ui.small_button("Rename").clicked() {
-                        self.rename = Some((id, name.clone()));
+                    ui.add(egui::DragValue::new(&mut vol).speed(0.2).range(-60.0..=12.0).fixed_decimals(1).suffix(" dB"))
+                        .on_hover_text("Track volume (dB)");
+                    let pan_text = if pan.abs() < 0.01 {
+                        "C".to_string()
+                    } else if pan < 0.0 {
+                        format!("L{:.0}", -pan * 100.0)
+                    } else {
+                        format!("R{:.0}", pan * 100.0)
+                    };
+                    if ui
+                        .add(egui::DragValue::new(&mut pan).speed(0.02).range(-1.0..=1.0).custom_formatter(|_, _| pan_text.clone()))
+                        .on_hover_text("Track pan (-100% L to +100% R)")
+                        .changed()
+                    {
+                        pan_changed = true;
                     }
                     let mut shown = self.lanes.contains_key(&id);
-                    if ui.toggle_value(&mut shown, "Auto").on_hover_text("Show the automation lane (volume or pan)").changed() {
+                    if ui.toggle_value(&mut shown, "Read").on_hover_text("Show volume/pan automation lane").changed() {
                         if shown {
                             self.lanes.insert(id, AutoParam::Volume);
                         } else {
                             self.lanes.remove(&id);
                         }
                     }
-                    if ui.small_button("Remove").clicked() {
-                        remove = Some(id);
-                    }
+                    ui.weak(fmt_label).on_hover_text(format!("{chans} channel(s)"));
+                    ui.menu_button("...", |ui| {
+                        if ui.button("Rename Track").clicked() {
+                            self.rename = Some((id, name.clone()));
+                            ui.close();
+                        }
+                        if arm {
+                            ui.horizontal(|ui| {
+                                ui.label("Input");
+                                ui.add(egui::DragValue::new(&mut self.arm_input).range(1..=FAKE_CHANNELS));
+                            });
+                        }
+                        if ui.button("Remove Track").clicked() {
+                            remove = Some(id);
+                            ui.close();
+                        }
+                    });
                 });
-                h.add(egui::Slider::new(&mut vol, -60.0..=12.0).suffix(" dB").fixed_decimals(1));
+                h.add(egui::Slider::new(&mut vol, -60.0..=12.0).show_value(false));
                 let _ = (mt.set_mute(id, mute), mt.set_solo(id, solo), mt.set_volume_db(id, vol));
+                if pan_changed && let Some(tr) = mt.session.track_mut(id) {
+                    let n = tr.mixer.pan.len().max(1);
+                    tr.mixer.pan = vec![pan; n];
+                }
                 if arm != t_armed(mt, id) {
                     note(&mut failure, if arm { mt.arm_track(id, Some(self.arm_input)) } else { mt.disarm_track(id) });
                 }
-                // Timeline: the clips, drawn as boxes with their names.
+
+                // Timeline lane: gridlines, selection tint, clips with real waveforms, and playhead.
                 let lane_resp = ui.interact(lane, ui.id().with(("lane", id.0)), Sense::click());
                 if lane_resp.clicked() {
                     self.selected = Some(id);
@@ -683,48 +1050,69 @@ impl MtView {
                         mt.visible_clip_at(id, sec).map(|c| (id, c))
                     });
                 }
-                let rate = f64::from(mt.rate());
+                let rate = f64::from(mt.rate().max(1));
                 let p = ui.painter_at(lane);
-                if self.transport.is_playing() {
-                    let x = lane.left() + (self.transport.position() as f64 / rate) as f32 * self.px_per_sec;
-                    p.line_segment([pos2(x, lane.top()), pos2(x, lane.bottom())], Stroke::new(1.5, theme::pal().marker));
+                for &tx in &tick_xs {
+                    p.line_segment([pos2(tx, lane.top()), pos2(tx, lane.bottom())], Stroke::new(1.0, theme::pal().grid));
+                }
+                if let Some((a, b)) = mt.selection_seconds() {
+                    let sr = Rect::from_min_max(
+                        pos2(lane.left() + a as f32 * self.px_per_sec, lane.top()),
+                        pos2(lane.left() + b as f32 * self.px_per_sec, lane.bottom()),
+                    );
+                    p.rect_filled(sr, 0.0, theme::pal().range_fill);
                 }
                 for (ci, c) in clips.iter().enumerate().filter(|(_, c)| mt.clip_visible(c.id)) {
                     let x0 = lane.left() + (c.start as f64 / rate) as f32 * self.px_per_sec;
-                    let w = ((c.length as f64 / rate) as f32 * self.px_per_sec).max(2.0);
-                    let cr = Rect::from_min_size(pos2(x0, lane.top() + 4.0), vec2(w, ROW_H - 8.0));
-                    let fill = if mute { colour.gamma_multiply(0.25) } else { colour.gamma_multiply(0.6) };
-                    p.rect_filled(cr, 3.0, fill);
-                    let picked = self.sel_clip == Some((id, c.id));
+                    let w = ((c.length as f64 / rate) as f32 * self.px_per_sec).max(4.0);
+                    let cr = Rect::from_min_size(pos2(x0, lane.top() + 2.0), vec2(w, ROW_H - 4.0));
+                    let body_fill = if mute { colour.gamma_multiply(0.14) } else { colour.gamma_multiply(0.28) };
+                    p.rect_filled(cr, 2.0, body_fill);
+                    // Top solid clip title bar (15 px).
+                    let title_h = 15.0_f32.min(cr.height() * 0.4);
+                    let title_bar = Rect::from_min_size(cr.left_top(), vec2(cr.width(), title_h));
+                    let title_fill = if mute { colour.gamma_multiply(0.32) } else { colour.gamma_multiply(0.72) };
+                    p.rect_filled(title_bar, 2.0, title_fill);
+                    let body_rect = Rect::from_min_max(pos2(cr.left() + 1.0, title_bar.bottom() + 1.0), pos2(cr.right() - 1.0, cr.bottom() - 1.0));
+                    if let wavcraft_core::multitrack::soundcraft_model::ClipContent::Audio { source, offset } = c.content
+                        && let Some(peaks) = self.peak_cache.get(&source)
+                    {
+                        let wave_col = if mute { colour.gamma_multiply(0.45) } else { colour };
+                        draw_clip_waveform(&p.with_clip_rect(body_rect), body_rect, peaks, offset, c.length, c.gain_db, wave_col);
+                    }
+                    let picked = self.sel_clip == Some((id, c.id)) || self.sel_clips.contains(&c.id);
                     p.rect_stroke(
                         cr,
-                        3.0,
-                        Stroke::new(if picked { 2.5 } else { 1.0 }, if picked { theme::pal().white } else { colour }),
+                        2.0,
+                        Stroke::new(if picked { 2.0 } else { 1.0 }, if picked { theme::pal().white } else { colour.gamma_multiply(0.85) }),
                         StrokeKind::Inside,
                     );
-                    if self.sel_clips.contains(&c.id) {
-                        p.rect_stroke(cr, 3.0, Stroke::new(2.0, theme::pal().white), StrokeKind::Inside);
+                    let header_text = match mt.clip_type(c.id) {
+                        Some(ty) => format!("[{}] {}", ty.label(), c.name),
+                        None => c.name.clone(),
+                    };
+                    p.with_clip_rect(title_bar).text(
+                        title_bar.left_center() + vec2(4.0, 0.0),
+                        egui::Align2::LEFT_CENTER,
+                        header_text,
+                        egui::FontId::proportional(10.0),
+                        theme::pal().white,
+                    );
+                    if c.gain_db.abs() > 0.05 && cr.width() > 44.0 {
+                        p.with_clip_rect(body_rect).text(
+                            pos2(body_rect.right() - 4.0, body_rect.bottom() - 2.0),
+                            egui::Align2::RIGHT_BOTTOM,
+                            format!("{:+.1} dB", c.gain_db),
+                            egui::FontId::monospace(9.0),
+                            theme::pal().white,
+                        );
                     }
-                    let mut label_at = cr.left_top() + vec2(4.0, 3.0);
-                    if let Some(ty) = mt.clip_type(c.id) {
-                        let [tr, tg, tb] = ty.colour();
-                        let tag = Rect::from_min_size(cr.left_top(), vec2(cr.width(), 14.0));
-                        p.rect_filled(tag, 3.0, theme::rgb(tr, tg, tb));
-                        p.text(tag.left_center() + vec2(4.0, 0.0), egui::Align2::LEFT_CENTER, ty.label(), egui::FontId::proportional(10.0), theme::pal().black);
-                        label_at.y += 14.0;
-                    }
-                    p.text(label_at, egui::Align2::LEFT_TOP, &c.name, egui::FontId::proportional(12.0), theme::pal().white);
-                    let cresp = ui.interact(cr, ui.id().with(("clip", id.0, c.id.0)), Sense::click()).on_hover_text(format!(
-                        "{} · type: {}",
-                        c.name,
-                        mt.clip_type(c.id).map_or("none", AudioType::label)
-                    ));
+                    let cresp = ui
+                        .interact(cr, ui.id().with(("clip", id.0, c.id.0)), Sense::click_and_drag())
+                        .on_hover_text(format!("{} (drag to move; double-click to edit in Waveform)", c.name));
                     if cresp.clicked() {
-                        // A click on a clip selects its track, as a click on the lane does.
                         self.selected = Some(id);
-                        // The clip is the one the Clip Properties panel is about (#980).
                         self.sel_clip = Some((id, c.id));
-                        // f123: a click picks this clip for its audio type; Shift or Ctrl adds it, or takes it back out.
                         let add = ui.input(|i| i.modifiers.shift || i.modifiers.command);
                         match self.sel_clips.iter().position(|x| *x == c.id) {
                             Some(pos) if add => {
@@ -734,16 +1122,55 @@ impl MtView {
                             _ => self.sel_clips = vec![c.id],
                         }
                     }
+                    if cresp.drag_started()
+                        && let Some(pos) = cresp.interact_pointer_pos()
+                    {
+                        self.selected = Some(id);
+                        self.sel_clip = Some((id, c.id));
+                        self.clip_drag = Some((id, c.id, c.start, pos.x));
+                    }
+                    if cresp.dragged()
+                        && let Some((dt, dc, orig_start, start_x)) = self.clip_drag
+                        && dt == id
+                        && dc == c.id
+                        && let Some(pos) = cresp.interact_pointer_pos()
+                    {
+                        let delta_secs = f64::from(pos.x - start_x) / f64::from(self.px_per_sec.max(1.0));
+                        let delta_samples = (delta_secs * rate).round() as i64;
+                        move_clip_to = Some((id, c.id, (orig_start + delta_samples).max(0)));
+                    }
+                    if cresp.drag_stopped() {
+                        self.clip_drag = None;
+                    }
                     if cresp.double_clicked() {
                         self.edit_request = Some((id, ci + 1));
                     }
                     cresp.context_menu(|ui| {
-                        if ui.button("Edit in Waveform editor").clicked() {
+                        if ui.button("Edit in Waveform Editor").clicked() {
                             self.edit_request = Some((id, ci + 1));
+                            ui.close();
+                        }
+                        if ui.button("Clip Properties…").clicked() {
+                            let m = mt.clip_tempo(c.id);
+                            self.props = Some(PropsForm {
+                                track: id,
+                                clip: c.id,
+                                name: c.name.clone(),
+                                gain: c.gain_db,
+                                bpm: m.bpm.map(|b| b.to_string()).unwrap_or_default(),
+                                beats: m.beats.map(|b| b.to_string()).unwrap_or_default(),
+                                key: m.key.unwrap_or_default(),
+                            });
+                            ui.close();
+                        }
+                        if ui.button("Remove Clip").clicked() {
+                            delete_clip = Some((id, c.id));
                             ui.close();
                         }
                     });
                 }
+                // Playhead vertical red line across every track lane.
+                p.line_segment([pos2(ph_x, lane.top()), pos2(ph_x, lane.bottom())], Stroke::new(1.5, theme::pal().alert));
                 if self.lanes.contains_key(&id) {
                     automation_row(ui, mt, id, width, self.px_per_sec, &mut self.lanes, &mut self.dragging, &mut failure);
                 }
@@ -751,26 +1178,53 @@ impl MtView {
             // The master track, always at the bottom: its own fader and mute.
             if let Some(m) = mt.session.master() {
                 let (label, mut mute, mut vol) = (m.format.label(), m.mixer.mute, m.mixer.volume_db);
-                let (row, _) = ui.allocate_exact_size(vec2(HEADER_W + width, ROW_H), Sense::hover());
-                let header = Rect::from_min_size(row.min, vec2(HEADER_W - 4.0, ROW_H));
+                let master_h = 56.0;
+                let (row, _) = ui.allocate_exact_size(vec2(HEADER_W + width, master_h), Sense::hover());
+                let header = Rect::from_min_size(row.min, vec2(HEADER_W - 2.0, master_h));
+                let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(width, master_h));
                 let p = ui.painter();
-                p.rect_filled(header, 3.0, theme::pal().track_header_idle);
-                p.rect_filled(Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(width, ROW_H)), 0.0, theme::pal().background);
-                p.rect_filled(Rect::from_min_size(header.min, vec2(4.0, ROW_H)), 0.0, theme::pal().text_faint);
+                p.rect_filled(header, 0.0, theme::pal().track_header_idle);
+                p.rect_filled(lane, 0.0, theme::pal().track_lane);
+                p.rect_filled(Rect::from_min_size(header.min, vec2(4.0, master_h)), 0.0, theme::pal().accent);
+                p.line_segment([pos2(ph_x, lane.top()), pos2(ph_x, lane.bottom())], Stroke::new(1.5, theme::pal().alert));
                 let mut h =
-                    ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 3.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+                    ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 4.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+                h.spacing_mut().item_spacing = vec2(6.0, 3.0);
                 h.horizontal(|ui| {
                     ui.label(egui::RichText::new("Master").strong());
                     ui.weak(label);
-                    ui.toggle_value(&mut mute, "M").on_hover_text("Mute the master");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.toggle_value(&mut mute, "M").on_hover_text("Mute master");
+                    });
                 });
                 h.add(egui::Slider::new(&mut vol, -60.0..=12.0).suffix(" dB").fixed_decimals(1));
                 let _ = (mt.set_master_mute(mute), mt.set_master_volume_db(vol));
             }
             if mt.track_count() == 0 {
-                ui.label("No tracks yet: Add Stereo, Mono or 5.1 Track.");
+                ui.label("No tracks yet: click + Stereo or + Mono above.");
             }
         });
+        self.scroll_x = scroll_out.state.offset.x;
+        if let Some((tid, cid, new_start)) = move_clip_to
+            && let Some(tr) = mt.session.track_mut(tid)
+        {
+            for pl in &mut tr.playlists {
+                if let Some(clip) = pl.clips.iter_mut().find(|c| c.id == cid) {
+                    clip.start = new_start;
+                }
+            }
+        }
+        if let Some((tid, cid)) = delete_clip
+            && let Some(tr) = mt.session.track_mut(tid)
+        {
+            for pl in &mut tr.playlists {
+                pl.clips.retain(|c| c.id != cid);
+            }
+            self.sel_clips.retain(|x| *x != cid);
+            if self.sel_clip == Some((tid, cid)) {
+                self.sel_clip = None;
+            }
+        }
         if let Some(id) = remove {
             self.sel_clips.clear();
             if self.selected == Some(id) {
@@ -797,7 +1251,9 @@ impl MtView {
         source: SourceId,
         audio: wavcraft_core::multitrack::ModelBuffer,
     ) -> Result<wavcraft_core::multitrack::SourceChange, MtError> {
-        self.mt.as_mut().ok_or_else(|| MtError("no session".into()))?.replace_source_audio(source, audio)
+        let out = self.mt.as_mut().ok_or_else(|| MtError("no session".into()))?.replace_source_audio(source, audio)?;
+        self.peak_cache.remove(&source);
+        Ok(out)
     }
 
     /// The track a control word names (name or position).

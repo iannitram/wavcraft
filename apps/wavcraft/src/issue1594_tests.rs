@@ -33,6 +33,7 @@ fn a_window(scratch: &Scratch) -> WaveApp {
     let mut app = WaveApp::new(&cc, None, Some(scratch.0.join("sessions")), false);
     app.settings_path = None;
     app.recent_path = None;
+    app.settings.layout_style = settings::LayoutStyle::Standard;
     app
 }
 
