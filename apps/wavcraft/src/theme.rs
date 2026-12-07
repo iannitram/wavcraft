@@ -12,8 +12,8 @@
 //! Sizes are named here too, in [`Metrics`]: panels read [`metrics`], which gives the defaults or,
 //! with Large controls on ([`set_large`], M4), 44 px controls and handle grabs.
 
-use egui::Color32;
-use std::sync::atomic::{AtomicBool, Ordering};
+use egui::{Color32, CornerRadius, Stroke};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// One set of design values. Field docs say what the role is for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +49,9 @@ pub struct Palette {
     pub text_dim: Color32,
     /// Faint text and zero labels.
     pub text_faint: Color32,
+    /// Labels drawn directly on dark plot/graph canvases (`background` or `well`), so light-chrome
+    /// themes with dark canvases (such as `Classic`) keep high contrast on both surfaces.
+    pub canvas_text: Color32,
     /// Pure white, for text and marks on a coloured fill.
     pub white: Color32,
     /// Pure black, for text on a bright fill.
@@ -107,6 +110,7 @@ pub static DARK: Palette = Palette {
     text_strong: Color32::from_gray(235),
     text_dim: Color32::from_gray(170),
     text_faint: Color32::from_gray(110),
+    canvas_text: Color32::from_gray(170),
     white: Color32::WHITE,
     black: Color32::BLACK,
     alert: Color32::from_rgb(235, 70, 60),
@@ -145,6 +149,7 @@ pub static LIGHT: Palette = Palette {
     text_strong: Color32::from_rgb(10, 10, 12),
     text_dim: Color32::from_gray(100),
     text_faint: Color32::from_gray(140),
+    canvas_text: Color32::from_gray(100),
     white: Color32::WHITE,
     black: Color32::BLACK,
     alert: Color32::from_rgb(190, 40, 34),
@@ -165,21 +170,211 @@ pub static LIGHT: Palette = Palette {
     map_loud: Color32::from_rgb(222, 132, 72),
 };
 
-/// The four channel colours of the frequency display (same in both sets).
+/// Modern dark charcoal studio palette: deep canvas, charcoal rulers, emerald/blue accents.
+pub static STUDIO: Palette = Palette {
+    background: Color32::from_rgb(13, 15, 18),
+    well: Color32::from_rgb(20, 22, 26),
+    ruler: Color32::from_rgb(31, 32, 36),
+    button_off: Color32::from_rgb(46, 48, 52),
+    meter_track: Color32::from_rgb(22, 24, 28),
+    track_header: Color32::from_rgb(35, 36, 40),
+    track_header_selected: Color32::from_rgb(44, 62, 84),
+    track_header_idle: Color32::from_rgb(38, 39, 42),
+    track_lane: Color32::from_rgb(15, 17, 20),
+    grid: Color32::from_rgb(34, 44, 48),
+    hairline: Color32::from_rgb(42, 68, 60),
+    divider: Color32::from_rgb(76, 80, 88),
+    text: Color32::from_rgb(228, 230, 234),
+    text_strong: Color32::from_rgb(246, 248, 252),
+    text_dim: Color32::from_rgb(164, 168, 176),
+    text_faint: Color32::from_rgb(108, 112, 120),
+    canvas_text: Color32::from_rgb(164, 168, 176),
+    white: Color32::WHITE,
+    black: Color32::BLACK,
+    alert: Color32::from_rgb(242, 72, 68),
+    cursor: Color32::from_rgb(240, 88, 80),
+    caution: Color32::from_rgb(235, 188, 52),
+    ok: Color32::from_rgb(48, 212, 128),
+    ok_dim: Color32::from_rgb(32, 124, 82),
+    accent: Color32::from_rgb(45, 140, 235),
+    accent_fill: Color32::from_rgba_premultiplied(36, 98, 168, 72),
+    range_fill: Color32::from_rgba_premultiplied(28, 62, 108, 64),
+    selection: Color32::from_rgba_premultiplied(54, 118, 186, 96),
+    playhead: Color32::from_rgb(255, 255, 255),
+    band_fill: Color32::from_rgba_premultiplied(48, 74, 24, 64),
+    band_outline: Color32::from_rgb(244, 218, 78),
+    marker: Color32::from_rgb(244, 194, 66),
+    map_silence: Color32::from_rgb(30, 32, 36),
+    map_speech: Color32::from_rgb(42, 126, 108),
+    map_loud: Color32::from_rgb(212, 108, 46),
+};
+
+/// Classic retro audio-editor palette: neutral desktop-gray chrome and rulers paired with a pure
+/// black waveform canvas, deep phosphor-green gridlines, and bright LED meters.
+pub static CLASSIC: Palette = Palette {
+    background: Color32::from_rgb(0, 0, 0),
+    well: Color32::from_rgb(16, 18, 16),
+    ruler: Color32::from_rgb(200, 196, 188),
+    button_off: Color32::from_rgb(192, 188, 180),
+    meter_track: Color32::from_rgb(12, 16, 12),
+    track_header: Color32::from_rgb(212, 208, 200),
+    track_header_selected: Color32::from_rgb(174, 194, 224),
+    track_header_idle: Color32::from_rgb(196, 192, 184),
+    track_lane: Color32::from_rgb(8, 12, 8),
+    grid: Color32::from_rgb(0, 64, 0),
+    hairline: Color32::from_rgb(0, 104, 0),
+    divider: Color32::from_rgb(128, 128, 128),
+    text: Color32::from_rgb(16, 16, 16),
+    text_strong: Color32::from_rgb(255, 255, 160),
+    text_dim: Color32::from_rgb(32, 32, 32),
+    text_faint: Color32::from_rgb(96, 96, 96),
+    canvas_text: Color32::from_rgb(144, 232, 144),
+    white: Color32::WHITE,
+    black: Color32::BLACK,
+    alert: Color32::from_rgb(232, 24, 24),
+    cursor: Color32::from_rgb(255, 255, 64),
+    caution: Color32::from_rgb(220, 184, 0),
+    ok: Color32::from_rgb(0, 216, 48),
+    ok_dim: Color32::from_rgb(0, 112, 32),
+    accent: Color32::from_rgb(10, 36, 106),
+    accent_fill: Color32::from_rgba_premultiplied(32, 96, 56, 90),
+    range_fill: Color32::from_rgba_premultiplied(24, 80, 48, 80),
+    selection: Color32::from_rgba_premultiplied(185, 215, 200, 110),
+    playhead: Color32::from_rgb(255, 255, 96),
+    band_fill: Color32::from_rgba_premultiplied(50, 90, 20, 72),
+    band_outline: Color32::from_rgb(255, 240, 64),
+    marker: Color32::from_rgb(255, 204, 0),
+    map_silence: Color32::from_rgb(16, 24, 16),
+    map_speech: Color32::from_rgb(0, 156, 48),
+    map_loud: Color32::from_rgb(232, 144, 24),
+};
+
+/// Which concrete palette set is active (`System` resolves to `Dark` or `Light`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ThemeSet {
+    Dark = 0,
+    Light = 1,
+    Studio = 2,
+    Classic = 3,
+}
+
+impl ThemeSet {
+    /// Whether the surrounding chrome (`egui::Visuals` base) is dark.
+    pub fn is_dark_chrome(self) -> bool {
+        matches!(self, ThemeSet::Dark | ThemeSet::Studio)
+    }
+
+    fn from_u8(v: u8) -> ThemeSet {
+        match v {
+            1 => ThemeSet::Light,
+            2 => ThemeSet::Studio,
+            3 => ThemeSet::Classic,
+            _ => ThemeSet::Dark,
+        }
+    }
+}
+
+/// The four channel colours of the frequency display (same across all sets).
 pub const CHANNEL: [Color32; 4] =
     [Color32::from_rgb(64, 200, 140), Color32::from_rgb(90, 160, 235), Color32::from_rgb(235, 190, 80), Color32::from_rgb(220, 110, 200)];
 
-/// Whether the dark set is showing. The app sets it every frame.
-static DARK_SHOWING: AtomicBool = AtomicBool::new(true);
+/// Which palette set is showing. The app sets it every frame.
+static ACTIVE_SET: AtomicU8 = AtomicU8::new(ThemeSet::Dark as u8);
+
+/// Show the chosen palette set (`Dark`, `Light`, `Studio`, or `Classic`).
+pub fn set_theme(set: ThemeSet) {
+    ACTIVE_SET.store(set as u8, Ordering::Relaxed);
+}
 
 /// Show the dark set (`true`) or the light set (`false`).
+#[cfg(test)]
 pub fn set_dark(dark: bool) {
-    DARK_SHOWING.store(dark, Ordering::Relaxed);
+    set_theme(if dark { ThemeSet::Dark } else { ThemeSet::Light });
+}
+
+/// The palette set currently active.
+pub fn active_set() -> ThemeSet {
+    ThemeSet::from_u8(ACTIVE_SET.load(Ordering::Relaxed))
 }
 
 /// The set that is showing now. Panels call this when they paint.
 pub fn pal() -> &'static Palette {
-    if DARK_SHOWING.load(Ordering::Relaxed) { &DARK } else { &LIGHT }
+    match active_set() {
+        ThemeSet::Dark => &DARK,
+        ThemeSet::Light => &LIGHT,
+        ThemeSet::Studio => &STUDIO,
+        ThemeSet::Classic => &CLASSIC,
+    }
+}
+
+/// Base egui visuals for `set`, before user brightness and contrast adjustments.
+pub fn visuals_for(set: ThemeSet) -> egui::Visuals {
+    match set {
+        ThemeSet::Dark => egui::Visuals::dark(),
+        ThemeSet::Light => egui::Visuals::light(),
+        ThemeSet::Studio => {
+            let mut v = egui::Visuals::dark();
+            v.panel_fill = Color32::from_rgb(35, 36, 40);
+            v.window_fill = Color32::from_rgb(30, 31, 35);
+            v.extreme_bg_color = Color32::from_rgb(20, 21, 24);
+            v.faint_bg_color = Color32::from_rgb(41, 42, 46);
+            v.code_bg_color = Color32::from_rgb(26, 27, 30);
+            v.window_corner_radius = CornerRadius::same(3);
+            v.widgets.noninteractive.bg_fill = Color32::from_rgb(35, 36, 40);
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 58, 64));
+            v.widgets.inactive.bg_fill = Color32::from_rgb(46, 48, 53);
+            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(42, 44, 48);
+            v.widgets.inactive.corner_radius = CornerRadius::same(2);
+            v.widgets.hovered.bg_fill = Color32::from_rgb(58, 61, 68);
+            v.widgets.hovered.weak_bg_fill = Color32::from_rgb(52, 55, 62);
+            v.widgets.hovered.corner_radius = CornerRadius::same(2);
+            v.widgets.active.bg_fill = Color32::from_rgb(45, 118, 204);
+            v.widgets.active.corner_radius = CornerRadius::same(2);
+            v.widgets.open.bg_fill = Color32::from_rgb(50, 53, 60);
+            v.widgets.open.corner_radius = CornerRadius::same(2);
+            v.selection.bg_fill = Color32::from_rgb(36, 112, 198);
+            v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(236, 244, 255));
+            v
+        }
+        ThemeSet::Classic => {
+            let mut v = egui::Visuals::light();
+            let chrome = Color32::from_rgb(212, 208, 200);
+            let face = Color32::from_rgb(200, 196, 188);
+            let hover = Color32::from_rgb(220, 216, 208);
+            let pressed = Color32::from_rgb(180, 176, 168);
+            let border = Color32::from_rgb(128, 128, 128);
+            let navy = Color32::from_rgb(10, 36, 106);
+            v.panel_fill = chrome;
+            v.window_fill = chrome;
+            v.extreme_bg_color = Color32::from_rgb(255, 255, 255);
+            v.faint_bg_color = face;
+            v.code_bg_color = Color32::from_rgb(232, 228, 220);
+            v.window_corner_radius = CornerRadius::ZERO;
+            v.window_stroke = Stroke::new(1.0, border);
+            v.override_text_color = Some(Color32::from_rgb(16, 16, 16));
+            for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+                w.corner_radius = CornerRadius::ZERO;
+            }
+            v.widgets.noninteractive.bg_fill = chrome;
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
+            v.widgets.inactive.bg_fill = face;
+            v.widgets.inactive.weak_bg_fill = chrome;
+            v.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
+            v.widgets.hovered.bg_fill = hover;
+            v.widgets.hovered.weak_bg_fill = hover;
+            v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(64, 64, 64));
+            v.widgets.active.bg_fill = pressed;
+            v.widgets.active.weak_bg_fill = pressed;
+            v.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(32, 32, 32));
+            v.widgets.open.bg_fill = face;
+            v.widgets.open.weak_bg_fill = face;
+            v.widgets.open.bg_stroke = Stroke::new(1.0, border);
+            v.selection.bg_fill = navy;
+            v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+            v
+        }
+    }
 }
 
 /// The named sizes the UI lays out with (M3), in points.
@@ -366,6 +561,7 @@ mod tests {
             ("text_strong", p.text_strong),
             ("text_dim", p.text_dim),
             ("text_faint", p.text_faint),
+            ("canvas_text", p.canvas_text),
             ("alert", p.alert),
             ("cursor", p.cursor),
             ("caution", p.caution),
@@ -494,6 +690,20 @@ mod tests {
         set_dark(false);
         assert_eq!(pal(), &LIGHT);
         assert_ne!(pal().text, DARK.text);
+        set_theme(ThemeSet::Studio);
+        assert_eq!(pal(), &STUDIO);
+        assert!(active_set().is_dark_chrome());
+        assert_ne!(STUDIO.background, DARK.background);
+        set_theme(ThemeSet::Classic);
+        assert_eq!(pal(), &CLASSIC);
+        assert!(!active_set().is_dark_chrome());
+        assert_eq!(CLASSIC.background, Color32::BLACK);
+        assert_ne!(CLASSIC.ruler, DARK.ruler);
+        assert_ne!(CLASSIC.canvas_text, CLASSIC.background);
+        let classic_v = visuals_for(ThemeSet::Classic);
+        assert_eq!(classic_v.window_corner_radius, CornerRadius::ZERO);
+        let studio_v = visuals_for(ThemeSet::Studio);
+        assert_ne!(studio_v.panel_fill, egui::Visuals::dark().panel_fill);
         set_dark(true);
     }
 

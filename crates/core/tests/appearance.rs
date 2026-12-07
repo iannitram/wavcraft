@@ -120,3 +120,29 @@ fn a_damaged_preset_line_is_ignored() {
     );
     assert_eq!(s.preset_names(), vec!["Ok".to_string()]);
 }
+
+#[test]
+fn studio_and_classic_themes_round_trip_and_adjust_default_waveform() {
+    use wavcraft_core::settings::{Theme, WaveColour};
+
+    let mut s = Settings::default();
+    let base_green = s.waveform_rgb();
+
+    s.set("theme", "studio").unwrap();
+    assert_eq!(s.theme, Theme::Studio);
+    assert_eq!(s.get("theme").unwrap(), "studio");
+    assert_ne!(s.waveform_rgb(), base_green);
+    let parsed_studio = Settings::parse(&s.to_text());
+    assert_eq!(parsed_studio.theme, Theme::Studio);
+
+    s.set("theme", "classic").unwrap();
+    assert_eq!(s.theme, Theme::Classic);
+    assert_eq!(s.get("theme").unwrap(), "classic");
+    assert_eq!(s.waveform_rgb(), [0, 240, 72], "classic theme uses phosphor green by default");
+    let parsed_classic = Settings::parse(&s.to_text());
+    assert_eq!(parsed_classic.theme, Theme::Classic);
+
+    // An explicit non-green waveform pick always wins over the theme default.
+    s.set("waveform_colour", "amber").unwrap();
+    assert_eq!(s.waveform_rgb(), WaveColour::Amber.rgb());
+}

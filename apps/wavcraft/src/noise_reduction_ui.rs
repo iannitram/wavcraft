@@ -98,7 +98,7 @@ fn draw_graph(ui: &mut egui::Ui, data: &GraphData) {
     for db in [-20.0, -40.0, -60.0, -80.0, -100.0] {
         let y = y_of(db);
         painter.line_segment([at(0.0, y), at(GRAPH_W, y)], Stroke::new(1.0, pal.grid));
-        painter.text(at(2.0, y), Align2::LEFT_BOTTOM, format!("{db:.0}"), font.clone(), pal.text_dim);
+        painter.text(at(2.0, y), Align2::LEFT_BOTTOM, format!("{db:.0}"), font.clone(), pal.canvas_text);
     }
     let nyquist = f64::from(data.sample_rate) / 2.0;
     for hz in [100.0, 1000.0, 10_000.0] {

@@ -168,6 +168,7 @@ impl PrefPage {
 /// What a click in the Preferences dialog asks for (carried out after the dialog is drawn).
 enum PrefAction {
     Set(&'static str, String),
+    LookPreset(settings::Theme, settings::SpecPalette),
     ChooseSessionFolder,
     ChooseRecordingsFolder,
     Preset(&'static str, String),
@@ -863,8 +864,8 @@ pub struct WaveApp {
     prefs_usage: Option<wavcraft_core::sessions::Usage>,
     /// "Clean up old sessions" asked for and waiting for a yes.
     prefs_confirm_cleanup: bool,
-    /// The look last given to egui: (dark, brightness in thousandths); `None` until the first frame.
-    applied_look: Option<(bool, i32, i32)>,
+    /// The look last given to egui: (theme set, brightness and contrast in thousandths); `None` until the first frame.
+    applied_look: Option<(theme::ThemeSet, i32, i32)>,
     /// The spectrogram palette in use (name, brightness, contrast, as thousandths).
     applied_palette: Option<(settings::SpecPalette, i32, i32)>,
     /// Whether the dark theme is in force (from the Theme preference, or the system's), and the
@@ -1241,9 +1242,9 @@ impl WaveApp {
     /// Give egui the theme and brightness from the preferences (only when they changed, or when
     /// the system theme changed while the preference is "system").
     fn apply_look(&mut self, ctx: &egui::Context) {
-        let dark = show_theme_set(self.settings.theme, ctx);
-        let key = (dark, milli(self.settings.ui_brightness), milli(self.settings.ui_contrast));
-        self.dark = dark;
+        let set = show_theme_set(self.settings.theme, ctx);
+        let key = (set, milli(self.settings.ui_brightness), milli(self.settings.ui_contrast));
+        self.dark = set.is_dark_chrome();
         self.brightness = self.settings.ui_brightness;
         self.contrast = self.settings.ui_contrast;
         let pal = (self.settings.spec_palette, key.1, key.2);
@@ -1258,8 +1259,8 @@ impl WaveApp {
         self.applied_look = Some(key);
         let (b, k) = (self.brightness, self.contrast);
         let tint = |c: Color32| contrast(brighten(c, b), k);
-        ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
-        let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+        ctx.set_theme(if set.is_dark_chrome() { egui::Theme::Dark } else { egui::Theme::Light });
+        let mut v = theme::visuals_for(set);
         for c in [&mut v.panel_fill, &mut v.window_fill, &mut v.extreme_bg_color, &mut v.faint_bg_color, &mut v.code_bg_color] {
             *c = tint(*c);
         }
@@ -1918,6 +1919,19 @@ impl WaveApp {
                         }
                         PrefPage::Appearance => {
                             pref_choice(ui, "Theme", "theme", self.settings.theme.name(), settings::Theme::ALL.iter().map(|c| c.name()), &mut action);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Quick look:");
+                                for (label, t, sp) in [
+                                    ("Studio Dark", settings::Theme::Studio, settings::SpecPalette::Ember),
+                                    ("Classic Retro", settings::Theme::Classic, settings::SpecPalette::Forest),
+                                    ("Default Dark", settings::Theme::Dark, settings::SpecPalette::Ember),
+                                    ("Default Light", settings::Theme::Light, settings::SpecPalette::Ember),
+                                ] {
+                                    if ui.selectable_label(self.settings.theme == t && self.settings.colors == appearance::Colors::default(), label).clicked() {
+                                        action = Some(PrefAction::LookPreset(t, sp));
+                                    }
+                                }
+                            });
                             pref_choice(ui, "Waveform colour", "waveform_colour", self.settings.waveform_colour.name(), settings::WaveColour::ALL.iter().map(|c| c.name()), &mut action);
                             pref_number(ui, "UI brightness", "ui_brightness", self.settings.ui_brightness, settings::MIN_BRIGHTNESS..=settings::MAX_BRIGHTNESS, "x", &mut action);
                             pref_number(ui, "UI contrast", "ui_contrast", self.settings.ui_contrast, settings::MIN_CONTRAST..=settings::MAX_CONTRAST, "x", &mut action);
@@ -2126,6 +2140,15 @@ impl WaveApp {
                 let r = self.pref_set(key, &value);
                 self.prefs_usage = None;
                 r
+            }
+            Some(PrefAction::LookPreset(t, sp)) => {
+                self.settings.theme = t;
+                self.settings.waveform_colour = settings::WaveColour::Green;
+                self.settings.colors = appearance::Colors::default();
+                self.settings.spec_palette = sp;
+                self.settings.ui_brightness = settings::DEFAULT_BRIGHTNESS;
+                self.settings.ui_contrast = settings::DEFAULT_CONTRAST;
+                self.save_settings()
             }
             Some(PrefAction::ChooseSessionFolder) => rfd::FileDialog::new()
                 .set_directory(&self.sessions.path)
@@ -13821,17 +13844,24 @@ fn default_rgb(item: &str, settings: &Settings) -> [u8; 3] {
     [c.r(), c.g(), c.b()]
 }
 
-/// Pick the dark or the light set from the theme preference ("system" asks `ctx`) and make
-/// `theme::pal()` return it, so every panel paints with it. Returns whether the dark set is showing.
-/// `apply_look` calls this every frame.
-fn show_theme_set(preference: settings::Theme, ctx: &egui::Context) -> bool {
-    let dark = match preference {
-        settings::Theme::Dark => true,
-        settings::Theme::Light => false,
-        settings::Theme::System => ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark),
+/// Pick the palette set from the theme preference ("system" asks `ctx`) and make `theme::pal()`
+/// return it, so every panel paints with it. `apply_look` calls this every frame.
+fn show_theme_set(preference: settings::Theme, ctx: &egui::Context) -> theme::ThemeSet {
+    let set = match preference {
+        settings::Theme::Dark => theme::ThemeSet::Dark,
+        settings::Theme::Light => theme::ThemeSet::Light,
+        settings::Theme::Studio => theme::ThemeSet::Studio,
+        settings::Theme::Classic => theme::ThemeSet::Classic,
+        settings::Theme::System => {
+            if ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark) {
+                theme::ThemeSet::Dark
+            } else {
+                theme::ThemeSet::Light
+            }
+        }
     };
-    theme::set_dark(dark);
-    dark
+    theme::set_theme(set);
+    set
 }
 
 /// `v` in thousandths, for comparing settings that are floats.
@@ -14529,17 +14559,21 @@ mod look_tests {
         let ctx = egui::Context::default();
         theme::set_dark(true);
 
-        assert!(!show_theme_set(settings::Theme::Light, &ctx));
+        assert_eq!(show_theme_set(settings::Theme::Light, &ctx), theme::ThemeSet::Light);
         assert_eq!(theme::pal(), &theme::LIGHT);
-        assert!(show_theme_set(settings::Theme::Dark, &ctx));
+        assert_eq!(show_theme_set(settings::Theme::Dark, &ctx), theme::ThemeSet::Dark);
         assert_eq!(theme::pal(), &theme::DARK);
+        assert_eq!(show_theme_set(settings::Theme::Studio, &ctx), theme::ThemeSet::Studio);
+        assert_eq!(theme::pal(), &theme::STUDIO);
+        assert_eq!(show_theme_set(settings::Theme::Classic, &ctx), theme::ThemeSet::Classic);
+        assert_eq!(theme::pal(), &theme::CLASSIC);
 
         // "System" follows the operating system, and is dark when the system doesn't say.
-        assert!(show_theme_set(settings::Theme::System, &ctx));
+        assert_eq!(show_theme_set(settings::Theme::System, &ctx), theme::ThemeSet::Dark);
         assert_eq!(theme::pal(), &theme::DARK);
         let mut output = ctx.run_ui(egui::RawInput { system_theme: Some(egui::Theme::Light), ..Default::default() }, |_| {});
         output.textures_delta.clear();
-        assert!(!show_theme_set(settings::Theme::System, &ctx));
+        assert_eq!(show_theme_set(settings::Theme::System, &ctx), theme::ThemeSet::Light);
         assert_eq!(theme::pal(), &theme::LIGHT);
 
         theme::set_dark(true);

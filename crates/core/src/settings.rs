@@ -287,6 +287,10 @@ choice! {
         System = "system",
         Light = "light",
         Dark = "dark",
+        /// Modern dark charcoal studio chrome with deep canvas and emerald waveform.
+        Studio = "studio",
+        /// Retro neutral-gray desktop chrome with pure black canvas and phosphor green waveform.
+        Classic = "classic",
     }
 }
 
@@ -845,9 +849,14 @@ impl Settings {
         self.true_peak_ceiling_dbtp
     }
 
-    /// The waveform colour as red, green, blue.
+    /// The waveform colour as red, green, blue. Under `Classic` or `Studio` with the default
+    /// `Green` wave choice, returns that theme's characteristic phosphor/emerald green.
     pub fn waveform_rgb(&self) -> [u8; 3] {
-        self.waveform_colour.rgb()
+        match (self.theme, self.waveform_colour) {
+            (Theme::Classic, WaveColour::Green) => [0, 240, 72],
+            (Theme::Studio, WaveColour::Green) => [56, 224, 144],
+            (_, c) => c.rgb(),
+        }
     }
 
     /// The name for marker number `n` from the pattern (`{n}` replaced; a pattern without it
