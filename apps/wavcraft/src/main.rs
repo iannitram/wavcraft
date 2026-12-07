@@ -23,6 +23,7 @@ mod effect_preview;
 mod fade_drag;
 mod files;
 mod freq_panel;
+mod icon;
 mod input_monitor;
 mod markers_panel;
 mod match_ui;
@@ -110,12 +111,18 @@ fn main() -> eframe::Result {
         exit_error("command is not implemented yet".to_owned());
     };
     selflog::install();
-    let mut options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("WavCraft").with_inner_size([1280.0, 720.0]).with_min_inner_size([640.0, 360.0]),
-        ..Default::default()
-    };
+    let mut options = eframe::NativeOptions { viewport: viewport_builder(), ..Default::default() };
     configure_graphics(&mut options);
     eframe::run_native("WavCraft", options, Box::new(move |cc| Ok(Box::new(app::WaveApp::new(cc, file, session_dir, reset_preferences)))))
+}
+
+fn viewport_builder() -> egui::ViewportBuilder {
+    egui::ViewportBuilder::default()
+        .with_app_id(icon::APP_ID)
+        .with_title("WavCraft")
+        .with_icon(std::sync::Arc::new(icon::window_icon()))
+        .with_inner_size([1280.0, 720.0])
+        .with_min_inner_size([640.0, 360.0])
 }
 
 fn exit_error(reason: String) -> ! {
@@ -257,5 +264,12 @@ mod tests {
         assert_eq!(args(&["--session-dir"]), Args::default());
         assert!(args(&["--reset-preferences", "a.wav"]).reset_preferences);
         assert!(!args(&["a.wav"]).reset_preferences);
+    }
+
+    #[test]
+    fn viewport_sets_app_id_and_icon() {
+        let vp = viewport_builder();
+        assert_eq!(vp.app_id.as_deref(), Some("app.wavcraft.WavCraft"));
+        assert!(vp.icon.is_some());
     }
 }
