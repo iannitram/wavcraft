@@ -654,8 +654,9 @@ impl Multitrack {
         Ok(())
     }
 
-    /// Put audio on a track as a clip starting `at_seconds` into the session. The audio is
-    /// checked first (the session's rate, the size cap); the clip is named `name`.
+    /// Put audio on a track as a clip starting `at_seconds` into the session. When the audio's
+    /// sample rate differs from the session's, it is resampled to match with a windowed-sinc
+    /// interpolator before placing the clip.
     pub fn add_clip_buffer(
         &mut self,
         track: TrackId,
@@ -668,14 +669,13 @@ impl Multitrack {
         if !at_seconds.is_finite() || at_seconds < 0.0 {
             return err("a clip's position is a number of seconds, 0 or more");
         }
-        if audio.sample_rate != self.rate() {
-            return err(format!(
-                "the audio is {} Hz and the session {} Hz; resampling on import is not built yet, so make the session {} Hz",
-                audio.sample_rate,
-                self.rate(),
-                audio.sample_rate
-            ));
+        if audio.sample_rate == 0 {
+            return err("the audio has an invalid sample rate (0 Hz)");
         }
+        if audio.frames() == 0 {
+            return err("the audio is empty");
+        }
+        let audio = resample_model_buffer(audio, self.rate())?;
         let frames = audio.frames();
         if frames == 0 {
             return err("the audio is empty");
@@ -720,6 +720,33 @@ impl Multitrack {
         let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         self.add_clip_buffer(track, &name, &abs.to_string_lossy(), audio, at_seconds)
     }
+}
+
+/// Convert `audio` to `target_rate` Hz using the windowed-sinc resampler when rates differ.
+pub(crate) fn resample_model_buffer(audio: ModelBuffer, target_rate: u32) -> Result<ModelBuffer, MtError> {
+    if audio.sample_rate == 0 || target_rate == 0 {
+        return err("sample rate must be greater than zero");
+    }
+    if audio.sample_rate == target_rate {
+        return Ok(audio);
+    }
+    let in_frames = audio.frames();
+    let resampler = crate::resample::Resampler::new(audio.sample_rate, target_rate, crate::resample::Quality::High);
+    let out_frames_u64 = resampler.out_frames(0.0, in_frames as f64);
+    let out_samples = out_frames_u64.saturating_mul(audio.num_channels() as u64);
+    if out_samples > MAX_IMPORT_SAMPLES {
+        return err(format!(
+            "the resampled audio is too long to hold in memory as a clip ({out_samples} samples; the limit is {MAX_IMPORT_SAMPLES}); long files wait for the disk-backed sources (issue #302)"
+        ));
+    }
+    let out_frames = usize::try_from(out_frames_u64).map_err(|_| MtError("resampled clip length overflows".to_string()))?;
+    let mut channels = Vec::with_capacity(audio.channels.len());
+    for ch in &audio.channels {
+        let mut out = vec![0.0f32; out_frames];
+        resampler.render(ch, 0.0, 0, &mut out);
+        channels.push(out);
+    }
+    Ok(ModelBuffer { sample_rate: target_rate, channels })
 }
 
 /// Decode an audio file whole for a clip, under the size caps.
@@ -1214,14 +1241,22 @@ mod tests {
     }
 
     #[test]
-    fn clips_are_refused_for_a_wrong_rate_position_or_size() {
+    fn clips_resample_on_import_and_refuse_bad_inputs() {
         let (mut m, a, _) = two_tracks();
-        assert!(m.add_clip_buffer(a, "x", "x", tone(44_100, 0.1, 1), 0.0).unwrap_or_default_err().contains("44100 Hz"));
+        // 44.1 kHz audio imported into a 48 kHz session resamples cleanly to 48 kHz.
+        m.add_clip_buffer(a, "r44", "r44.wav", tone(44_100, 0.25, 2), 0.0).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(m.clip_count(), 1);
+        let src = &m.session.sources[0];
+        assert_eq!(src.sample_rate, 48_000);
+        assert!((src.frames as i64 - 12_000).abs() <= 2, "expected ~12000 frames at 48 kHz, got {}", src.frames);
+
+        // Invalid rate, negative position, empty buffer, and unknown track are still refused.
+        assert!(m.add_clip_buffer(a, "z", "z", ModelBuffer { sample_rate: 0, channels: vec![vec![0.1; 10]] }, 0.0).is_err());
         assert!(m.add_clip_buffer(a, "x", "x", tone(48_000, 0.1, 1), -1.0).is_err());
         assert!(m.add_clip_buffer(a, "x", "x", ModelBuffer { sample_rate: 48_000, channels: vec![vec![]] }, 0.0).is_err());
         assert!(m.add_clip_buffer(TrackId(999), "x", "x", tone(48_000, 0.1, 1), 0.0).is_err());
-        assert_eq!(m.clip_count(), 0);
-        assert!(m.session.sources.is_empty(), "a refused clip leaves no source behind");
+        assert_eq!(m.clip_count(), 1);
+        assert_eq!(m.session.sources.len(), 1, "refused clips leave no extra sources behind");
     }
 
     #[test]

@@ -168,7 +168,7 @@ impl PrefPage {
 /// What a click in the Preferences dialog asks for (carried out after the dialog is drawn).
 enum PrefAction {
     Set(&'static str, String),
-    LookPreset(settings::Theme, settings::LayoutStyle, settings::SpecPalette),
+    LookPreset(settings::Theme, settings::LayoutStyle, settings::UiAccent, settings::SpecPalette),
     ChooseSessionFolder,
     ChooseRecordingsFolder,
     Preset(&'static str, String),
@@ -179,6 +179,13 @@ enum PrefAction {
     CleanUp(u32),
     RefreshUsage,
     ClearMaps,
+}
+
+/// Active internal drag from the Files panel onto a Multitrack track.
+struct FileDrag {
+    name: String,
+    path: Option<PathBuf>,
+    doc_idx: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -887,7 +894,7 @@ pub struct WaveApp {
     /// "Clean up old sessions" asked for and waiting for a yes.
     prefs_confirm_cleanup: bool,
     /// The look last given to egui: (theme set, brightness and contrast in thousandths); `None` until the first frame.
-    applied_look: Option<(theme::ThemeSet, i32, i32)>,
+    applied_look: Option<(theme::ThemeSet, bool, i32, i32)>,
     /// The spectrogram palette in use (name, brightness, contrast, as thousandths).
     applied_palette: Option<(settings::SpecPalette, i32, i32)>,
     /// Whether the dark theme is in force (from the Theme preference, or the system's), and the
@@ -901,6 +908,10 @@ pub struct WaveApp {
     studio_left_top: StudioLeftTop,
     studio_left_bottom: StudioLeftBottom,
     studio_center_tab: StudioCenterTab,
+    /// Active file drag started from the Files panel (for dragging clips directly onto Multitrack).
+    drag_file: Option<FileDrag>,
+    /// Last screen rect of the Files panel, so OS files dropped over it import into Files.
+    studio_files_rect: Option<Rect>,
     /// The devices the Audio Hardware page lists (read when the dialog opens or on Refresh).
     devices: Devices,
     /// The device list being read (the system can be slow to answer).
@@ -1235,6 +1246,8 @@ impl WaveApp {
             studio_left_top: StudioLeftTop::Files,
             studio_left_bottom: StudioLeftBottom::Markers,
             studio_center_tab: StudioCenterTab::Editor,
+            drag_file: None,
+            studio_files_rect: None,
             devices: Devices::default(),
             devices_rx: None,
             profiles: profiles_path.as_deref().map(ProfileStore::load).unwrap_or_default(),
@@ -1264,6 +1277,9 @@ impl WaveApp {
         }
         if let Some(path) = file {
             app.open(path, &cc.egui_ctx);
+        } else if app.settings.startup_view == settings::StartupView::Multitrack && v1::offered(Feature::Multitrack) {
+            app.mtv.ensure_session();
+            app.mtv.show = true;
         }
         app
     }
@@ -1271,12 +1287,14 @@ impl WaveApp {
     /// Give egui the theme and brightness from the preferences (only when they changed, or when
     /// the system theme changed while the preference is "system").
     fn apply_look(&mut self, ctx: &egui::Context) {
+        let green = self.settings.ui_accent == settings::UiAccent::Green;
+        theme::set_green_accent(green);
         let set = show_theme_set(self.settings.theme, ctx);
-        let key = (set, milli(self.settings.ui_brightness), milli(self.settings.ui_contrast));
+        let key = (set, green, milli(self.settings.ui_brightness), milli(self.settings.ui_contrast));
         self.dark = set.is_dark_chrome();
         self.brightness = self.settings.ui_brightness;
         self.contrast = self.settings.ui_contrast;
-        let pal = (self.settings.spec_palette, key.1, key.2);
+        let pal = (self.settings.spec_palette, key.2, key.3);
         if self.applied_palette != Some(pal) {
             self.applied_palette = Some(pal);
             self.renderer = Renderer::new(ctx, palette(pal.0, self.brightness, self.contrast));
@@ -1289,7 +1307,7 @@ impl WaveApp {
         let (b, k) = (self.brightness, self.contrast);
         let tint = |c: Color32| contrast(brighten(c, b), k);
         ctx.set_theme(if set.is_dark_chrome() { egui::Theme::Dark } else { egui::Theme::Light });
-        let mut v = theme::visuals_for(set);
+        let mut v = theme::visuals_for_accent(set, green);
         for c in [&mut v.panel_fill, &mut v.window_fill, &mut v.extreme_bg_color, &mut v.faint_bg_color, &mut v.code_bg_color] {
             *c = tint(*c);
         }
@@ -1948,23 +1966,29 @@ impl WaveApp {
                         }
                         PrefPage::Appearance => {
                             pref_choice(ui, "Theme", "theme", self.settings.theme.name(), settings::Theme::ALL.iter().map(|c| c.name()), &mut action);
+                            pref_choice(ui, "UI accent", "ui_accent", self.settings.ui_accent.name(), settings::UiAccent::ALL.iter().map(|c| c.name()), &mut action);
                             pref_choice(ui, "Window layout", "layout_style", self.settings.layout_style.name(), settings::LayoutStyle::ALL.iter().map(|c| c.name()), &mut action);
+                            pref_choice(ui, "Startup view", "startup_view", self.settings.startup_view.name(), settings::StartupView::ALL.iter().map(|c| c.name()), &mut action);
                             ui.horizontal_wrapped(|ui| {
                                 ui.label("Quick look:");
-                                for (label, t, lay, sp) in [
-                                    ("Studio Dark", settings::Theme::Studio, settings::LayoutStyle::Studio, settings::SpecPalette::Ember),
-                                    ("Classic Retro", settings::Theme::Classic, settings::LayoutStyle::Studio, settings::SpecPalette::Forest),
-                                    ("Default Dark", settings::Theme::Dark, settings::LayoutStyle::Standard, settings::SpecPalette::Ember),
-                                    ("Default Light", settings::Theme::Light, settings::LayoutStyle::Standard, settings::SpecPalette::Ember),
+                                for (label, t, lay, acc, sp) in [
+                                    ("Studio Green", settings::Theme::Studio, settings::LayoutStyle::Studio, settings::UiAccent::Green, settings::SpecPalette::Forest),
+                                    ("Studio Blue", settings::Theme::Studio, settings::LayoutStyle::Studio, settings::UiAccent::Blue, settings::SpecPalette::Ember),
+                                    ("Classic Retro", settings::Theme::Classic, settings::LayoutStyle::Studio, settings::UiAccent::Green, settings::SpecPalette::Forest),
+                                    ("Default Dark", settings::Theme::Dark, settings::LayoutStyle::Standard, settings::UiAccent::Blue, settings::SpecPalette::Ember),
+                                    ("Default Light", settings::Theme::Light, settings::LayoutStyle::Standard, settings::UiAccent::Blue, settings::SpecPalette::Ember),
                                 ] {
                                     if ui
                                         .selectable_label(
-                                            self.settings.theme == t && self.settings.layout_style == lay && self.settings.colors == appearance::Colors::default(),
+                                            self.settings.theme == t
+                                                && self.settings.layout_style == lay
+                                                && self.settings.ui_accent == acc
+                                                && self.settings.colors == appearance::Colors::default(),
                                             label,
                                         )
                                         .clicked()
                                     {
-                                        action = Some(PrefAction::LookPreset(t, lay, sp));
+                                        action = Some(PrefAction::LookPreset(t, lay, acc, sp));
                                     }
                                 }
                             });
@@ -2177,9 +2201,10 @@ impl WaveApp {
                 self.prefs_usage = None;
                 r
             }
-            Some(PrefAction::LookPreset(t, lay, sp)) => {
+            Some(PrefAction::LookPreset(t, lay, acc, sp)) => {
                 self.settings.theme = t;
                 self.settings.layout_style = lay;
+                self.settings.ui_accent = acc;
                 self.settings.waveform_colour = settings::WaveColour::Green;
                 self.settings.colors = appearance::Colors::default();
                 self.settings.spec_palette = sp;
@@ -3321,6 +3346,7 @@ impl WaveApp {
 
     /// Window › Files: the open documents as a table.
     fn files_panel(&mut self, ui: &mut egui::Ui) {
+        self.studio_files_rect = Some(ui.max_rect());
         ui.heading("Files");
         ui.horizontal(|ui| {
             ui.label("Filter");
@@ -3387,7 +3413,16 @@ impl WaveApp {
                     for &col in &columns {
                         // An imported row is dimmed: it is listed, not open.
                         let text = egui::RichText::new(r.cell(col));
-                        let resp = ui.selectable_label(on, if r.imported { text.weak() } else { text });
+                        let resp = ui
+                            .add(egui::Button::selectable(on, if r.imported { text.weak() } else { text }).sense(Sense::click_and_drag()))
+                            .on_hover_text("Click to open; drag onto Multitrack to place as clip");
+                        if resp.drag_started() {
+                            self.drag_file = Some(FileDrag {
+                                name: r.name.clone(),
+                                path: (!r.path.is_empty()).then(|| PathBuf::from(&r.path)),
+                                doc_idx: (!r.imported).then_some(r.doc),
+                            });
+                        }
                         if resp.clicked() || resp.double_clicked() {
                             go = Some(r.doc);
                         }
@@ -3431,6 +3466,16 @@ impl WaveApp {
                     ui.end_row();
                 }
             });
+            if shown.is_empty() {
+                ui.add_space(theme::metrics().space_m);
+                ui.weak("Double-click here to import files…");
+            }
+            let fill_w = ui.available_width().max(theme::metrics().control_height);
+            let fill_h = ui.available_height().max(theme::metrics().float_min_height);
+            let empty_resp = ui.allocate_response(vec2(fill_w, fill_h), Sense::click()).on_hover_text("Double-click to import audio files");
+            if empty_resp.double_clicked() {
+                import = true;
+            }
         });
         ui.horizontal(|ui| {
             open |= ui.button("Open…").clicked();
@@ -4307,6 +4352,17 @@ impl WaveApp {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("Standard Layout").on_hover_text("Switch back to 3-zone dock layout").clicked() {
                     self.settings.layout_style = settings::LayoutStyle::Standard;
+                    let _ = self.save_settings();
+                }
+                ui.separator();
+                let is_blue = self.settings.ui_accent == settings::UiAccent::Blue;
+                if ui.selectable_label(is_blue, "Blue").on_hover_text("Use blue UI accents").clicked() {
+                    self.settings.ui_accent = settings::UiAccent::Blue;
+                    let _ = self.save_settings();
+                }
+                let is_green = self.settings.ui_accent == settings::UiAccent::Green;
+                if ui.selectable_label(is_green, "Green").on_hover_text("Use green studio UI accents").clicked() {
+                    self.settings.ui_accent = settings::UiAccent::Green;
                     let _ = self.save_settings();
                 }
                 ui.separator();
@@ -12645,7 +12701,52 @@ impl WaveApp {
             rgb(c.cursor, theme::pal().cursor),
             rgb(c.playhead, theme::pal().playhead),
         );
-        let Some((frames, rate, channels)) = self.doc.as_ref().map(|d| (d.frames(), d.sample_rate(), d.channels().max(1))) else { return };
+        let Some((frames, rate, channels)) = self.doc.as_ref().map(|d| (d.frames(), d.sample_rate(), d.channels().max(1))) else {
+            // Paint a visible empty Waveform workspace (ruler + centerline + quick actions) rather
+            // than a blank black rectangle.
+            let m = theme::metrics();
+            let ruler_r = Rect::from_min_max(full.min, pos2(full.right(), (full.top() + m.ruler_height).min(full.bottom())));
+            painter.rect_filled(ruler_r, 0.0, theme::pal().ruler);
+            painter.line_segment(
+                [pos2(full.left(), ruler_r.bottom()), pos2(full.right(), ruler_r.bottom())],
+                Stroke::new(m.line_width, theme::pal().divider),
+            );
+            let mid_y = (ruler_r.bottom() + full.bottom()) * 0.5;
+            painter.line_segment([pos2(full.left(), mid_y), pos2(full.right(), mid_y)], Stroke::new(m.line_width, theme::pal().hairline));
+            let mut open_clicked = false;
+            let mut new_clicked = false;
+            let mut mt_clicked = false;
+            let mut child =
+                ui.new_child(egui::UiBuilder::new().max_rect(full).layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)));
+            let top_pad = (full.height() * 0.34).max(m.space_l);
+            child.vertical_centered(|ui| {
+                ui.add_space(top_pad);
+                ui.heading("Waveform Editor");
+                ui.add_space(m.space_s);
+                ui.weak("Open or drop an audio file here, or double-click the Files panel to import.");
+                ui.add_space(m.space_m);
+                ui.horizontal(|ui| {
+                    let row_pad = (ui.available_width() * 0.3).max(m.space_m);
+                    ui.add_space(row_pad);
+                    open_clicked = ui.button("Open Audio File…").clicked();
+                    new_clicked = ui.button("New Audio File…").clicked();
+                    if v1::offered(Feature::Multitrack) {
+                        mt_clicked = ui.button("Switch to Multitrack").clicked();
+                    }
+                });
+            });
+            if open_clicked {
+                self.pick_file(ui.ctx());
+            } else if new_clicked {
+                self.new_audio = Some(NewAudio::default());
+            } else if mt_clicked {
+                self.mtv.ensure_session();
+                self.mtv.show = true;
+                self.cdv.show = false;
+                self.studio_center_tab = StudioCenterTab::Editor;
+            }
+            return;
+        };
         // The amplitude ruler takes a column on the left; the time axis starts right of it.
         let amp_col = Rect::from_min_max(full.min, pos2(full.left() + theme::metrics().amp_ruler_width, full.bottom()));
         let rect = Rect::from_min_max(pos2(amp_col.right(), full.top()), full.max);
@@ -13671,16 +13772,68 @@ impl eframe::App for WaveApp {
                 }
             }
         }
-        let (dropped, dropped_all, hovering, dropped_without_path) = ctx.input(|i| {
+        let (dropped, dropped_all, hovering, dropped_without_path, pointer_pos, pointer_released) = ctx.input(|i| {
             (
                 dropped_path(&i.raw.dropped_files),
                 dropped_paths(&i.raw.dropped_files),
                 !i.raw.hovered_files.is_empty(),
                 !i.raw.dropped_files.is_empty() && dropped_path(&i.raw.dropped_files).is_none(),
+                i.pointer.hover_pos().or_else(|| i.pointer.latest_pos()),
+                i.pointer.any_released(),
             )
         });
-        if self.mtv.show && v1::offered(Feature::Multitrack) && !dropped_all.is_empty() {
-            if let Err(e) = self.mtv.insert_files_on_tracks(&dropped_all) {
+        let dragging_internal = self.drag_file.is_some();
+        self.mtv.drop_hover_pos = if self.mtv.show && (hovering || dragging_internal) { pointer_pos } else { None };
+        if let Some(drag) = &self.drag_file
+            && let Some(pos) = pointer_pos
+        {
+            let m = theme::metrics();
+            egui::Area::new(egui::Id::new("file-drag-ghost"))
+                .interactable(false)
+                .order(egui::Order::Tooltip)
+                .fixed_pos(pos + vec2(m.space_l, m.space_l))
+                .show(&ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(format!("+ {}", drag.name)));
+                });
+        }
+        if dragging_internal && pointer_released {
+            if let Some(drag) = self.drag_file.take()
+                && self.mtv.show
+                && v1::offered(Feature::Multitrack)
+                && let Some(target) = pointer_pos.and_then(|p| self.mtv.drop_target_at(p))
+            {
+                let res = if let Some(path) = drag.path {
+                    self.mtv.insert_files_on_tracks_at(&[path], Some(target))
+                } else if let Some(idx) = drag.doc_idx {
+                    if idx == self.docs.current() {
+                        match self.doc.as_ref() {
+                            Some(d) => self.mtv.insert_document_at(d, Some(target)),
+                            None => Err("no open audio document".to_string()),
+                        }
+                    } else {
+                        Err("activate or save the file before dragging it into Multitrack".to_string())
+                    }
+                } else {
+                    Ok(())
+                };
+                if let Err(e) = res {
+                    self.error = Some(e);
+                }
+            }
+            self.mtv.drop_hover_pos = None;
+        }
+        let dropped_on_files = self.settings.layout_style == settings::LayoutStyle::Studio
+            && self.studio_left_top == StudioLeftTop::Files
+            && pointer_pos.is_some_and(|p| self.studio_files_rect.is_some_and(|r| r.contains(p)));
+        if !dropped_all.is_empty() && dropped_on_files {
+            for p in dropped_all {
+                if let Err(e) = self.import_file(p) {
+                    self.error = Some(e);
+                }
+            }
+        } else if self.mtv.show && v1::offered(Feature::Multitrack) && !dropped_all.is_empty() {
+            let target = pointer_pos.and_then(|p| self.mtv.drop_target_at(p));
+            if let Err(e) = self.mtv.insert_files_on_tracks_at(&dropped_all, target) {
                 self.error = Some(e);
             }
         } else if let Some(path) = dropped {
@@ -13690,8 +13843,10 @@ impl eframe::App for WaveApp {
         }
         if hovering {
             // The OS is carrying a file over the window: say what dropping does here.
-            let drop_msg = if self.mtv.show && v1::offered(Feature::Multitrack) {
-                "Drop audio files to insert into Multitrack"
+            let drop_msg = if dropped_on_files {
+                "Drop audio files to import into Files"
+            } else if self.mtv.show && v1::offered(Feature::Multitrack) {
+                "Drop audio files onto a track to insert into Multitrack"
             } else {
                 "Drop a file to open it"
             };
@@ -15099,6 +15254,7 @@ mod look_tests {
     fn the_theme_preference_picks_the_set_every_panel_paints_with() {
         let _guard = theme::SET_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let ctx = egui::Context::default();
+        theme::set_green_accent(false);
         theme::set_dark(true);
 
         assert_eq!(show_theme_set(settings::Theme::Light, &ctx), theme::ThemeSet::Light);
@@ -15133,18 +15289,20 @@ mod look_tests {
         app.recent_path = None;
         app.settings.theme = settings::Theme::Studio;
         app.settings.layout_style = settings::LayoutStyle::Studio;
+        app.settings.ui_accent = settings::UiAccent::Blue;
+        app.mtv.show = false;
         let ctx = app.ctx.clone();
         let mut frame = eframe::Frame::_new_kittest();
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0));
 
-        // Waveform frame in Studio layout.
+        // Empty Waveform frame in Studio layout (shows empty-state workspace, no right dock).
         let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
             <WaveApp as eframe::App>::ui(&mut app, ui, &mut frame);
         });
         out.textures_delta.clear();
         assert!(app.zone_rects.is_empty(), "Studio layout uses two-pane left column and no 3-zone right dock");
 
-        // Multitrack frame with 6 tracks in Studio layout.
+        // Multitrack frame with 6 tracks in Studio Blue layout.
         app.mtv.ensure_session();
         app.mtv.show = true;
         let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
@@ -15154,6 +15312,15 @@ mod look_tests {
         assert_eq!(app.mtv.mt.as_ref().map(|m| m.track_count()), Some(6));
         assert_eq!(theme::pal(), &theme::STUDIO);
 
+        // Switch UI accent to Green and verify STUDIO_GREEN palette is active.
+        app.settings.ui_accent = settings::UiAccent::Green;
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            <WaveApp as eframe::App>::ui(&mut app, ui, &mut frame);
+        });
+        out.textures_delta.clear();
+        assert_eq!(theme::pal(), &theme::STUDIO_GREEN);
+
+        theme::set_green_accent(false);
         theme::set_dark(true);
         let _ = std::fs::remove_dir_all(&dir);
     }

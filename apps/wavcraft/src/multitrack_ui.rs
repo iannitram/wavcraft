@@ -265,6 +265,12 @@ pub struct MtView {
     last_lane_width: f32,
     /// Toggle for showing inline punch in/out controls in the slim multitrack bar.
     show_punch: bool,
+    /// Track row and lane rects from the most recent frame, for drag-and-drop targeting.
+    last_rows: Vec<(TrackId, Rect, Rect)>,
+    /// Outer rect of the multitrack timeline scroll area, as a forgiving fallback drop zone.
+    last_canvas_rect: Option<Rect>,
+    /// Pointer position when dragging a file (internal or OS) over the multitrack timeline.
+    pub drop_hover_pos: Option<egui::Pos2>,
 }
 
 impl Default for MtView {
@@ -297,6 +303,9 @@ impl Default for MtView {
             scroll_x: 0.0,
             last_lane_width: 800.0,
             show_punch: false,
+            last_rows: Vec::new(),
+            last_canvas_rect: None,
+            drop_hover_pos: None,
         }
     }
 }
@@ -423,27 +432,96 @@ impl MtView {
         self.mt.as_ref().map(|mt| (mt.name().to_string(), mt.rate(), bits_of(mt.session.bit_depth)))
     }
 
+    /// Resolve a screen position into `(TrackId, seconds)` when hovering over a multitrack track
+    /// (or anywhere inside the multitrack canvas, falling back to the selected or first track).
+    pub fn drop_target_at(&self, pos: egui::Pos2) -> Option<(TrackId, f64)> {
+        for &(id, row, lane) in &self.last_rows {
+            if row.contains(pos) {
+                let at =
+                    if pos.x >= lane.left() { f64::from(pos.x - lane.left()) / f64::from(self.px_per_sec.max(1.0)) } else { self.playhead_secs() };
+                return Some((id, at.max(0.0)));
+            }
+        }
+        if let Some(canvas) = self.last_canvas_rect
+            && canvas.contains(pos)
+            && let Some(&(fallback_id, _, first_lane)) =
+                self.last_rows.iter().find(|&&(id, _, _)| self.selected == Some(id)).or_else(|| self.last_rows.first())
+        {
+            let at = if pos.x >= first_lane.left() {
+                f64::from(pos.x - first_lane.left()) / f64::from(self.px_per_sec.max(1.0))
+            } else {
+                self.playhead_secs()
+            };
+            return Some((fallback_id, at.max(0.0)));
+        }
+        None
+    }
+
     /// Insert one or more audio files onto consecutive tracks starting at the selected track
     /// (creating extra stereo tracks automatically if needed).
     pub fn insert_files_on_tracks(&mut self, paths: &[PathBuf]) -> Result<(), String> {
+        self.insert_files_on_tracks_at(paths, None)
+    }
+
+    /// Insert one or more audio files onto consecutive tracks starting at `target` (or the
+    /// selected track at the playhead when `target` is `None`).
+    pub fn insert_files_on_tracks_at(&mut self, paths: &[PathBuf], target: Option<(TrackId, f64)>) -> Result<(), String> {
         if paths.is_empty() {
             return Ok(());
         }
         self.ensure_session();
         let Some(mt) = &mut self.mt else { return Err("no multitrack session".to_string()) };
         let ids = mt.track_ids();
-        let start_idx = self.selected.and_then(|sel| ids.iter().position(|id| *id == sel)).unwrap_or(0);
-        let at = mt.playhead_seconds();
+        let (target_track, at) = match target {
+            Some((tid, sec)) => (Some(tid), sec.max(0.0)),
+            None => (self.selected, mt.playhead_seconds()),
+        };
+        let start_idx = target_track.and_then(|sel| ids.iter().position(|id| *id == sel)).unwrap_or(0);
         for (offset, path) in paths.iter().enumerate() {
             while mt.track_ids().len() <= start_idx + offset {
-                mt.add_track(None, 2).map_err(|e| e.to_string())?;
+                if let Err(e) = mt.add_track(None, 2) {
+                    let msg = e.to_string();
+                    self.message = Some(msg.clone());
+                    return Err(msg);
+                }
             }
             let Some(tid) = mt.track_ids().get(start_idx + offset).copied() else {
-                return Err("no track available".to_string());
+                let msg = "no track available".to_string();
+                self.message = Some(msg.clone());
+                return Err(msg);
             };
-            mt.add_clip_file(tid, path, at).map_err(|e| e.to_string())?;
+            if let Err(e) = mt.add_clip_file(tid, path, at) {
+                let msg = e.to_string();
+                self.message = Some(msg.clone());
+                return Err(msg);
+            }
             self.selected = Some(tid);
         }
+        self.message = None;
+        Ok(())
+    }
+
+    /// Insert an open Waveform `Document` onto `target` (or the selected track at the playhead).
+    pub fn insert_document_at(&mut self, doc: &Document, target: Option<(TrackId, f64)>) -> Result<(), String> {
+        self.ensure_session();
+        let Some(mt) = &mut self.mt else { return Err("no multitrack session".to_string()) };
+        let (tid, at) = match target {
+            Some((tid, sec)) if mt.session.track(tid).is_some() => (tid, sec.max(0.0)),
+            _ => {
+                let Some(tid) = self.selected.filter(|id| mt.session.track(*id).is_some()).or_else(|| mt.track_ids().first().copied()) else {
+                    let msg = "no track available".to_string();
+                    self.message = Some(msg.clone());
+                    return Err(msg);
+                };
+                (tid, mt.playhead_seconds())
+            }
+        };
+        if let Err(e) = mt.add_clip_document(tid, doc, at) {
+            let msg = e.to_string();
+            self.message = Some(msg.clone());
+            return Err(msg);
+        }
+        self.selected = Some(tid);
         self.message = None;
         Ok(())
     }
@@ -830,6 +908,9 @@ impl MtView {
         let mut remove = None;
         let mut delete_clip: Option<(TrackId, ClipId)> = None;
         let mut move_clip_to: Option<(TrackId, ClipId, i64)> = None;
+        self.last_rows.clear();
+        self.last_canvas_rect = Some(ui.available_rect_before_wrap());
+        let drop_hover = self.drop_hover_pos;
         let scroll_out = egui::ScrollArea::both().auto_shrink([false, false]).horizontal_scroll_offset(self.scroll_x).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
             // The time ruler, offset by the header column.
@@ -930,6 +1011,7 @@ impl MtView {
                 let (row, _) = ui.allocate_exact_size(vec2(HEADER_W + width, ROW_H), Sense::hover());
                 let header = Rect::from_min_size(row.min, vec2(HEADER_W - 2.0, ROW_H));
                 let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(width, ROW_H));
+                self.last_rows.push((id, row, lane));
                 let selected = self.selected == Some(id);
                 let p = ui.painter();
                 p.rect_filled(header, 0.0, if selected { theme::pal().track_header_selected } else { theme::pal().track_header });
@@ -1171,6 +1253,15 @@ impl MtView {
                 }
                 // Playhead vertical red line across every track lane.
                 p.line_segment([pos2(ph_x, lane.top()), pos2(ph_x, lane.bottom())], Stroke::new(1.5, theme::pal().alert));
+                // Live drag-and-drop highlight on the hovered track lane and drop time cursor.
+                if let Some(dpos) = drop_hover
+                    && row.contains(dpos)
+                {
+                    p.rect_filled(lane, 0.0, theme::pal().accent_fill);
+                    p.rect_stroke(lane, 0.0, Stroke::new(2.0, theme::pal().accent), StrokeKind::Inside);
+                    let dx = if dpos.x >= lane.left() { dpos.x.min(lane.right()) } else { ph_x };
+                    p.line_segment([pos2(dx, lane.top()), pos2(dx, lane.bottom())], Stroke::new(2.0, theme::pal().accent));
+                }
                 if self.lanes.contains_key(&id) {
                     automation_row(ui, mt, id, width, self.px_per_sec, &mut self.lanes, &mut self.dragging, &mut failure);
                 }

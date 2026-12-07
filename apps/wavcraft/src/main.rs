@@ -111,7 +111,11 @@ fn main() -> eframe::Result {
     };
     selflog::install();
     let mut options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("WavCraft").with_inner_size([1280.0, 720.0]).with_min_inner_size([640.0, 360.0]),
+        viewport: egui::ViewportBuilder::default()
+            .with_title("WavCraft")
+            .with_inner_size([1280.0, 720.0])
+            .with_min_inner_size([640.0, 360.0])
+            .with_drag_and_drop(true),
         ..Default::default()
     };
     configure_graphics(&mut options);

@@ -34,6 +34,8 @@ fn a_window(scratch: &Scratch) -> WaveApp {
     app.settings_path = None;
     app.recent_path = None;
     app.settings.layout_style = settings::LayoutStyle::Standard;
+    app.settings.startup_view = settings::StartupView::Waveform;
+    app.mtv.show = false;
     app
 }
 

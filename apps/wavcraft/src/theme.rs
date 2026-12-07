@@ -214,6 +214,47 @@ pub static STUDIO: Palette = Palette {
     map_loud: Color32::from_rgb(212, 108, 46),
 };
 
+/// Studio palette with green UI accents: neutral dark charcoal chrome, deep canvas, emerald green
+/// selection, playhead cap, navigator handle, and timecode readout.
+pub static STUDIO_GREEN: Palette = Palette {
+    background: Color32::from_rgb(13, 15, 16),
+    well: Color32::from_rgb(20, 22, 23),
+    ruler: Color32::from_rgb(31, 32, 34),
+    button_off: Color32::from_rgb(46, 48, 50),
+    meter_track: Color32::from_rgb(20, 23, 22),
+    track_header: Color32::from_rgb(35, 36, 38),
+    track_header_selected: Color32::from_rgb(34, 60, 48),
+    track_header_idle: Color32::from_rgb(38, 39, 41),
+    track_lane: Color32::from_rgb(15, 17, 18),
+    grid: Color32::from_rgb(34, 46, 42),
+    hairline: Color32::from_rgb(40, 72, 58),
+    divider: Color32::from_rgb(76, 82, 80),
+    text: Color32::from_rgb(228, 232, 230),
+    text_strong: Color32::from_rgb(246, 250, 248),
+    text_dim: Color32::from_rgb(164, 170, 168),
+    text_faint: Color32::from_rgb(108, 114, 112),
+    canvas_text: Color32::from_rgb(164, 172, 168),
+    white: Color32::WHITE,
+    black: Color32::BLACK,
+    alert: Color32::from_rgb(242, 72, 68),
+    cursor: Color32::from_rgb(240, 88, 80),
+    caution: Color32::from_rgb(235, 188, 52),
+    ok: Color32::from_rgb(48, 212, 128),
+    ok_dim: Color32::from_rgb(32, 124, 82),
+    accent: Color32::from_rgb(44, 198, 122),
+    accent_fill: Color32::from_rgba_premultiplied(30, 126, 78, 76),
+    range_fill: Color32::from_rgba_premultiplied(24, 96, 62, 64),
+    selection: Color32::from_rgba_premultiplied(44, 156, 98, 96),
+    playhead: Color32::from_rgb(255, 255, 255),
+    timecode: Color32::from_rgb(56, 224, 144),
+    band_fill: Color32::from_rgba_premultiplied(48, 74, 24, 64),
+    band_outline: Color32::from_rgb(244, 218, 78),
+    marker: Color32::from_rgb(244, 194, 66),
+    map_silence: Color32::from_rgb(30, 32, 34),
+    map_speech: Color32::from_rgb(42, 136, 96),
+    map_loud: Color32::from_rgb(212, 108, 46),
+};
+
 /// Classic retro audio-editor palette: neutral desktop-gray chrome and rulers paired with a pure
 /// black waveform canvas, deep phosphor-green gridlines, and bright LED meters.
 pub static CLASSIC: Palette = Palette {
@@ -287,10 +328,22 @@ pub const CHANNEL: [Color32; 4] =
 
 /// Which palette set is showing. The app sets it every frame.
 static ACTIVE_SET: AtomicU8 = AtomicU8::new(ThemeSet::Dark as u8);
+/// Whether the UI uses green studio accents instead of blue.
+static GREEN_ACCENT: AtomicBool = AtomicBool::new(false);
 
 /// Show the chosen palette set (`Dark`, `Light`, `Studio`, or `Classic`).
 pub fn set_theme(set: ThemeSet) {
     ACTIVE_SET.store(set as u8, Ordering::Relaxed);
+}
+
+/// Switch the UI accent between green (`true`) and blue (`false`).
+pub fn set_green_accent(green: bool) {
+    GREEN_ACCENT.store(green, Ordering::Relaxed);
+}
+
+/// Whether the green UI accent is active.
+pub fn green_accent() -> bool {
+    GREEN_ACCENT.load(Ordering::Relaxed)
 }
 
 /// Show the dark set (`true`) or the light set (`false`).
@@ -309,38 +362,60 @@ pub fn pal() -> &'static Palette {
     match active_set() {
         ThemeSet::Dark => &DARK,
         ThemeSet::Light => &LIGHT,
+        ThemeSet::Studio if green_accent() => &STUDIO_GREEN,
         ThemeSet::Studio => &STUDIO,
         ThemeSet::Classic => &CLASSIC,
     }
 }
 
 /// Base egui visuals for `set`, before user brightness and contrast adjustments.
+#[cfg(test)]
 pub fn visuals_for(set: ThemeSet) -> egui::Visuals {
+    visuals_for_accent(set, green_accent())
+}
+
+/// Base egui visuals for `set` with optional green UI accent (`green = true`).
+pub fn visuals_for_accent(set: ThemeSet, green: bool) -> egui::Visuals {
     match set {
-        ThemeSet::Dark => egui::Visuals::dark(),
+        ThemeSet::Dark => {
+            let mut v = egui::Visuals::dark();
+            if green {
+                v.widgets.active.bg_fill = Color32::from_rgb(34, 142, 88);
+                v.selection.bg_fill = Color32::from_rgb(28, 124, 76);
+                v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(236, 255, 244));
+            }
+            v
+        }
         ThemeSet::Light => egui::Visuals::light(),
         ThemeSet::Studio => {
             let mut v = egui::Visuals::dark();
-            v.panel_fill = Color32::from_rgb(35, 36, 40);
-            v.window_fill = Color32::from_rgb(30, 31, 35);
-            v.extreme_bg_color = Color32::from_rgb(20, 21, 24);
-            v.faint_bg_color = Color32::from_rgb(41, 42, 46);
-            v.code_bg_color = Color32::from_rgb(26, 27, 30);
+            v.panel_fill = Color32::from_rgb(35, 36, 38);
+            v.window_fill = Color32::from_rgb(29, 30, 32);
+            v.extreme_bg_color = Color32::from_rgb(18, 19, 21);
+            v.faint_bg_color = Color32::from_rgb(41, 42, 45);
+            v.code_bg_color = Color32::from_rgb(26, 27, 29);
             v.window_corner_radius = CornerRadius::same(3);
-            v.widgets.noninteractive.bg_fill = Color32::from_rgb(35, 36, 40);
-            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 58, 64));
-            v.widgets.inactive.bg_fill = Color32::from_rgb(46, 48, 53);
-            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(42, 44, 48);
+            v.widgets.noninteractive.bg_fill = Color32::from_rgb(35, 36, 38);
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 58, 62));
+            v.widgets.inactive.bg_fill = Color32::from_rgb(46, 48, 51);
+            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(42, 44, 47);
             v.widgets.inactive.corner_radius = CornerRadius::same(2);
-            v.widgets.hovered.bg_fill = Color32::from_rgb(58, 61, 68);
-            v.widgets.hovered.weak_bg_fill = Color32::from_rgb(52, 55, 62);
+            v.widgets.hovered.bg_fill = Color32::from_rgb(58, 61, 65);
+            v.widgets.hovered.weak_bg_fill = Color32::from_rgb(52, 55, 59);
             v.widgets.hovered.corner_radius = CornerRadius::same(2);
-            v.widgets.active.bg_fill = Color32::from_rgb(45, 118, 204);
-            v.widgets.active.corner_radius = CornerRadius::same(2);
-            v.widgets.open.bg_fill = Color32::from_rgb(50, 53, 60);
+            v.widgets.open.bg_fill = Color32::from_rgb(50, 53, 57);
             v.widgets.open.corner_radius = CornerRadius::same(2);
-            v.selection.bg_fill = Color32::from_rgb(36, 112, 198);
-            v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(236, 244, 255));
+            if green {
+                v.widgets.active.bg_fill = Color32::from_rgb(34, 142, 88);
+                v.widgets.active.corner_radius = CornerRadius::same(2);
+                v.selection.bg_fill = Color32::from_rgb(28, 124, 76);
+                v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(236, 255, 244));
+            } else {
+                v.widgets.active.bg_fill = Color32::from_rgb(45, 118, 204);
+                v.widgets.active.corner_radius = CornerRadius::same(2);
+                v.selection.bg_fill = Color32::from_rgb(36, 112, 198);
+                v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(236, 244, 255));
+            }
             v
         }
         ThemeSet::Classic => {
@@ -350,7 +425,7 @@ pub fn visuals_for(set: ThemeSet) -> egui::Visuals {
             let hover = Color32::from_rgb(220, 216, 208);
             let pressed = Color32::from_rgb(180, 176, 168);
             let border = Color32::from_rgb(128, 128, 128);
-            let navy = Color32::from_rgb(10, 36, 106);
+            let highlight = if green { Color32::from_rgb(0, 104, 52) } else { Color32::from_rgb(10, 36, 106) };
             v.panel_fill = chrome;
             v.window_fill = chrome;
             v.extreme_bg_color = Color32::from_rgb(255, 255, 255);
@@ -377,7 +452,7 @@ pub fn visuals_for(set: ThemeSet) -> egui::Visuals {
             v.widgets.open.bg_fill = face;
             v.widgets.open.weak_bg_fill = face;
             v.widgets.open.bg_stroke = Stroke::new(1.0, border);
-            v.selection.bg_fill = navy;
+            v.selection.bg_fill = highlight;
             v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
             v
         }
@@ -725,6 +800,12 @@ mod tests {
         assert_eq!(classic_v.window_corner_radius, CornerRadius::ZERO);
         let studio_v = visuals_for(ThemeSet::Studio);
         assert_ne!(studio_v.panel_fill, egui::Visuals::dark().panel_fill);
+        set_green_accent(true);
+        set_theme(ThemeSet::Studio);
+        assert_eq!(pal(), &STUDIO_GREEN);
+        let green_v = visuals_for(ThemeSet::Studio);
+        assert!(green_v.selection.bg_fill.g() > green_v.selection.bg_fill.b(), "green accent uses green selection fill");
+        set_green_accent(false);
         set_dark(true);
     }
 

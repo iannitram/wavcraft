@@ -165,9 +165,10 @@ impl Multitrack {
         for src in &mut session.sources {
             let real = resolve_path(&dir, &src.path);
             src.path = real.to_string_lossy().into_owned();
-            let problem = match read_audio_file(&real) {
+            let problem = match read_audio_file(&real)
+                .and_then(|a| if a.sample_rate != rate { crate::multitrack::resample_model_buffer(a, rate) } else { Ok(a) })
+            {
                 Err(e) => Some(e.0),
-                Ok(a) if a.sample_rate != rate => Some(format!("it is {} Hz and the session {rate} Hz", a.sample_rate)),
                 Ok(a) if a.num_channels() != usize::from(src.channels) || a.frames() as u64 != src.frames => {
                     Some("it has changed since the session was saved".to_string())
                 }

@@ -150,4 +150,14 @@ fn studio_and_classic_themes_round_trip_and_adjust_default_waveform() {
     assert_eq!(s.get("layout_style").unwrap(), "studio");
     assert_eq!(Settings::parse(&s.to_text()).layout_style, wavcraft_core::settings::LayoutStyle::Studio);
     assert!(s.set("layout_style", "unknown").is_err());
+
+    s.set("ui_accent", "green").unwrap();
+    assert_eq!(s.get("ui_accent").unwrap(), "green");
+    assert_eq!(Settings::parse(&s.to_text()).ui_accent, wavcraft_core::settings::UiAccent::Green);
+    assert!(s.set("ui_accent", "purple").is_err());
+
+    s.set("startup_view", "multitrack").unwrap();
+    assert_eq!(s.get("startup_view").unwrap(), "multitrack");
+    assert_eq!(Settings::parse(&s.to_text()).startup_view, wavcraft_core::settings::StartupView::Multitrack);
+    assert!(s.set("startup_view", "other").is_err());
 }
