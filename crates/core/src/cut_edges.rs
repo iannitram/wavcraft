@@ -55,6 +55,11 @@ pub struct Reach {
 }
 
 impl Reach {
+    /// Zero reach: keeps every cut edge exact without searching or reading audio.
+    pub const fn zero() -> Reach {
+        Reach { energy: 0, zero: 0, half: 0 }
+    }
+
     /// The default reaches ([`ENERGY_REACH_MS`], [`ZERO_REACH_MS`], [`ENERGY_FRAME_MS`]) at
     /// `rate`; each at least one frame, the measure at least 4 frames.
     pub fn at_rate(rate: u32) -> Reach {
@@ -81,6 +86,9 @@ pub fn window(edge: u64, reach: &Reach, len: u64) -> Range<u64> {
 /// search, or holds no crossing near the quiet point, the edge stays where the step before left
 /// it.
 pub fn quiet_edge(edge: u64, mono: &[f32], first: u64, reach: &Reach) -> u64 {
+    if reach.energy == 0 && reach.zero == 0 {
+        return edge;
+    }
     let end = first + mono.len() as u64;
     if edge < first || edge > end {
         return edge;
@@ -127,6 +135,19 @@ pub fn quiet_edge(edge: u64, mono: &[f32], first: u64, reach: &Reach) -> u64 {
 /// keeps its order and never starts before the previous cut's end; a cut whose moved edges would
 /// meet or cross keeps its original edges.
 pub fn quiet_ranges(ranges: &[Range<u64>], len: u64, reach: &Reach, mut read: impl FnMut(Range<u64>) -> Option<Vec<f32>>) -> Vec<Range<u64>> {
+    if reach.energy == 0 && reach.zero == 0 {
+        let mut out = Vec::with_capacity(ranges.len());
+        let mut last_end = 0;
+        for r in ranges {
+            let start = r.start.max(last_end).min(len);
+            let end = r.end.min(len);
+            if end > start {
+                last_end = end;
+                out.push(start..end);
+            }
+        }
+        return out;
+    }
     let mut move_edge = |edge: u64| {
         if edge == 0 || edge >= len {
             return edge.min(len);
@@ -277,5 +298,16 @@ mod tests {
     fn an_unreadable_window_keeps_the_edge() {
         let out = quiet_ranges(&[1_000..2_000], 20_000, &Reach::at_rate(RATE), |_| None);
         assert_eq!(out, vec![1_000..2_000]);
+    }
+
+    #[test]
+    fn zero_reach_preserves_exact_ranges() {
+        let mut reads = 0usize;
+        let out = quiet_ranges(&[100..250, 400..900], 1_000, &Reach::zero(), |_| {
+            reads += 1;
+            None
+        });
+        assert_eq!(out, vec![100..250, 400..900]);
+        assert_eq!(reads, 0);
     }
 }
