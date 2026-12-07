@@ -17,6 +17,7 @@
 //! - `OPEN_ANSWER save|discard|cancel` → `OK prompt=<0|1>` (answers that prompt: save first, drop the edits, or drop the files; `ERR` when no prompt is up)
 //! - `SELECT <start> <end>` (frames) → `OK selection=<a>-<b>`
 //! - `GESTURE marquee <frame0> <frame1> <hz0> <hz1>` / `GESTURE marquee_move <dframes> <dhz>` → `OK selection=<a>-<b> band=<lo-hi>` (the Marquee tool: a time range and a frequency band; a plain selection change clears the band)
+//! - `GESTURE lasso <frame0>,<hz0> <frame1>,<hz1> <frame2>,<hz2> [...]` → `OK selection=<a>-<b> band=lasso:<lo>-<hi> points=<n>` (the Lasso tool: a closed outline on the spectral display; sets selection to its time extent)
 //! - `GESTURE right_click <frame>` → `OK selection=<a>-<b> moved=<0|1>` (Select tool, `right_click = extend`: the nearest edge moves; the menu setting turns it off)
 //! - `GESTURE shift_click <frame> | double_click | triple_click | edge_drag <from> <to> | shift_left|shift_right [frames] | shift_home | shift_end` → `OK selection=<a>-<b>` (the editor's selection gestures)
 //! - `GESTURE channel_drag <y_fraction> <start> <end>` → `OK selection=<a>-<b> selch=<L|R|LR|…>` (a drag from a height of the waveform area, 0 top to 1 bottom; with context-sensitive channel editing on, a stereo file's top quarter picks L, the bottom quarter R, the middle both)
@@ -169,7 +170,8 @@
 //!   Loudness on the whole file as one undoable step, default the podcast preset; runs on the window's thread;
 //!   poll `STATE` until `busy=0`, then `LOUDNESS` reads the result back)
 //! - `XMP get [<ns>:<prop>]` / `XMP set <ns>:<prop> <value>` → `OK status=<ok|none|malformed> props=<n> …` / `OK <value>` / `OK changed=<0|1>` (`<ns>` is a namespace URI or a prefix such as `dc`; one undo step "Edit Metadata" per set; an empty value removes the property)
-//! - `PRESET list` | `PRESET save <name> | <settings>` | `PRESET delete <name>` → `OK …` (conversion presets)
+//! - `CONVPRESET list` | `CONVPRESET save <name> | <settings>` | `CONVPRESET delete <name>` → `OK …` (sample-type conversion presets)
+//! - `PRESET save|load|delete|list <effect|rack> [name]` → `OK …` (effect and Effects Rack presets)
 //! - `SETTINGS export <path>` / `SETTINGS import <path>` → `OK …` (the settings as one file; an import is checked whole first, `ERR …` changes nothing)
 //! - `PREF reset` → `OK …` (Restore Preference Defaults; the old settings file stays as `settings.txt.reset-N`, never overwritten; custom shortcuts are kept); `PREF show` → `OK session_folder=… source=… saved_session_folder=…`
 //! - `ABOUT` → `OK notices_bytes=<n>` (opens Help › About)

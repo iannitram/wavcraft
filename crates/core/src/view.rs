@@ -1108,6 +1108,34 @@ impl LassoSelection {
         }
     }
 
+    /// Time extent `(min_frame..max_frame)` of the outline, or `None` when fewer than 3 points.
+    pub fn time_range(&self) -> Option<Selection> {
+        if self.points.len() < 3 {
+            return None;
+        }
+        let mut lo = usize::MAX;
+        let mut hi = 0usize;
+        for &(frame, _) in &self.points {
+            lo = lo.min(frame);
+            hi = hi.max(frame);
+        }
+        Some(Selection { anchor: lo, head: hi })
+    }
+
+    /// Frequency extent `(min_hz, max_hz)` of the outline, or `None` when fewer than 3 points.
+    pub fn freq_bounds(&self) -> Option<(f32, f32)> {
+        if self.points.len() < 3 {
+            return None;
+        }
+        let mut lo = f32::INFINITY;
+        let mut hi = 0.0f32;
+        for &(_, hz) in &self.points {
+            lo = lo.min(hz);
+            hi = hi.max(hz);
+        }
+        Some((lo, hi))
+    }
+
     /// How much of the audio at `frame` and `hz` the outline takes, 0 to 1: 1 inside it or on it,
     /// and outside it a raised cosine of the distance to the nearest edge, measured in feather
     /// widths (so the middle of a feather is exactly 0.5). Fewer than 3 points select nothing.
