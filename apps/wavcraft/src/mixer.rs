@@ -332,7 +332,8 @@ impl MixerModel {
 
 /// A vertical peak bar from `FLOOR_DB` to +6 dB; green, amber over -12, red over -3.
 fn meter_ui(ui: &mut egui::Ui, peak_db: f32, audible: bool) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 120.0), egui::Sense::hover());
+    let m = theme::metrics();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(m.mixer_meter_width, m.mixer_meter_height), egui::Sense::hover());
     let p = ui.painter();
     p.rect_filled(rect, 2.0, theme::pal().well);
     let top = 6.0;

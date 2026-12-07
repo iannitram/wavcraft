@@ -17,9 +17,6 @@ use wavcraft_core::multitrack::soundcraft_model::{AutoParam, BitDepthSetting, Ch
 use wavcraft_core::multitrack::{AudioType, ClipProps, MtError, Multitrack, VideoMeta, bit_depth_from_bits, bits_of, parse_track_format};
 use wavcraft_core::session_file;
 
-const HEADER_W: f32 = 230.0;
-const ROW_H: f32 = 64.0;
-const RULER_H: f32 = 20.0;
 const RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 
 /// The session's transport (f114): a device player, or the silent clock under `WAVCRAFT_NO_AUDIO=1`.
@@ -459,7 +456,7 @@ impl MtView {
                 for m in mt.markers_json() {
                     let i = m["index"].as_u64().unwrap_or(0) as usize;
                     if let Some((ri, text)) = self.marker_rename.as_mut().filter(|(ri, _)| *ri == i) {
-                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(90.0));
+                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(theme::metrics().text_field_mid_width));
                         resp.request_focus();
                         let (enter, esc) = ui.input(|k| (k.key_pressed(egui::Key::Enter), k.key_pressed(egui::Key::Escape)));
                         if enter {
@@ -543,13 +540,15 @@ impl MtView {
         let width = (((mt.end_seconds() + 10.0).max(30.0)) as f32 * self.px_per_sec).max(200.0);
         let mut remove = None;
         egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+            let m = theme::metrics();
+            let (header_w, row_h, ruler_h) = (m.multitrack_header_width, m.multitrack_row_height, m.multitrack_ruler_height);
+            ui.spacing_mut().item_spacing = vec2(0.0, m.space_xs);
             // The time ruler, offset by the header column.
-            let (rr, ruler_resp) = ui.allocate_exact_size(vec2(HEADER_W + width, RULER_H), Sense::click_and_drag());
+            let (rr, ruler_resp) = ui.allocate_exact_size(vec2(header_w + width, ruler_h), Sense::click_and_drag());
             let painter = ui.painter_at(rr);
             // Click sets the playhead; a drag makes the time selection (the "Add Range" source).
-            let time_at = |x: f32| f64::from(((x - rr.left() - HEADER_W) / self.px_per_sec).max(0.0));
-            if let Some(p) = ruler_resp.interact_pointer_pos().filter(|p| p.x >= rr.left() + HEADER_W) {
+            let time_at = |x: f32| f64::from(((x - rr.left() - header_w) / self.px_per_sec).max(0.0));
+            if let Some(p) = ruler_resp.interact_pointer_pos().filter(|p| p.x >= rr.left() + header_w) {
                 if ruler_resp.drag_started() {
                     self.ruler_drag = Some(time_at(p.x));
                 }
@@ -567,17 +566,17 @@ impl MtView {
             let step = ruler_step(60.0 / self.px_per_sec);
             let mut s = 0.0_f64;
             while (s as f32) * self.px_per_sec < width {
-                let x = rr.left() + HEADER_W + s as f32 * self.px_per_sec;
+                let x = rr.left() + header_w + s as f32 * self.px_per_sec;
                 painter.line_segment([pos2(x, rr.bottom() - 6.0), pos2(x, rr.bottom())], Stroke::new(1.0, theme::pal().text_faint));
-                painter.text(pos2(x + 3.0, rr.top()), egui::Align2::LEFT_TOP, format!("{s}s"), egui::FontId::monospace(10.0), theme::pal().text_faint);
+                painter.text(pos2(x + 3.0, rr.top()), egui::Align2::LEFT_TOP, format!("{s}s"), egui::FontId::monospace(m.text_10), theme::pal().text_faint);
                 s += step;
             }
             // Session markers and ranges on the ruler, then the selection and the playhead.
             let rate_hz = f64::from(mt.rate());
-            let xs = |samples: i64| rr.left() + HEADER_W + (samples as f64 / rate_hz) as f32 * self.px_per_sec;
-            for m in &mt.session.markers {
-                let (x0, x1) = (xs(m.start), xs(m.end));
-                if m.end > m.start {
+            let xs = |samples: i64| rr.left() + header_w + (samples as f64 / rate_hz) as f32 * self.px_per_sec;
+            for mk in &mt.session.markers {
+                let (x0, x1) = (xs(mk.start), xs(mk.end));
+                if mk.end > mk.start {
                     painter.rect_filled(
                         Rect::from_min_max(pos2(x0, rr.bottom() - 10.0), pos2(x1.max(x0 + 2.0), rr.bottom())),
                         0.0,
@@ -585,22 +584,22 @@ impl MtView {
                     );
                 }
                 painter.line_segment([pos2(x0, rr.top()), pos2(x0, rr.bottom())], Stroke::new(1.5, theme::pal().marker));
-                painter.text(pos2(x0 + 3.0, rr.top() + 10.0), egui::Align2::LEFT_TOP, &m.name, egui::FontId::proportional(11.0), theme::pal().marker);
+                painter.text(pos2(x0 + 3.0, rr.top() + 10.0), egui::Align2::LEFT_TOP, &mk.name, egui::FontId::proportional(m.text_small), theme::pal().marker);
             }
             // Punch range band (f126): red while punch is on, grey while it is set but off.
             if let Some(r) = mt.punch.range {
                 let rate = mt.session.sample_rate;
                 let band = Rect::from_min_max(
-                    pos2(rr.left() + HEADER_W + rate.seconds(r.start) as f32 * self.px_per_sec, rr.top() + 12.0),
-                    pos2(rr.left() + HEADER_W + rate.seconds(r.end) as f32 * self.px_per_sec, rr.bottom()),
+                    pos2(rr.left() + header_w + rate.seconds(r.start) as f32 * self.px_per_sec, rr.top() + 12.0),
+                    pos2(rr.left() + header_w + rate.seconds(r.end) as f32 * self.px_per_sec, rr.bottom()),
                 );
                 let c = if mt.punch.on { theme::pal().alert } else { theme::pal().text_faint };
                 painter.rect_filled(band, 0.0, c.gamma_multiply(0.45));
             }
             if let Some((a, b)) = mt.selection_seconds() {
                 let r = Rect::from_min_max(
-                    pos2(rr.left() + HEADER_W + a as f32 * self.px_per_sec, rr.top()),
-                    pos2(rr.left() + HEADER_W + b as f32 * self.px_per_sec, rr.bottom()),
+                    pos2(rr.left() + header_w + a as f32 * self.px_per_sec, rr.top()),
+                    pos2(rr.left() + header_w + b as f32 * self.px_per_sec, rr.bottom()),
                 );
                 painter.rect_filled(r, 0.0, theme::pal().range_fill);
             }
@@ -612,21 +611,21 @@ impl MtView {
                 let fmt_label = t.format.label();
                 let (mut mute, mut solo, mut vol) = (t.mixer.mute, t.mixer.solo, t.mixer.volume_db);
                 let mut arm = t.mixer.record_arm;
-                let (row, _) = ui.allocate_exact_size(vec2(HEADER_W + width, ROW_H), Sense::hover());
-                let header = Rect::from_min_size(row.min, vec2(HEADER_W - 4.0, ROW_H));
-                let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(width, ROW_H));
+                let (row, _) = ui.allocate_exact_size(vec2(header_w + width, row_h), Sense::hover());
+                let header = Rect::from_min_size(row.min, vec2(header_w - m.space_s, row_h));
+                let lane = Rect::from_min_size(pos2(row.left() + header_w, row.top()), vec2(width, row_h));
                 let selected = self.selected == Some(id);
                 let p = ui.painter();
                 p.rect_filled(header, 3.0, if selected { theme::pal().track_header_selected } else { theme::pal().track_header });
                 p.rect_filled(lane, 0.0, theme::pal().background);
                 let colour = theme::rgb(r, g, b);
-                p.rect_filled(Rect::from_min_size(header.min, vec2(4.0, ROW_H)), 0.0, colour);
+                p.rect_filled(Rect::from_min_size(header.min, vec2(m.space_s, row_h)), 0.0, colour);
                 // Header: name (click to select, double-click to rename), M, S, volume, remove.
                 let mut h =
-                    ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 3.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+                    ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(m.space_m, m.space_3))).layout(egui::Layout::top_down(egui::Align::Min)));
                 h.horizontal(|ui| {
                     if let Some((rid, text)) = self.rename.as_mut().filter(|(rid, _)| *rid == id) {
-                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(110.0));
+                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(m.text_field_name_width));
                         resp.request_focus();
                         let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
                         if enter {
@@ -692,7 +691,7 @@ impl MtView {
                 for (ci, c) in clips.iter().enumerate().filter(|(_, c)| mt.clip_visible(c.id)) {
                     let x0 = lane.left() + (c.start as f64 / rate) as f32 * self.px_per_sec;
                     let w = ((c.length as f64 / rate) as f32 * self.px_per_sec).max(2.0);
-                    let cr = Rect::from_min_size(pos2(x0, lane.top() + 4.0), vec2(w, ROW_H - 8.0));
+                    let cr = Rect::from_min_size(pos2(x0, lane.top() + m.space_s), vec2(w, row_h - m.space_m));
                     let fill = if mute { colour.gamma_multiply(0.25) } else { colour.gamma_multiply(0.6) };
                     p.rect_filled(cr, 3.0, fill);
                     let picked = self.sel_clip == Some((id, c.id));
@@ -705,15 +704,15 @@ impl MtView {
                     if self.sel_clips.contains(&c.id) {
                         p.rect_stroke(cr, 3.0, Stroke::new(2.0, theme::pal().white), StrokeKind::Inside);
                     }
-                    let mut label_at = cr.left_top() + vec2(4.0, 3.0);
+                    let mut label_at = cr.left_top() + vec2(m.space_s, m.space_3);
                     if let Some(ty) = mt.clip_type(c.id) {
                         let [tr, tg, tb] = ty.colour();
-                        let tag = Rect::from_min_size(cr.left_top(), vec2(cr.width(), 14.0));
+                        let tag = Rect::from_min_size(cr.left_top(), vec2(cr.width(), m.multitrack_clip_tag_height));
                         p.rect_filled(tag, 3.0, theme::rgb(tr, tg, tb));
-                        p.text(tag.left_center() + vec2(4.0, 0.0), egui::Align2::LEFT_CENTER, ty.label(), egui::FontId::proportional(10.0), theme::pal().black);
-                        label_at.y += 14.0;
+                        p.text(tag.left_center() + vec2(m.space_s, 0.0), egui::Align2::LEFT_CENTER, ty.label(), egui::FontId::proportional(m.text_10), theme::pal().black);
+                        label_at.y += m.multitrack_clip_tag_height;
                     }
-                    p.text(label_at, egui::Align2::LEFT_TOP, &c.name, egui::FontId::proportional(12.0), theme::pal().white);
+                    p.text(label_at, egui::Align2::LEFT_TOP, &c.name, egui::FontId::proportional(m.text_12), theme::pal().white);
                     let cresp = ui.interact(cr, ui.id().with(("clip", id.0, c.id.0)), Sense::click()).on_hover_text(format!(
                         "{} · type: {}",
                         c.name,
@@ -749,16 +748,16 @@ impl MtView {
                 }
             }
             // The master track, always at the bottom: its own fader and mute.
-            if let Some(m) = mt.session.master() {
-                let (label, mut mute, mut vol) = (m.format.label(), m.mixer.mute, m.mixer.volume_db);
-                let (row, _) = ui.allocate_exact_size(vec2(HEADER_W + width, ROW_H), Sense::hover());
-                let header = Rect::from_min_size(row.min, vec2(HEADER_W - 4.0, ROW_H));
+            if let Some(master) = mt.session.master() {
+                let (label, mut mute, mut vol) = (master.format.label(), master.mixer.mute, master.mixer.volume_db);
+                let (row, _) = ui.allocate_exact_size(vec2(header_w + width, row_h), Sense::hover());
+                let header = Rect::from_min_size(row.min, vec2(header_w - m.space_s, row_h));
                 let p = ui.painter();
                 p.rect_filled(header, 3.0, theme::pal().track_header_idle);
-                p.rect_filled(Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(width, ROW_H)), 0.0, theme::pal().background);
-                p.rect_filled(Rect::from_min_size(header.min, vec2(4.0, ROW_H)), 0.0, theme::pal().text_faint);
+                p.rect_filled(Rect::from_min_size(pos2(row.left() + header_w, row.top()), vec2(width, row_h)), 0.0, theme::pal().background);
+                p.rect_filled(Rect::from_min_size(header.min, vec2(m.space_s, row_h)), 0.0, theme::pal().text_faint);
                 let mut h =
-                    ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 3.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+                    ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(m.space_m, m.space_3))).layout(egui::Layout::top_down(egui::Align::Min)));
                 h.horizontal(|ui| {
                     ui.label(egui::RichText::new("Master").strong());
                     ui.weak(label);
@@ -818,17 +817,18 @@ impl MtView {
                 ui.label("Gain");
                 ui.add(egui::Slider::new(&mut f.gain, -60.0..=24.0).suffix(" dB").fixed_decimals(1));
                 ui.end_row();
+                let m = theme::metrics();
                 ui.label("Original tempo");
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut f.bpm).desired_width(70.0).hint_text("BPM"));
+                    ui.add(egui::TextEdit::singleline(&mut f.bpm).desired_width(m.text_field_small_width).hint_text("BPM"));
                     ui.add_enabled(false, egui::Button::new("Detect")).on_disabled_hover_text("Detecting the tempo from the audio comes later");
                 });
                 ui.end_row();
                 ui.label("Beats");
-                ui.add(egui::TextEdit::singleline(&mut f.beats).desired_width(70.0));
+                ui.add(egui::TextEdit::singleline(&mut f.beats).desired_width(m.text_field_small_width));
                 ui.end_row();
                 ui.label("Key");
-                ui.add(egui::TextEdit::singleline(&mut f.key).desired_width(90.0).hint_text("optional, e.g. A minor"));
+                ui.add(egui::TextEdit::singleline(&mut f.key).desired_width(m.text_field_mid_width).hint_text("optional, e.g. A minor"));
                 ui.end_row();
             });
             ui.horizontal(|ui| {
@@ -1327,12 +1327,15 @@ fn automation_row(
     failure: &mut Option<String>,
 ) {
     let Some(param) = lanes.get(&id).cloned() else { return };
-    let (row, _) = ui.allocate_exact_size(vec2(HEADER_W + width, ROW_H), Sense::hover());
-    let header = Rect::from_min_size(row.min, vec2(HEADER_W - 4.0, ROW_H));
-    let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(width, ROW_H));
+    let m = theme::metrics();
+    let (header_w, row_h) = (m.multitrack_header_width, m.multitrack_row_height);
+    let (row, _) = ui.allocate_exact_size(vec2(header_w + width, row_h), Sense::hover());
+    let header = Rect::from_min_size(row.min, vec2(header_w - m.space_s, row_h));
+    let lane = Rect::from_min_size(pos2(row.left() + header_w, row.top()), vec2(width, row_h));
     ui.painter().rect_filled(header, 3.0, theme::pal().track_header);
     ui.painter().rect_filled(lane, 0.0, theme::pal().track_lane);
-    let mut h = ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 3.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+    let mut h =
+        ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(m.space_m, m.space_3))).layout(egui::Layout::top_down(egui::Align::Min)));
     let mut choice = param.clone();
     h.horizontal(|ui| {
         ui.weak("Lane");
@@ -1360,11 +1363,12 @@ fn automation_row(
     }
     let (lo, hi) = display_range(&param);
     let rate = f64::from(mt.rate());
-    let to_pos =
-        |t: f64, v: f32| pos2(lane.left() + t as f32 * px_per_sec, lane.bottom() - 4.0 - ((v.clamp(lo, hi) - lo) / (hi - lo)) * (ROW_H - 8.0));
+    let to_pos = |t: f64, v: f32| {
+        pos2(lane.left() + t as f32 * px_per_sec, lane.bottom() - m.space_s - ((v.clamp(lo, hi) - lo) / (hi - lo)) * (row_h - m.space_m))
+    };
     let from_pos = |p: egui::Pos2| {
         let t = f64::from(((p.x - lane.left()) / px_per_sec).max(0.0));
-        let v = lo + ((lane.bottom() - 4.0 - p.y) / (ROW_H - 8.0)).clamp(0.0, 1.0) * (hi - lo);
+        let v = lo + ((lane.bottom() - m.space_s - p.y) / (row_h - m.space_m)).clamp(0.0, 1.0) * (hi - lo);
         (t, v)
     };
     let pts: Vec<egui::Pos2> =
@@ -1401,7 +1405,7 @@ fn automation_row(
     let (zero_v, zero_label) = if param == AutoParam::Volume { (0.0, "0 dB") } else { (0.0, "centre") };
     let zy = to_pos(0.0, zero_v).y;
     p.line_segment([pos2(lane.left(), zy), pos2(lane.right(), zy)], Stroke::new(1.0, theme::pal().hairline));
-    p.text(pos2(lane.left() + 3.0, zy - 1.0), egui::Align2::LEFT_BOTTOM, zero_label, egui::FontId::monospace(9.0), theme::pal().text_faint);
+    p.text(pos2(lane.left() + 3.0, zy - 1.0), egui::Align2::LEFT_BOTTOM, zero_label, egui::FontId::monospace(m.text_9), theme::pal().text_faint);
     let line = theme::pal().marker;
     if let (Some(first), Some(last)) = (pts.first(), pts.last()) {
         let mut path = vec![pos2(lane.left(), first.y)];

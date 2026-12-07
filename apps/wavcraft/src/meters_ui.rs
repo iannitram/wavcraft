@@ -84,12 +84,13 @@ impl MetersUi {
 
     /// The bottom panel.
     pub fn panel(&mut self, ui: &mut egui::Ui) {
+        let m = theme::metrics();
         let width = ui.available_width();
-        let (response, painter) = ui.allocate_painter(vec2(width, 54.0), Sense::click());
+        let (response, painter) = ui.allocate_painter(vec2(width, m.meter_panel_height), Sense::click());
         let rect = response.rect;
         let (label_w, clip_w, num_w) = (16.0, 18.0, 48.0);
         let bar = Rect::from_min_max(pos2(rect.left() + label_w, rect.top() + 2.0), pos2(rect.right() - clip_w - num_w - 8.0, rect.bottom() - 16.0));
-        let font = FontId::proportional(11.0);
+        let font = FontId::proportional(m.text_small);
         let dim = theme::pal().text_dim;
         let x_of = |db: f32| bar_x(bar, db);
         let lane_h = (bar.height() - 3.0) / 2.0;
@@ -105,7 +106,7 @@ impl MetersUi {
                 let x = x_of(r.hold_db);
                 painter.line_segment([pos2(x, lane.top()), pos2(x, lane.bottom())], Stroke::new(2.0, theme::pal().text_strong));
             }
-            let clip = Rect::from_min_size(pos2(bar.right() + 4.0, top), vec2(clip_w, lane_h));
+            let clip = Rect::from_min_size(pos2(bar.right() + m.space_s, top), vec2(clip_w, lane_h));
             painter.rect_filled(clip, 2.0, if r.clipped { theme::pal().alert } else { theme::pal().meter_track });
             if r.clipped {
                 painter.text(clip.center(), Align2::CENTER_CENTER, "!", font.clone(), theme::pal().white);
@@ -113,7 +114,7 @@ impl MetersUi {
             let text = if r.hold_db > FLOOR_DB { format!("{:.1}", r.hold_db) } else { "-inf".to_string() };
             painter.text(pos2(rect.right() - 2.0, lane.center().y), Align2::RIGHT_CENTER, text, font.clone(), dim);
             if response.clicked()
-                && response.interact_pointer_pos().is_some_and(|p| p.x >= clip.left() - 2.0 && clip.expand2(vec2(2.0, 4.0)).contains(p))
+                && response.interact_pointer_pos().is_some_and(|p| p.x >= clip.left() - 2.0 && clip.expand2(vec2(m.space_xs, m.space_s)).contains(p))
             {
                 reset = true;
             }
@@ -123,7 +124,7 @@ impl MetersUi {
         while db <= 0.0 {
             let x = x_of(db);
             painter.line_segment([pos2(x, bar.bottom() + 1.0), pos2(x, bar.bottom() + 4.0)], Stroke::new(1.0, dim));
-            painter.text(pos2(x, bar.bottom() + 5.0), Align2::CENTER_TOP, format!("{db:.0}"), FontId::proportional(9.0), dim);
+            painter.text(pos2(x, bar.bottom() + 5.0), Align2::CENTER_TOP, format!("{db:.0}"), FontId::proportional(m.text_9), dim);
             db += 6.0;
         }
         if response.clicked() && !reset {

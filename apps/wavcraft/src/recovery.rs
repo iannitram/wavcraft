@@ -205,7 +205,7 @@ impl Recovery {
                         }
                     });
                 }
-                ui.add_space(6.0);
+                ui.add_space(crate::theme::metrics().space_6);
                 for (i, o) in self.offers.iter().enumerate() {
                     ui.horizontal_wrapped(|ui| {
                         match &o.info {
@@ -237,7 +237,7 @@ impl Recovery {
                         }
                     });
                 }
-                ui.add_space(6.0);
+                ui.add_space(crate::theme::metrics().space_6);
                 if ui.button("Later").clicked() {
                     later = true;
                 }

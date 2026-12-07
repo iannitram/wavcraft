@@ -13,6 +13,8 @@
 //! with Large controls on ([`set_large`], M4), 44 px controls and handle grabs.
 
 use egui::Color32;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// One set of design values. Field docs say what the role is for.
@@ -201,6 +203,7 @@ pub struct Metrics {
     pub text_small: f32,
     /// Spacing, from extra small to large.
     pub space_xs: f32,
+    pub space_3: f32,
     pub space_s: f32,
     pub space_m: f32,
     pub space_l: f32,
@@ -211,28 +214,44 @@ pub struct Metrics {
     /// One-pixel hairline width.
     pub line_width: f32,
     /// Text sizes used by compact UI labels, standard text and the time readout.
+    pub text_9: f32,
     pub text_10: f32,
     pub text_12: f32,
+    pub text_14: f32,
     pub text_large: f32,
     /// Preferences dialog width.
     pub preferences_dialog_width: f32,
     /// Floating panel minimum size.
     pub float_min_width: f32,
     pub float_min_height: f32,
-    /// About and keyboard shortcuts dialog dimensions.
+    /// About, keyboard shortcuts, batch, diagnostics and statistics dialog dimensions.
     pub about_dialog_width: f32,
     pub about_dialog_height: f32,
     pub shortcuts_dialog_width: f32,
     pub shortcuts_dialog_height: f32,
+    pub shortcut_editor_width: f32,
+    pub shortcut_key_unit: f32,
+    pub batch_dialog_width: f32,
+    pub diagnostics_dialog_width: f32,
+    pub diagnostics_anchor_offset_y: f32,
+    pub stats_dialog_width: f32,
     /// The amplitude HUD's approximate size and its fallback inset from the window corner.
     pub amplitude_hud_width: f32,
     pub amplitude_hud_height: f32,
     pub amplitude_hud_inset: f32,
     /// Widths of text inputs and progress bars.
+    pub text_field_tiny_width: f32,
+    pub text_field_compact_width: f32,
+    pub text_field_short_width: f32,
+    pub text_field_small_width: f32,
     pub text_field_narrow_width: f32,
+    pub text_field_mid_width: f32,
+    pub text_field_name_width: f32,
     pub text_field_standard_width: f32,
     pub text_field_medium_width: f32,
+    pub text_field_preset_width: f32,
     pub text_field_wide_width: f32,
+    pub text_field_pattern_width: f32,
     pub progress_width: f32,
     /// Time readout input width.
     pub time_input_width: f32,
@@ -245,11 +264,22 @@ pub struct Metrics {
     pub video_panel_width: f32,
     pub metadata_panel_width: f32,
     pub mixer_panel_height: f32,
-    /// The hit area at the intersection of dock dividers.
+    /// The hit area at the intersection of dock dividers and the spectral split divider height.
     pub divider_corner_hit_size: f32,
-    /// Width of the menu button in an editor panel.
+    pub spectral_divider_height: f32,
+    /// Width and height of the menu button in an editor panel.
     pub panel_menu_button_width: f32,
     pub panel_menu_button_height: f32,
+    /// Meter strip, mixer meter and Episode Check finding row dimensions.
+    pub meter_panel_height: f32,
+    pub mixer_meter_width: f32,
+    pub mixer_meter_height: f32,
+    pub finding_row_height: f32,
+    /// Multitrack timeline layout dimensions.
+    pub multitrack_header_width: f32,
+    pub multitrack_row_height: f32,
+    pub multitrack_ruler_height: f32,
+    pub multitrack_clip_tag_height: f32,
 }
 
 /// The sizes as drawn with Large controls off.
@@ -262,14 +292,17 @@ pub const DEFAULT_METRICS: Metrics = Metrics {
     control_height: 18.0,
     text_small: 11.0,
     space_xs: 2.0,
+    space_3: 3.0,
     space_s: 4.0,
     space_m: 8.0,
     space_l: 12.0,
     space_6: 6.0,
     space_10: 10.0,
     line_width: 1.0,
+    text_9: 9.0,
     text_10: 10.0,
     text_12: 12.0,
+    text_14: 14.0,
     text_large: 34.0,
     preferences_dialog_width: 560.0,
     float_min_width: 160.0,
@@ -278,13 +311,27 @@ pub const DEFAULT_METRICS: Metrics = Metrics {
     about_dialog_height: 480.0,
     shortcuts_dialog_width: 420.0,
     shortcuts_dialog_height: 560.0,
+    shortcut_editor_width: 460.0,
+    shortcut_key_unit: 27.0,
+    batch_dialog_width: 520.0,
+    diagnostics_dialog_width: 420.0,
+    diagnostics_anchor_offset_y: 40.0,
+    stats_dialog_width: 420.0,
     amplitude_hud_width: 260.0,
     amplitude_hud_height: 90.0,
     amplitude_hud_inset: 8.0,
+    text_field_tiny_width: 36.0,
+    text_field_compact_width: 40.0,
+    text_field_short_width: 48.0,
+    text_field_small_width: 70.0,
     text_field_narrow_width: 80.0,
+    text_field_mid_width: 90.0,
+    text_field_name_width: 110.0,
     text_field_standard_width: 120.0,
     text_field_medium_width: 140.0,
+    text_field_preset_width: 150.0,
     text_field_wide_width: 160.0,
+    text_field_pattern_width: 180.0,
     progress_width: 120.0,
     time_input_width: 260.0,
     channel_chip_width: 34.0,
@@ -295,8 +342,17 @@ pub const DEFAULT_METRICS: Metrics = Metrics {
     metadata_panel_width: 260.0,
     mixer_panel_height: 260.0,
     divider_corner_hit_size: 20.0,
+    spectral_divider_height: 8.0,
     panel_menu_button_width: 26.0,
     panel_menu_button_height: 20.0,
+    meter_panel_height: 54.0,
+    mixer_meter_width: 12.0,
+    mixer_meter_height: 120.0,
+    finding_row_height: 28.0,
+    multitrack_header_width: 230.0,
+    multitrack_row_height: 64.0,
+    multitrack_ruler_height: 20.0,
+    multitrack_clip_tag_height: 14.0,
 };
 
 /// The least size of a touch target with Large controls on (M4).
@@ -312,7 +368,6 @@ pub fn metrics_for(large: bool) -> Metrics {
 static LARGE_SHOWING: AtomicBool = AtomicBool::new(false);
 
 /// Turn Large controls on or off for everything that reads [`metrics`].
-#[allow(dead_code)] // M4.3 calls it from WaveApp::apply_look
 pub fn set_large(large: bool) {
     LARGE_SHOWING.store(large, Ordering::Relaxed);
 }
@@ -320,6 +375,110 @@ pub fn set_large(large: bool) {
 /// The sizes in use now. Panels call this when they lay out or hit-test.
 pub fn metrics() -> Metrics {
     metrics_for(LARGE_SHOWING.load(Ordering::Relaxed))
+}
+
+/// Maximum size of a single OS fallback font file we read into memory (64 MiB).
+const MAX_FALLBACK_FONT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Candidate groups of OS fallback fonts (M3.11): at most one existing readable font is loaded per
+/// group (general Latin/Cyrillic/Greek first, then CJK), never bundled in the repository.
+fn system_fallback_groups() -> Vec<Vec<PathBuf>> {
+    #[cfg(target_os = "windows")]
+    {
+        let root = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let fonts = root.join("Fonts");
+        vec![
+            vec![fonts.join("segoeui.ttf"), fonts.join("arial.ttf")],
+            vec![fonts.join("YuGothR.ttc"), fonts.join("YuGothM.ttc"), fonts.join("msyh.ttc"), fonts.join("malgun.ttf"), fonts.join("meiryo.ttc")],
+        ]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        vec![
+            vec![PathBuf::from("/System/Library/Fonts/SFNS.ttf"), PathBuf::from("/System/Library/Fonts/Helvetica.ttc")],
+            vec![
+                PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
+                PathBuf::from("/System/Library/Fonts/Hiragino Sans GB.ttc"),
+                PathBuf::from("/System/Library/Fonts/Supplemental/Arial Unicode.ttf"),
+            ],
+        ]
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        vec![
+            vec![
+                PathBuf::from("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf"),
+                PathBuf::from("/usr/share/fonts/noto/NotoSans-Regular.ttf"),
+                PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+                PathBuf::from("/usr/share/fonts/TTF/DejaVuSans.ttf"),
+            ],
+            vec![
+                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+                PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"),
+                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.otf"),
+                PathBuf::from("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"),
+            ],
+        ]
+    }
+}
+
+/// Read one font file from disk if it exists, is non-empty and fits within [`MAX_FALLBACK_FONT_BYTES`].
+fn read_font_file(path: &Path) -> Option<Vec<u8>> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > MAX_FALLBACK_FONT_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.len() < 12 {
+        return None;
+    }
+    // Check OpenType / TrueType / TTC header magic so malformed files are skipped cleanly.
+    let magic = &bytes[..4];
+    let valid = matches!(magic, b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"typ1" | b"ttcf");
+    valid.then_some(bytes)
+}
+
+/// Build egui `FontDefinitions` keeping bundled default fonts first and appending each readable
+/// fallback font from `candidates` to both `Proportional` and `Monospace` fallback chains.
+pub fn build_font_definitions_with_fallbacks(candidates: &[PathBuf]) -> (egui::FontDefinitions, usize) {
+    let mut defs = egui::FontDefinitions::default();
+    let mut loaded = 0usize;
+    for path in candidates {
+        let Some(bytes) = read_font_file(path) else { continue };
+        let key = format!("wavcraft_sys_fallback_{loaded}");
+        defs.font_data.insert(key.clone(), Arc::new(egui::FontData::from_owned(bytes)));
+        defs.families.entry(egui::FontFamily::Proportional).or_default().push(key.clone());
+        defs.families.entry(egui::FontFamily::Monospace).or_default().push(key);
+        loaded += 1;
+    }
+    (defs, loaded)
+}
+
+/// Load available system fallback fonts from `candidates` into `ctx` (keeping bundled fonts intact).
+/// Returns how many fallback fonts were attached.
+pub fn install_system_fallback_fonts_from(ctx: &egui::Context, candidates: &[PathBuf]) -> usize {
+    let (defs, loaded) = build_font_definitions_with_fallbacks(candidates);
+    if loaded > 0 {
+        ctx.set_fonts(defs);
+    }
+    loaded
+}
+
+/// Load OS system fallback fonts lazily into egui's `FontDefinitions` at startup (M3.11) so CJK,
+/// Cyrillic, Greek and accented filenames, markers and multilingual transcripts render legibly.
+/// Missing or unreadable system font paths degrade cleanly with egui's bundled fonts intact.
+pub fn install_system_fallback_fonts(ctx: &egui::Context) -> usize {
+    let mut chosen = Vec::new();
+    for group in system_fallback_groups() {
+        if let Some(found) = group.into_iter().find(|p| p.is_file()) {
+            chosen.push(found);
+        }
+    }
+    let loaded = install_system_fallback_fonts_from(ctx, &chosen);
+    if loaded > 0 {
+        log::info!(target: "wavcraft", "loaded {loaded} system fallback font(s)");
+    }
+    loaded
 }
 
 /// A colour from user settings (track, marker, wave and ground colours) or computed channels.
@@ -399,26 +558,47 @@ mod tests {
         assert_eq!(m.ruler_height, 22.0);
         assert_eq!(m.handle_grab, 6.0);
         assert_eq!(m.space_m, 8.0);
+        assert_eq!(m.space_3, 3.0);
         assert_eq!(m.space_6, 6.0);
         assert_eq!(m.space_10, 10.0);
         assert_eq!(m.line_width, 1.0);
-        assert_eq!((m.text_10, m.text_12, m.text_large), (10.0, 12.0, 34.0));
+        assert_eq!((m.text_9, m.text_10, m.text_12, m.text_14, m.text_large), (9.0, 10.0, 12.0, 14.0, 34.0));
         assert_eq!(m.preferences_dialog_width, 560.0);
         assert_eq!((m.float_min_width, m.float_min_height), (160.0, 100.0));
         assert_eq!((m.about_dialog_width, m.about_dialog_height), (640.0, 480.0));
         assert_eq!((m.shortcuts_dialog_width, m.shortcuts_dialog_height), (420.0, 560.0));
-        assert_eq!((m.text_field_narrow_width, m.text_field_standard_width), (80.0, 120.0));
-        assert_eq!((m.text_field_medium_width, m.text_field_wide_width), (140.0, 160.0));
-        assert_eq!(m.progress_width, 120.0);
+        assert_eq!((m.shortcut_editor_width, m.shortcut_key_unit), (460.0, 27.0));
+        assert_eq!(
+            (m.batch_dialog_width, m.diagnostics_dialog_width, m.diagnostics_anchor_offset_y, m.stats_dialog_width),
+            (520.0, 420.0, 40.0, 420.0)
+        );
         assert_eq!((m.amplitude_hud_width, m.amplitude_hud_height, m.amplitude_hud_inset), (260.0, 90.0, 8.0));
+        assert_eq!(
+            (m.text_field_tiny_width, m.text_field_compact_width, m.text_field_short_width, m.text_field_small_width),
+            (36.0, 40.0, 48.0, 70.0)
+        );
+        assert_eq!(
+            (m.text_field_narrow_width, m.text_field_mid_width, m.text_field_name_width, m.text_field_standard_width),
+            (80.0, 90.0, 110.0, 120.0)
+        );
+        assert_eq!(
+            (m.text_field_medium_width, m.text_field_preset_width, m.text_field_wide_width, m.text_field_pattern_width),
+            (140.0, 150.0, 160.0, 180.0)
+        );
+        assert_eq!(m.progress_width, 120.0);
         assert_eq!(m.time_input_width, 260.0);
         assert_eq!((m.channel_chip_width, m.channel_chip_height), (34.0, 14.0));
         assert_eq!((m.channel_button_width, m.channel_button_height), (26.0, 16.0));
         assert_eq!(m.video_panel_width, 360.0);
         assert_eq!(m.metadata_panel_width, 260.0);
         assert_eq!(m.mixer_panel_height, 260.0);
-        assert_eq!(m.divider_corner_hit_size, 20.0);
+        assert_eq!((m.divider_corner_hit_size, m.spectral_divider_height), (20.0, 8.0));
         assert_eq!((m.panel_menu_button_width, m.panel_menu_button_height), (26.0, 20.0));
+        assert_eq!((m.meter_panel_height, m.mixer_meter_width, m.mixer_meter_height, m.finding_row_height), (54.0, 12.0, 120.0, 28.0));
+        assert_eq!(
+            (m.multitrack_header_width, m.multitrack_row_height, m.multitrack_ruler_height, m.multitrack_clip_tag_height),
+            (230.0, 64.0, 20.0, 14.0)
+        );
         let all = [
             m.nav_height,
             m.ruler_height,
@@ -428,14 +608,17 @@ mod tests {
             m.control_height,
             m.text_small,
             m.space_xs,
+            m.space_3,
             m.space_s,
             m.space_m,
             m.space_l,
             m.space_6,
             m.space_10,
             m.line_width,
+            m.text_9,
             m.text_10,
             m.text_12,
+            m.text_14,
             m.text_large,
             m.preferences_dialog_width,
             m.float_min_width,
@@ -444,13 +627,27 @@ mod tests {
             m.about_dialog_height,
             m.shortcuts_dialog_width,
             m.shortcuts_dialog_height,
+            m.shortcut_editor_width,
+            m.shortcut_key_unit,
+            m.batch_dialog_width,
+            m.diagnostics_dialog_width,
+            m.diagnostics_anchor_offset_y,
+            m.stats_dialog_width,
             m.amplitude_hud_width,
             m.amplitude_hud_height,
             m.amplitude_hud_inset,
+            m.text_field_tiny_width,
+            m.text_field_compact_width,
+            m.text_field_short_width,
+            m.text_field_small_width,
             m.text_field_narrow_width,
+            m.text_field_mid_width,
+            m.text_field_name_width,
             m.text_field_standard_width,
             m.text_field_medium_width,
+            m.text_field_preset_width,
             m.text_field_wide_width,
+            m.text_field_pattern_width,
             m.progress_width,
             m.time_input_width,
             m.channel_chip_width,
@@ -461,8 +658,17 @@ mod tests {
             m.metadata_panel_width,
             m.mixer_panel_height,
             m.divider_corner_hit_size,
+            m.spectral_divider_height,
             m.panel_menu_button_width,
             m.panel_menu_button_height,
+            m.meter_panel_height,
+            m.mixer_meter_width,
+            m.mixer_meter_height,
+            m.finding_row_height,
+            m.multitrack_header_width,
+            m.multitrack_row_height,
+            m.multitrack_ruler_height,
+            m.multitrack_clip_tag_height,
         ];
         assert!(all.iter().all(|v| *v > 0.0), "every size is above 0: {all:?}");
         let _guard = SET_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -689,17 +895,46 @@ mod tests {
     }
 
     #[test]
-    fn moved_files_have_no_inline_sizes() {
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
-        let files = ["app.rs"];
+    fn no_inline_sizes_in_ui_sources() {
+        let sources = ui_sources();
+        assert!(!sources.is_empty(), "the UI sources were not found");
         let mut bad = Vec::new();
-        for file in files {
-            let src = std::fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("cannot read moved file {file}: {e}"));
-            for (line, text) in inline_sizes(&src) {
+        for (file, src) in &sources {
+            for (line, text) in inline_sizes(src) {
                 bad.push(format!("{file}:{line}: {text}"));
             }
         }
-        assert!(bad.is_empty(), "inline size values in moved UI files:\n{}", bad.join("\n"));
+        assert!(bad.is_empty(), "inline size values in the UI (use theme::metrics()):\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn fallback_fonts_degrade_cleanly_and_cover_non_ascii_when_supplied() {
+        let default_defs = egui::FontDefinitions::default();
+        let (defs_missing, count_missing) = build_font_definitions_with_fallbacks(&[PathBuf::from("/nonexistent/wavcraft_missing_font.ttf")]);
+        assert_eq!(count_missing, 0, "missing paths load nothing");
+        assert_eq!(defs_missing.font_data.len(), default_defs.font_data.len(), "bundled fonts remain intact");
+
+        let ctx = egui::Context::default();
+        assert_eq!(install_system_fallback_fonts_from(&ctx, &[PathBuf::from("/nonexistent/wavcraft_missing_font.ttf")]), 0);
+
+        let loaded = install_system_fallback_fonts(&ctx);
+        let font = egui::FontId::proportional(14.0);
+        let mut sample_width = 0.0f32;
+        let mut cjk_glyph_present = false;
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let sample = "Caf\u{00e9} \u{65e5}\u{672c}\u{8a9e}";
+            let galley = ui.fonts_mut(|f| f.layout_no_wrap(sample.to_string(), font.clone(), Color32::WHITE));
+            sample_width = galley.size().x;
+            cjk_glyph_present = ui.fonts_mut(|f| f.has_glyphs(&font, sample));
+        });
+        output.textures_delta.clear();
+        assert!(sample_width > 0.0, "text renders without panic whether or not system fonts are present");
+        let has_cjk_on_host =
+            system_fallback_groups().into_iter().nth(1).is_some_and(|group| group.into_iter().any(|p| read_font_file(&p).is_some()));
+        if has_cjk_on_host {
+            assert!(loaded > 0, "at least one fallback font loads when system fonts exist");
+            assert!(cjk_glyph_present, "CJK glyph coverage is available when a CJK fallback font is supplied");
+        }
     }
 
     #[test]

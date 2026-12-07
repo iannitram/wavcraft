@@ -169,7 +169,7 @@ impl ConvertDialog {
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.label("Sample rate (Hz):");
-                    ui.add(egui::TextEdit::singleline(&mut self.rate).desired_width(70.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.rate).desired_width(crate::theme::metrics().text_field_small_width));
                     egui::ComboBox::from_id_salt("convert-rate").selected_text("Common").show_ui(ui, |ui| {
                         for r in RATES {
                             if ui.selectable_label(self.rate == r.to_string(), format!("{r}")).clicked() {
@@ -233,7 +233,7 @@ impl ConvertDialog {
                 ui.separator();
                 ui.horizontal(|ui| {
                     ui.label("Preset name:");
-                    ui.add(egui::TextEdit::singleline(&mut self.preset_name).desired_width(150.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.preset_name).desired_width(crate::theme::metrics().text_field_preset_width));
                     if ui.button("Save preset").clicked() {
                         self.message = Some(match self.settings().and_then(|s| presets.save(&self.preset_name, s)) {
                             Ok(()) => format!("Saved preset {:?}", self.preset_name.trim()),
@@ -278,7 +278,7 @@ pub fn interpret_dialog(ctx: &egui::Context, text: &mut String, current: u32) ->
             ui.label(format!("The file is read as {current} Hz. Samples are not changed: the audio plays faster or slower."));
             ui.horizontal(|ui| {
                 ui.label("Interpret as (Hz):");
-                ui.add(egui::TextEdit::singleline(text).desired_width(80.0));
+                ui.add(egui::TextEdit::singleline(text).desired_width(crate::theme::metrics().text_field_narrow_width));
                 egui::ComboBox::from_id_salt("interpret-rate").selected_text("Common").show_ui(ui, |ui| {
                     for r in RATES {
                         if ui.selectable_label(false, format!("{r}")).clicked() {

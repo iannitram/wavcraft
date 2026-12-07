@@ -79,7 +79,9 @@ impl CdView {
                     ui.text_edit_singleline(&mut t.title);
                     ui.text_edit_singleline(&mut t.performer);
                     let bad = !t.isrc.is_empty() && !isrc_valid(&t.isrc);
-                    let mut field = egui::TextEdit::singleline(&mut t.isrc).desired_width(120.0).hint_text("US-ABC-24-00001");
+                    let mut field = egui::TextEdit::singleline(&mut t.isrc)
+                        .desired_width(theme::metrics().text_field_standard_width)
+                        .hint_text("US-ABC-24-00001");
                     if bad {
                         field = field.text_color(theme::pal().alert);
                     }

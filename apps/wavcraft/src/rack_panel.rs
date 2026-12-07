@@ -199,7 +199,7 @@ impl RackPanel {
         }
         ui.horizontal(|ui| {
             ui.label("Preset");
-            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(120.0).hint_text("name"));
+            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(crate::theme::metrics().text_field_standard_width).hint_text("name"));
             if ui.button("Save rack").clicked() {
                 self.note = self.preset_cmd("save", RACK, &self.name.clone(), &mut None);
             }

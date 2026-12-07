@@ -863,8 +863,9 @@ pub struct WaveApp {
     prefs_usage: Option<wavcraft_core::sessions::Usage>,
     /// "Clean up old sessions" asked for and waiting for a yes.
     prefs_confirm_cleanup: bool,
-    /// The look last given to egui: (dark, brightness in thousandths); `None` until the first frame.
-    applied_look: Option<(bool, i32, i32)>,
+    /// The look last given to egui: (dark, brightness, contrast in thousandths, large controls);
+    /// `None` until the first frame.
+    applied_look: Option<(bool, i32, i32, bool)>,
     /// The spectrogram palette in use (name, brightness, contrast, as thousandths).
     applied_palette: Option<(settings::SpecPalette, i32, i32)>,
     /// Whether the dark theme is in force (from the Theme preference, or the system's), and the
@@ -971,6 +972,7 @@ impl WaveApp {
     /// `reset_preferences`: the `--reset-preferences` flag, which moves the settings file aside
     /// before it is read.
     pub fn new(cc: &eframe::CreationContext<'_>, file: Option<PathBuf>, session_dir: Option<PathBuf>, reset_preferences: bool) -> WaveApp {
+        theme::install_system_fallback_fonts(&cc.egui_ctx);
         let settings_path = Settings::default_path();
         // `--reset-preferences`: the same reset as the menu's, before anything is read.
         let reset_note = match settings_path.as_deref().and_then(Path::parent) {
@@ -1238,11 +1240,13 @@ impl WaveApp {
         app
     }
 
-    /// Give egui the theme and brightness from the preferences (only when they changed, or when
-    /// the system theme changed while the preference is "system").
+    /// Give egui the theme, brightness and control scale from the preferences (only when they
+    /// changed, or when the system theme changed while the preference is "system").
     fn apply_look(&mut self, ctx: &egui::Context) {
         let dark = show_theme_set(self.settings.theme, ctx);
-        let key = (dark, milli(self.settings.ui_brightness), milli(self.settings.ui_contrast));
+        let large = self.settings.large_controls;
+        theme::set_large(large);
+        let key = (dark, milli(self.settings.ui_brightness), milli(self.settings.ui_contrast), large);
         self.dark = dark;
         self.brightness = self.settings.ui_brightness;
         self.contrast = self.settings.ui_contrast;
@@ -1268,6 +1272,11 @@ impl WaveApp {
             w.weak_bg_fill = tint(w.weak_bg_fill);
         }
         ctx.set_visuals(v);
+        let h = theme::metrics().control_height;
+        ctx.all_styles_mut(|s| {
+            let base = egui::Spacing::default().interact_size;
+            s.spacing.interact_size = if large { vec2(base.x.max(h), h) } else { base };
+        });
     }
 
     /// Give the open file's editor the crossfade lengths from the preferences.
@@ -1918,6 +1927,7 @@ impl WaveApp {
                         }
                         PrefPage::Appearance => {
                             pref_choice(ui, "Theme", "theme", self.settings.theme.name(), settings::Theme::ALL.iter().map(|c| c.name()), &mut action);
+                            pref_check(ui, "Large controls (44 px touch targets)", "large_controls", self.settings.large_controls, &mut action);
                             pref_choice(ui, "Waveform colour", "waveform_colour", self.settings.waveform_colour.name(), settings::WaveColour::ALL.iter().map(|c| c.name()), &mut action);
                             pref_number(ui, "UI brightness", "ui_brightness", self.settings.ui_brightness, settings::MIN_BRIGHTNESS..=settings::MAX_BRIGHTNESS, "x", &mut action);
                             pref_number(ui, "UI contrast", "ui_contrast", self.settings.ui_contrast, settings::MIN_CONTRAST..=settings::MAX_CONTRAST, "x", &mut action);
@@ -12041,7 +12051,7 @@ impl WaveApp {
             && let Some(pos) = resp.interact_pointer_pos()
         {
             let x = local_x(ui.input(|i| i.pointer.press_origin()).unwrap_or(pos));
-            self.nav_drag = Some(match nav_hit(handle, x, 6.0) {
+            self.nav_drag = Some(match nav_hit(handle, x, theme::metrics().handle_grab) {
                 Some(part) => (part, frame_at(x) - self.view.start),
                 None => {
                     // A press outside the handle jumps there and carries on as a drag of it.
@@ -12058,12 +12068,12 @@ impl WaveApp {
         }
         if resp.clicked()
             && let Some(pos) = resp.interact_pointer_pos()
-            && nav_hit(handle, local_x(pos), 6.0).is_none()
+            && nav_hit(handle, local_x(pos), theme::metrics().handle_grab).is_none()
         {
             self.view.nav_jump(local_x(pos), view_px, nav_px, frames);
         }
         if let Some(pos) = resp.hover_pos().or(resp.interact_pointer_pos()) {
-            let part = self.nav_drag.map(|(p, _)| p).or_else(|| nav_hit(handle, local_x(pos), 6.0));
+            let part = self.nav_drag.map(|(p, _)| p).or_else(|| nav_hit(handle, local_x(pos), theme::metrics().handle_grab));
             match part {
                 Some(NavPart::Left | NavPart::Right) => ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal),
                 Some(NavPart::Body) => ui.ctx().set_cursor_icon(egui::CursorIcon::Grab),
@@ -14636,3 +14646,7 @@ mod issue1594_tests;
 #[cfg(test)]
 #[path = "k3_4_check_nav_tests.rs"]
 mod k3_4_check_nav_tests;
+
+#[cfg(test)]
+#[path = "m4_large_tests.rs"]
+mod m4_large_tests;
