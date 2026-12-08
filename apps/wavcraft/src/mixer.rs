@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use soundcraft_dsp::pan::PanLaw;
 use soundcraft_mix::MixEngine;
-use soundcraft_model::{Session, TrackId, TrackKind, fader_db_to_pos, fader_pos_to_db};
+use soundcraft_model::{ChannelFormat, Route, Session, TrackId, TrackKind, fader_db_to_pos, fader_pos_to_db};
 
 /// Frames rendered for one meter reading.
 const BLOCK: usize = 1024;
@@ -282,6 +282,7 @@ impl MixerModel {
         self.step(s);
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
         let mut ids = track_ids(s);
+        ids.extend(s.tracks.iter().filter(|t| t.kind == TrackKind::Aux).map(|t| t.id));
         ids.extend(master_id(s));
         let avail_h = ui.available_height().max(260.0);
         egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
@@ -299,9 +300,25 @@ impl MixerModel {
     fn strip_ui(&mut self, ui: &mut egui::Ui, sess: &mut Session, id: TrackId, strip_h: f32) {
         let Some(s) = self.strip(sess, id) else { return };
         let is_master = Some(id) == master_id(sess);
+        let is_bus = sess.track(id).is_some_and(|t| t.kind == TrackKind::Aux);
         let [tr, tg, tb] = sess.track(id).map_or([80, 140, 200], |t| t.color);
         let track_col = if is_master { theme::pal().accent } else { theme::rgb(tr, tg, tb) };
         let armed = sess.track(id).is_some_and(|t| t.mixer.record_arm);
+        let in_label = if is_master {
+            "In: Mix".to_string()
+        } else if is_bus {
+            "In: Bus".to_string()
+        } else {
+            "In: None".to_string()
+        };
+        let out_label = if is_master {
+            "Out: Main".to_string()
+        } else {
+            match sess.track(id).map(|t| &t.mixer.output) {
+                Some(Route::Bus(bid)) => format!("Out: {}", sess.bus(*bid).map_or("Bus", |b| b.name.as_str())),
+                _ => "Out: Mix".to_string(),
+            }
+        };
         let strip_w = 92.0;
 
         egui::Frame::NONE
@@ -316,11 +333,11 @@ impl MixerModel {
                     // Top I/O routing badges.
                     egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
                         ui.set_width(strip_w - 8.0);
-                        ui.label(egui::RichText::new(if is_master { "In: Mix" } else { "In: None" }).small().weak());
+                        ui.add(egui::Label::new(egui::RichText::new(&in_label).small().weak()).truncate());
                     });
                     egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
                         ui.set_width(strip_w - 8.0);
-                        ui.label(egui::RichText::new(if is_master { "Out: Main" } else { "Out: Mix" }).small().color(theme::pal().text));
+                        ui.add(egui::Label::new(egui::RichText::new(&out_label).small().color(theme::pal().text)).truncate());
                     });
                     ui.separator();
 
@@ -338,11 +355,27 @@ impl MixerModel {
                         ui.horizontal(|ui| {
                             ui.weak("Pan");
                             let dv = ui.add(egui::DragValue::new(&mut pan).speed(0.02).range(-1.0..=1.0).custom_formatter(|_, _| pan_txt.clone()));
-                            if dv.changed() {
-                                let _ = set(sess, id, SetCmd { pan: Some(pan), ..SetCmd::default() });
+                            if dv.changed()
+                                && let Some(tr) = sess.track_mut(id)
+                            {
+                                tr.mixer.pan = match tr.format {
+                                    ChannelFormat::Stereo => {
+                                        if pan < 0.0 {
+                                            vec![-1.0, (1.0 + 2.0 * pan).clamp(-1.0, 1.0)]
+                                        } else {
+                                            vec![(-1.0 + 2.0 * pan).clamp(-1.0, 1.0), 1.0]
+                                        }
+                                    }
+                                    _ => vec![pan.clamp(-1.0, 1.0); tr.mixer.pan.len().max(1)],
+                                };
                             }
-                            if dv.double_clicked() {
-                                let _ = set(sess, id, SetCmd { pan: Some(0.0), ..SetCmd::default() });
+                            if dv.double_clicked()
+                                && let Some(tr) = sess.track_mut(id)
+                            {
+                                tr.mixer.pan = match tr.format {
+                                    ChannelFormat::Stereo => vec![-1.0, 1.0],
+                                    _ => vec![0.0; tr.mixer.pan.len().max(1)],
+                                };
                             }
                         });
                     } else {

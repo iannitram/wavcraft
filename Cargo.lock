@@ -4146,6 +4146,7 @@ dependencies = [
  "log",
  "postcard",
  "proptest",
+ "quick-xml",
  "rayon",
  "rustfft",
  "rustix 1.1.5",

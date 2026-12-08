@@ -13,9 +13,11 @@ use wavcraft_core::Document;
 use wavcraft_core::mtplay::{PlaybackSession, SilentPlayer};
 use wavcraft_core::mtrecord::{FAKE_CHANNELS, Recorder};
 use wavcraft_core::multitrack::automation::parse_param;
-use wavcraft_core::multitrack::soundcraft_model::{AutoParam, BitDepthSetting, ChannelFormat, ClipId, SourceId, TrackId, TrackKind};
+use wavcraft_core::multitrack::soundcraft_model::{
+    AutoParam, BitDepthSetting, BusId, ChannelFormat, ClipId, Fade, Route, SourceId, TrackId, TrackKind,
+};
 use wavcraft_core::multitrack::{AudioType, ClipProps, MtError, Multitrack, VideoMeta, bit_depth_from_bits, bits_of, parse_track_format};
-use wavcraft_core::session_file;
+use wavcraft_core::{session_file, sesx};
 
 const HEADER_W: f32 = 240.0;
 const ROW_H: f32 = 96.0;
@@ -228,6 +230,10 @@ struct PropsForm {
     clip: ClipId,
     name: String,
     gain: f32,
+    fade_in_ms: f32,
+    fade_out_ms: f32,
+    muted: bool,
+    locked: bool,
     bpm: String,
     beats: String,
     key: String,
@@ -274,6 +280,8 @@ pub struct MtView {
     peak_cache: HashMap<SourceId, SourcePeaks>,
     /// Active horizontal clip drag: (track, clip, original start sample, press x).
     clip_drag: Option<(TrackId, ClipId, i64, f32)>,
+    /// Active clip edge trim: (track, clip, is_start_edge, original edge sample, press x).
+    clip_trim: Option<(TrackId, ClipId, bool, i64, f32)>,
     /// Horizontal scroll offset of the timeline scroll area (pixels), synced with the overview navigator.
     scroll_x: f32,
     /// Last measured timeline lane width in points (for navigator and Selection/View readout).
@@ -319,6 +327,7 @@ impl Default for MtView {
             session_gen: 0,
             peak_cache: HashMap::new(),
             clip_drag: None,
+            clip_trim: None,
             scroll_x: 0.0,
             last_lane_width: 800.0,
             show_punch: false,
@@ -357,17 +366,21 @@ impl MtView {
     }
 
     /// File › Save Session (`as_new` false: to the file it came from, asking only when it has none)
-    /// or Save Session As…; the answer, or the reason it failed, goes in `message`.
+    /// or Save Session As…; supports both `.wcsession` and `.sesx`.
     pub fn save_session_dialog(&mut self, as_new: bool) {
         let Some(mt) = &mut self.mt else { return };
         let target = match (&mt.file, as_new) {
             (Some(f), false) => f.clone(),
             _ => {
-                let mut dlg = rfd::FileDialog::new().add_filter("WavCraft session", &[session_file::EXTENSION]).set_file_name(format!(
-                    "{}.{}",
-                    mt.name(),
-                    session_file::EXTENSION
-                ));
+                let is_sesx = mt.file.as_ref().is_some_and(|f| sesx::is_sesx_path(f));
+                let default_ext = if is_sesx { sesx::SESX_EXTENSION } else { session_file::EXTENSION };
+                let mut dlg = rfd::FileDialog::new();
+                if is_sesx {
+                    dlg = dlg.add_filter("SESX session", &[sesx::SESX_EXTENSION]).add_filter("WavCraft session", &[session_file::EXTENSION]);
+                } else {
+                    dlg = dlg.add_filter("WavCraft session", &[session_file::EXTENSION]).add_filter("SESX session", &[sesx::SESX_EXTENSION]);
+                }
+                dlg = dlg.set_file_name(format!("{}.{default_ext}", mt.name()));
                 if let Some(dir) = mt.file.as_ref().and_then(|f| f.parent()) {
                     dlg = dlg.set_directory(dir);
                 }
@@ -383,25 +396,42 @@ impl MtView {
         };
     }
 
-    /// File › Open Session…
-    pub fn open_session_dialog(&mut self) {
-        if let Some(p) = rfd::FileDialog::new().add_filter("WavCraft session", &[session_file::EXTENSION]).pick_file() {
-            self.open_session(&p).ok();
-        }
+    /// File › Open Session… (supports `.sesx` and `.wcsession`).
+    pub fn open_session_dialog(&mut self) -> Option<PathBuf> {
+        let p = rfd::FileDialog::new()
+            .add_filter("Multitrack sessions", &[sesx::SESX_EXTENSION, session_file::EXTENSION])
+            .add_filter("SESX session", &[sesx::SESX_EXTENSION])
+            .add_filter("WavCraft session", &[session_file::EXTENSION])
+            .pick_file()?;
+        self.open_session(&p).ok()?;
+        Some(p)
     }
 
-    /// Open a session file; media that cannot be found opens offline, and `message` says which.
+    /// Open a session file (`.wcsession` or `.sesx`); missing media opens offline and is reported in `message`.
     pub fn open_session(&mut self, path: &std::path::Path) -> Result<usize, MtError> {
         match Multitrack::open_from(path) {
             Ok((mt, offline)) => {
+                self.track_heights.clear();
+                for t in &mt.session.tracks {
+                    if matches!(t.kind, TrackKind::Audio | TrackKind::Aux) {
+                        self.track_heights.insert(t.id, t.height.points().clamp(MIN_ROW_H, MAX_ROW_H));
+                    }
+                }
+                let end_s = mt.end_seconds();
                 self.mt = Some(mt);
                 self.session_gen = self.session_gen.wrapping_add(1);
+                self.transport.stop();
                 self.selected = None;
+                self.sel_clip = None;
                 self.sel_clips.clear();
                 self.rename = None;
                 self.peak_cache.clear();
                 self.clip_drag = None;
+                self.clip_trim = None;
                 self.scroll_x = 0.0;
+                if end_s > 1.0 && self.last_lane_width > 100.0 {
+                    self.px_per_sec = ((self.last_lane_width - 24.0) / (end_s as f32 * 1.05)).clamp(4.0, 120.0);
+                }
                 self.show = true;
                 self.message = (!offline.is_empty()).then(|| format!("Opened with {} file(s) offline: {}", offline.len(), offline.join("; ")));
                 Ok(offline.len())
@@ -829,6 +859,9 @@ impl MtView {
                 if ui.small_button("+ 5.1").on_hover_text("Add 5.1 surround track").clicked() {
                     note(&mut failure, mt.add_track_format(None, ChannelFormat::Surround51).map(|_| ()));
                 }
+                if ui.small_button("+ Bus").on_hover_text("Add stereo bus track").clicked() {
+                    note(&mut failure, mt.add_bus_track(None, ChannelFormat::Stereo).map(|_| ()));
+                }
                 ui.separator();
                 let target = self.selected.filter(|id| mt.session.track(*id).is_some()).or_else(|| mt.track_ids().first().copied());
                 if ui
@@ -861,11 +894,16 @@ impl MtView {
                 {
                     let (cl, m) = (mt.session.track(t).and_then(|t| t.clips().iter().find(|x| x.id == c)).cloned(), mt.clip_tempo(c));
                     if let Some(cl) = cl {
+                        let sr = f64::from(mt.rate().max(1));
                         self.props = Some(PropsForm {
                             track: t,
                             clip: c,
                             name: cl.name,
                             gain: cl.gain_db,
+                            fade_in_ms: (cl.fade_in.len as f64 / sr * 1000.0) as f32,
+                            fade_out_ms: (cl.fade_out.len as f64 / sr * 1000.0) as f32,
+                            muted: cl.muted,
+                            locked: cl.time_locked,
                             bpm: m.bpm.map(|b| b.to_string()).unwrap_or_default(),
                             beats: m.beats.map(|b| b.to_string()).unwrap_or_default(),
                             key: m.key.unwrap_or_default(),
@@ -939,11 +977,18 @@ impl MtView {
             self.px_per_sec = (self.px_per_sec * factor).clamp(4.0, 600.0);
         }
 
-        let ids = mt.track_ids();
+        let mut ids = mt.track_ids();
+        ids.extend(mt.bus_track_ids());
+        let buses: Vec<(BusId, String)> = mt.session.busses.iter().map(|b| (b.id, b.name.clone())).collect();
         let width = (total_secs as f32 * self.px_per_sec).max(avail_lane_w);
         let mut remove = None;
         let mut delete_clip: Option<(TrackId, ClipId)> = None;
+        let mut split_clip_at: Option<(TrackId, ClipId, i64)> = None;
+        let mut toggle_clip_mute: Option<(TrackId, ClipId)> = None;
+        let mut toggle_clip_lock: Option<(TrackId, ClipId)> = None;
+        let mut route_track: Option<(TrackId, Option<BusId>)> = None;
         let mut move_clip_to: Option<(TrackId, ClipId, i64)> = None;
+        let mut trim_clip_to: Option<(TrackId, ClipId, bool, i64)> = None;
         self.last_rows.clear();
         self.last_canvas_rect = Some(ui.available_rect_before_wrap());
         let drop_hover = self.drop_hover_pos;
@@ -1032,6 +1077,12 @@ impl MtView {
 
             for id in ids {
                 let Some(t) = mt.session.track(id) else { continue };
+                let is_bus = t.kind == TrackKind::Aux;
+                let cur_out = t.mixer.output.clone();
+                let cur_in_bus = match t.mixer.input {
+                    Route::Bus(b) => Some(b),
+                    _ => None,
+                };
                 let (name, chans, clips, [r, g, b]) = (t.name.clone(), t.channels(), t.clips().to_vec(), t.color);
                 let fmt_label = match t.format {
                     ChannelFormat::Mono => "M",
@@ -1048,7 +1099,9 @@ impl MtView {
                 let (row, _) = ui.allocate_exact_size(vec2(HEADER_W + width, row_h), Sense::hover());
                 let header = Rect::from_min_size(row.min, vec2(HEADER_W - 2.0, row_h));
                 let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(width, row_h));
-                self.last_rows.push((id, row, lane));
+                if !is_bus {
+                    self.last_rows.push((id, row, lane));
+                }
                 let selected = self.selected == Some(id);
                 let p = ui.painter();
                 p.rect_filled(header, 0.0, if selected { theme::pal().track_header_selected } else { theme::pal().track_header });
@@ -1088,11 +1141,18 @@ impl MtView {
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let r_btn =
-                            egui::Button::new(egui::RichText::new("R").small().color(if arm { theme::pal().white } else { theme::pal().text_dim }))
-                                .fill(if arm { theme::pal().alert } else { theme::pal().button_off });
-                        if ui.add_sized([20.0, 18.0], r_btn).on_hover_text("Arm track for recording").clicked() {
-                            arm = !arm;
+                        if !is_bus {
+                            let r_btn = egui::Button::new(egui::RichText::new("R").small().color(if arm {
+                                theme::pal().white
+                            } else {
+                                theme::pal().text_dim
+                            }))
+                            .fill(if arm { theme::pal().alert } else { theme::pal().button_off });
+                            if ui.add_sized([20.0, 18.0], r_btn).on_hover_text("Arm track for recording").clicked() {
+                                arm = !arm;
+                            }
+                        } else {
+                            ui.label(egui::RichText::new("BUS").small().color(theme::pal().accent));
                         }
                         let s_btn =
                             egui::Button::new(egui::RichText::new("S").small().color(if solo { theme::pal().black } else { theme::pal().text_dim }))
@@ -1161,22 +1221,44 @@ impl MtView {
                     HeaderTab::Io => {
                         h.horizontal(|ui| {
                             ui.weak("In:");
-                            let in_label = if arm { format!("Ch {}", self.arm_input) } else { "None".to_string() };
-                            ui.menu_button(in_label, |ui| {
-                                if ui.selectable_label(!arm, "None").clicked() {
-                                    arm = false;
+                            if is_bus {
+                                ui.label(egui::RichText::new("Bus").small().color(theme::pal().text_dim));
+                            } else {
+                                let in_label = if arm { format!("Ch {}", self.arm_input) } else { "None".to_string() };
+                                ui.menu_button(in_label, |ui| {
+                                    if ui.selectable_label(!arm, "None").clicked() {
+                                        arm = false;
+                                        ui.close();
+                                    }
+                                    for ch_i in 1..=FAKE_CHANNELS {
+                                        if ui.selectable_label(arm && self.arm_input == ch_i, format!("Input Ch {ch_i}")).clicked() {
+                                            self.arm_input = ch_i;
+                                            arm = true;
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                            }
+                            ui.weak("Out:");
+                            let out_label = match cur_out {
+                                Route::Bus(bid) => buses.iter().find(|(b, _)| *b == bid).map_or("Bus", |(_, n)| n.as_str()),
+                                _ => "Mix",
+                            };
+                            ui.menu_button(out_label, |ui| {
+                                if ui.selectable_label(cur_out == Route::Main, "Mix (Master)").clicked() {
+                                    route_track = Some((id, None));
                                     ui.close();
                                 }
-                                for ch_i in 1..=FAKE_CHANNELS {
-                                    if ui.selectable_label(arm && self.arm_input == ch_i, format!("Input Ch {ch_i}")).clicked() {
-                                        self.arm_input = ch_i;
-                                        arm = true;
+                                for (bid, bname) in &buses {
+                                    if cur_in_bus == Some(*bid) {
+                                        continue;
+                                    }
+                                    if ui.selectable_label(cur_out == Route::Bus(*bid), format!("Bus: {bname}")).clicked() {
+                                        route_track = Some((id, Some(*bid)));
                                         ui.close();
                                     }
                                 }
                             });
-                            ui.weak("Out:");
-                            ui.label(egui::RichText::new("Mix").small().color(theme::pal().text));
                         });
                     }
                     HeaderTab::Fx => {
@@ -1189,8 +1271,12 @@ impl MtView {
                             }))
                             .fill(if fx_on { theme::pal().ok } else { theme::pal().button_off });
                             let _ = ui.add_sized([22.0, 16.0], fx_badge).on_hover_text("Use Effects Rack in the left sidebar to configure effects");
-                            let clip_n = clips.len();
-                            ui.weak(if clip_n == 1 { "1 clip".to_string() } else { format!("{clip_n} clips") });
+                            if is_bus {
+                                ui.weak("Bus track");
+                            } else {
+                                let clip_n = clips.len();
+                                ui.weak(if clip_n == 1 { "1 clip".to_string() } else { format!("{clip_n} clips") });
+                            }
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let mut shown = self.lanes.contains_key(&id);
                                 if ui.toggle_value(&mut shown, "Read").on_hover_text("Show volume/pan automation lane").changed() {
@@ -1226,10 +1312,18 @@ impl MtView {
                 }
                 let _ = (mt.set_mute(id, mute), mt.set_solo(id, solo), mt.set_volume_db(id, vol));
                 if pan_changed && let Some(tr) = mt.session.track_mut(id) {
-                    let n = tr.mixer.pan.len().max(1);
-                    tr.mixer.pan = vec![pan; n];
+                    tr.mixer.pan = match tr.format {
+                        ChannelFormat::Stereo => {
+                            if pan < 0.0 {
+                                vec![-1.0, (1.0 + 2.0 * pan).clamp(-1.0, 1.0)]
+                            } else {
+                                vec![(-1.0 + 2.0 * pan).clamp(-1.0, 1.0), 1.0]
+                            }
+                        }
+                        _ => vec![pan.clamp(-1.0, 1.0); tr.mixer.pan.len().max(1)],
+                    };
                 }
-                if arm != t_armed(mt, id) {
+                if !is_bus && arm != t_armed(mt, id) {
                     note(&mut failure, if arm { mt.arm_track(id, Some(self.arm_input)) } else { mt.disarm_track(id) });
                 }
 
@@ -1258,19 +1352,54 @@ impl MtView {
                     let x0 = lane.left() + (c.start as f64 / rate) as f32 * self.px_per_sec;
                     let w = ((c.length as f64 / rate) as f32 * self.px_per_sec).max(4.0);
                     let cr = Rect::from_min_size(pos2(x0, lane.top() + 1.0), vec2(w, row_h - 2.0));
+                    let [cr_r, cr_g, cr_b] = c.color.unwrap_or([r, g, b]);
+                    let clip_col = theme::rgb(cr_r, cr_g, cr_b);
+                    let clip_dim = mute || c.muted;
                     // Deep dark-tinted clip fill with subtle translucent top title area.
-                    let body_fill = clip_tint(r, g, b, mute, 0.24);
+                    let body_fill = clip_tint(cr_r, cr_g, cr_b, clip_dim, 0.24);
                     p.rect_filled(cr, 1.0, body_fill);
                     let title_h = 16.0_f32.min(cr.height() * 0.35);
                     let title_bar = Rect::from_min_size(cr.left_top(), vec2(cr.width(), title_h));
-                    let title_fill = clip_tint(r, g, b, mute, 0.34);
+                    let title_fill = clip_tint(cr_r, cr_g, cr_b, clip_dim, 0.34);
                     p.rect_filled(title_bar, 1.0, title_fill);
                     let body_rect = Rect::from_min_max(pos2(cr.left() + 1.0, title_bar.bottom()), pos2(cr.right() - 1.0, cr.bottom() - 1.0));
                     if let wavcraft_core::multitrack::soundcraft_model::ClipContent::Audio { source, offset } = c.content
                         && let Some(peaks) = self.peak_cache.get(&source)
                     {
-                        let wave_col = if mute { colour.gamma_multiply(0.45) } else { colour };
+                        let wave_col = if clip_dim { clip_col.gamma_multiply(0.45) } else { clip_col };
                         draw_clip_waveform(&p.with_clip_rect(body_rect), body_rect, peaks, offset, c.length, c.gain_db, wave_col);
+                    }
+                    // Visual fade-in and fade-out curves on clip edges.
+                    let body_p = p.with_clip_rect(body_rect);
+                    if c.fade_in.len > 0 {
+                        let fw = ((c.fade_in.len as f64 / rate) as f32 * self.px_per_sec).min(body_rect.width());
+                        if fw >= 2.0 {
+                            let pts = vec![
+                                pos2(body_rect.left(), body_rect.top()),
+                                pos2(body_rect.left() + fw, body_rect.top()),
+                                pos2(body_rect.left(), body_rect.bottom()),
+                            ];
+                            body_p.add(egui::Shape::convex_polygon(pts, theme::with_alpha(theme::pal().black, 110), Stroke::NONE));
+                            body_p.line_segment(
+                                [pos2(body_rect.left(), body_rect.bottom()), pos2(body_rect.left() + fw, body_rect.top())],
+                                Stroke::new(1.0, theme::with_alpha(theme::pal().white, 170)),
+                            );
+                        }
+                    }
+                    if c.fade_out.len > 0 {
+                        let fw = ((c.fade_out.len as f64 / rate) as f32 * self.px_per_sec).min(body_rect.width());
+                        if fw >= 2.0 {
+                            let pts = vec![
+                                pos2(body_rect.right() - fw, body_rect.top()),
+                                pos2(body_rect.right(), body_rect.top()),
+                                pos2(body_rect.right(), body_rect.bottom()),
+                            ];
+                            body_p.add(egui::Shape::convex_polygon(pts, theme::with_alpha(theme::pal().black, 110), Stroke::NONE));
+                            body_p.line_segment(
+                                [pos2(body_rect.right() - fw, body_rect.top()), pos2(body_rect.right(), body_rect.bottom())],
+                                Stroke::new(1.0, theme::with_alpha(theme::pal().white, 170)),
+                            );
+                        }
                     }
                     // Thin yellow clip-volume envelope line across the clip body.
                     if body_rect.height() > 14.0 {
@@ -1285,13 +1414,21 @@ impl MtView {
                     p.rect_stroke(
                         cr,
                         1.0,
-                        Stroke::new(if picked { 1.5 } else { 1.0 }, if picked { theme::pal().white } else { clip_tint(r, g, b, mute, 0.5) }),
+                        Stroke::new(
+                            if picked { 1.5 } else { 1.0 },
+                            if picked { theme::pal().white } else { clip_tint(cr_r, cr_g, cr_b, clip_dim, 0.5) },
+                        ),
                         StrokeKind::Inside,
                     );
-                    let header_text = match mt.clip_type(c.id) {
+                    let mut header_text = match mt.clip_type(c.id) {
                         Some(ty) => format!("[{}] {}", ty.label(), c.name),
                         None => c.name.clone(),
                     };
+                    if c.muted {
+                        header_text = format!("[Muted] {header_text}");
+                    } else if c.time_locked {
+                        header_text = format!("[Locked] {header_text}");
+                    }
                     p.with_clip_rect(title_bar).text(
                         title_bar.left_center() + vec2(4.0, 0.0),
                         egui::Align2::LEFT_CENTER,
@@ -1317,9 +1454,46 @@ impl MtView {
                             theme::pal().white,
                         );
                     }
+                    // Non-destructive clip edge trim handles (6 px on left & right edges).
+                    let edge_w = 6.0_f32;
+                    let mut trimming = false;
+                    if !c.time_locked && cr.width() > 18.0 {
+                        let left_edge = Rect::from_min_max(cr.left_top(), pos2(cr.left() + edge_w, cr.bottom()));
+                        let right_edge = Rect::from_min_max(pos2(cr.right() - edge_w, cr.top()), cr.right_bottom());
+                        let lresp = ui
+                            .interact(left_edge, ui.id().with(("clip_trim_l", id.0, c.id.0)), Sense::drag())
+                            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                        let rresp = ui
+                            .interact(right_edge, ui.id().with(("clip_trim_r", id.0, c.id.0)), Sense::drag())
+                            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                        if lresp.drag_started()
+                            && let Some(pos) = lresp.interact_pointer_pos()
+                        {
+                            self.clip_trim = Some((id, c.id, true, c.start, pos.x));
+                        }
+                        if rresp.drag_started()
+                            && let Some(pos) = rresp.interact_pointer_pos()
+                        {
+                            self.clip_trim = Some((id, c.id, false, c.end(), pos.x));
+                        }
+                        if (lresp.dragged() || rresp.dragged())
+                            && let Some((tt, tc, is_start, orig_edge, start_x)) = self.clip_trim
+                            && tt == id
+                            && tc == c.id
+                            && let Some(pos) = lresp.interact_pointer_pos().or_else(|| rresp.interact_pointer_pos())
+                        {
+                            let delta_secs = f64::from(pos.x - start_x) / f64::from(self.px_per_sec.max(1.0));
+                            let delta_samples = (delta_secs * rate).round() as i64;
+                            trim_clip_to = Some((id, c.id, is_start, (orig_edge + delta_samples).max(0)));
+                            trimming = true;
+                        }
+                        if lresp.drag_stopped() || rresp.drag_stopped() {
+                            self.clip_trim = None;
+                        }
+                    }
                     let cresp = ui
                         .interact(cr, ui.id().with(("clip", id.0, c.id.0)), Sense::click_and_drag())
-                        .on_hover_text(format!("{} (drag to move; double-click to edit in Waveform)", c.name));
+                        .on_hover_text(format!("{} (drag to move, drag edges to trim, double-click for Waveform)", c.name));
                     if cresp.clicked() {
                         self.selected = Some(id);
                         self.sel_clip = Some((id, c.id));
@@ -1332,14 +1506,17 @@ impl MtView {
                             _ => self.sel_clips = vec![c.id],
                         }
                     }
-                    if cresp.drag_started()
+                    if !trimming
+                        && !c.time_locked
+                        && cresp.drag_started()
                         && let Some(pos) = cresp.interact_pointer_pos()
                     {
                         self.selected = Some(id);
                         self.sel_clip = Some((id, c.id));
                         self.clip_drag = Some((id, c.id, c.start, pos.x));
                     }
-                    if cresp.dragged()
+                    if !trimming
+                        && cresp.dragged()
                         && let Some((dt, dc, orig_start, start_x)) = self.clip_drag
                         && dt == id
                         && dc == c.id
@@ -1355,11 +1532,25 @@ impl MtView {
                     if cresp.double_clicked() {
                         self.edit_request = Some((id, ci + 1));
                     }
+                    let can_split = ph_samples > c.start && ph_samples < c.end();
                     cresp.context_menu(|ui| {
                         if ui.button("Edit in Waveform Editor").clicked() {
                             self.edit_request = Some((id, ci + 1));
                             ui.close();
                         }
+                        if ui.add_enabled(can_split, egui::Button::new("Split at Playhead")).clicked() {
+                            split_clip_at = Some((id, c.id, ph_samples));
+                            ui.close();
+                        }
+                        if ui.button(if c.muted { "Unmute Clip" } else { "Mute Clip" }).clicked() {
+                            toggle_clip_mute = Some((id, c.id));
+                            ui.close();
+                        }
+                        if ui.button(if c.time_locked { "Unlock in Time" } else { "Lock in Time" }).clicked() {
+                            toggle_clip_lock = Some((id, c.id));
+                            ui.close();
+                        }
+                        ui.separator();
                         if ui.button("Clip Properties…").clicked() {
                             let m = mt.clip_tempo(c.id);
                             self.props = Some(PropsForm {
@@ -1367,6 +1558,10 @@ impl MtView {
                                 clip: c.id,
                                 name: c.name.clone(),
                                 gain: c.gain_db,
+                                fade_in_ms: (c.fade_in.len as f64 / rate * 1000.0) as f32,
+                                fade_out_ms: (c.fade_out.len as f64 / rate * 1000.0) as f32,
+                                muted: c.muted,
+                                locked: c.time_locked,
                                 bpm: m.bpm.map(|b| b.to_string()).unwrap_or_default(),
                                 beats: m.beats.map(|b| b.to_string()).unwrap_or_default(),
                                 key: m.key.unwrap_or_default(),
@@ -1453,7 +1648,46 @@ impl MtView {
                 if let Some(clip) = pl.clips.iter_mut().find(|c| c.id == cid) {
                     clip.start = new_start;
                 }
+                pl.sort();
             }
+        }
+        if let Some((tid, cid, is_start, new_edge)) = trim_clip_to
+            && let Some(tr) = mt.session.track_mut(tid)
+        {
+            for pl in &mut tr.playlists {
+                if let Some(clip) = pl.clips.iter_mut().find(|c| c.id == cid) {
+                    if is_start {
+                        clip.trim_start_to(new_edge);
+                    } else {
+                        clip.trim_end_to(new_edge);
+                    }
+                }
+                pl.sort();
+            }
+        }
+        if let Some((tid, cid, at)) = split_clip_at {
+            note(&mut failure, mt.split_clip(tid, cid, at).map(|_| ()));
+        }
+        if let Some((tid, cid)) = toggle_clip_mute
+            && let Some(tr) = mt.session.track_mut(tid)
+        {
+            for pl in &mut tr.playlists {
+                if let Some(clip) = pl.clips.iter_mut().find(|c| c.id == cid) {
+                    clip.muted = !clip.muted;
+                }
+            }
+        }
+        if let Some((tid, cid)) = toggle_clip_lock
+            && let Some(tr) = mt.session.track_mut(tid)
+        {
+            for pl in &mut tr.playlists {
+                if let Some(clip) = pl.clips.iter_mut().find(|c| c.id == cid) {
+                    clip.time_locked = !clip.time_locked;
+                }
+            }
+        }
+        if let Some((tid, bid)) = route_track {
+            note(&mut failure, mt.route_track_to_bus(tid, bid));
         }
         if let Some((tid, cid)) = delete_clip
             && let Some(tr) = mt.session.track_mut(tid)
@@ -1515,6 +1749,18 @@ impl MtView {
                 ui.label("Gain");
                 ui.add(egui::Slider::new(&mut f.gain, -60.0..=24.0).suffix(" dB").fixed_decimals(1));
                 ui.end_row();
+                ui.label("Fade In");
+                ui.add(egui::DragValue::new(&mut f.fade_in_ms).speed(10.0).range(0.0..=60_000.0).suffix(" ms"));
+                ui.end_row();
+                ui.label("Fade Out");
+                ui.add(egui::DragValue::new(&mut f.fade_out_ms).speed(10.0).range(0.0..=60_000.0).suffix(" ms"));
+                ui.end_row();
+                ui.label("State");
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut f.muted, "Muted");
+                    ui.checkbox(&mut f.locked, "Lock in Time");
+                });
+                ui.end_row();
                 ui.label("Original tempo");
                 ui.horizontal(|ui| {
                     ui.add(egui::TextEdit::singleline(&mut f.bpm).desired_width(70.0).hint_text("BPM"));
@@ -1553,6 +1799,17 @@ impl MtView {
                     },
                 )
             });
+            if r.is_ok() {
+                let sr = f64::from(mt.rate().max(1));
+                let fi = ((f64::from(f.fade_in_ms.max(0.0)) / 1000.0) * sr).round() as i64;
+                let fo = ((f64::from(f.fade_out_ms.max(0.0)) / 1000.0) * sr).round() as i64;
+                if let Some(clip) = mt.session.track_mut(f.track).and_then(|t| t.playlist_mut()).and_then(|p| p.clip_mut(f.clip)) {
+                    clip.muted = f.muted;
+                    clip.time_locked = f.locked;
+                    clip.set_fade_in(Fade { len: fi, ..clip.fade_in });
+                    clip.set_fade_out(Fade { len: fo, ..clip.fade_out });
+                }
+            }
             note(&mut failure, r);
         }
         self.message = failure;

@@ -48,6 +48,8 @@ soundcraft-time = { git = "https://github.com/iannitram/soundcraft", rev = "1435
 craft-mp3 = { git = "https://github.com/iannitram/craft-mp3", rev = "456f04906efa02082bbf81eb3e32aaaadf42391b" }
 
 serde_json = "1" # MIT OR Apache-2.0; already in Cargo.lock through the SoundCraft crates
+# SESX XML session import/export (roadmap A233): MIT, already in Cargo.lock.
+quick-xml = "0.41"
 # L1.7 (#1057): SHA-256 of the speech model files; pure Rust (RustCrypto), MIT OR Apache-2.0.
 sha2 = "0.10"
 

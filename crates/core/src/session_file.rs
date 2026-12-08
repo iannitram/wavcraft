@@ -97,8 +97,11 @@ impl Multitrack {
         clip.source().is_some_and(|s| !self.session.pool.contains(s))
     }
 
-    /// Save to `path` (the extension [`EXTENSION`] is added when there is none).
+    /// Save to `path` (`.sesx` writes SESX 1.9 XML; otherwise the extension [`EXTENSION`] is used).
     pub fn save_to(&mut self, path: &Path) -> Result<SaveReport, MtError> {
+        if crate::sesx::is_sesx_path(path) {
+            return crate::sesx::save_sesx(self, path);
+        }
         let mut path = std::path::absolute(path).map_err(|e| MtError(format!("bad path {}: {e}", path.display())))?;
         if path.extension().is_none() {
             path.set_extension(EXTENSION);
@@ -147,8 +150,11 @@ impl Multitrack {
         Ok(SaveReport { path, exported, offline })
     }
 
-    /// Open a session file. Returns the session and one message per source left offline.
+    /// Open a session file (`.wcsession` or `.sesx`). Returns the session and one message per source left offline.
     pub fn open_from(path: &Path) -> Result<(Multitrack, Vec<String>), MtError> {
+        if crate::sesx::is_sesx_path(path) {
+            return crate::sesx::open_sesx(path);
+        }
         let path = std::path::absolute(path).map_err(|e| MtError(format!("bad path {}: {e}", path.display())))?;
         let meta = std::fs::metadata(&path).map_err(|e| MtError(format!("cannot read {}: {e}", path.display())))?;
         if meta.len() > MAX_SESSION_FILE_BYTES {
@@ -194,6 +200,7 @@ impl Multitrack {
             file: Some(path),
             clip_types: Default::default(),
             type_filter: None,
+            sesx_meta: None,
         };
         Ok((mt, messages))
     }

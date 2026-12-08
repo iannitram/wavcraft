@@ -2265,8 +2265,52 @@ impl WaveApp {
         }
     }
 
+    /// Open a multitrack session file (`.sesx` or `.wcsession`), switch to Multitrack view,
+    /// populate the Files panel with the session's resolved media, and update Recent Files.
+    fn open_multitrack_session(&mut self, path: &Path) {
+        match self.mtv.open_session(path) {
+            Ok(offline) => {
+                self.mtv.show = true;
+                self.cdv.show = false;
+                self.studio_center_tab = StudioCenterTab::Editor;
+                self.note_recent(path);
+                self.populate_files_from_session();
+                self.error = None;
+                self.notice = if offline > 0 { self.mtv.message.clone() } else { Some(format!("Opened session {}", path_name(path))) };
+            }
+            Err(e) => {
+                self.error = Some(format!("Could not open {}: {e}", path.display()));
+            }
+        }
+    }
+
+    /// Add the current multitrack session's backing audio files into the Files panel (deduplicated).
+    fn populate_files_from_session(&mut self) {
+        let Some(mt) = &self.mtv.mt else { return };
+        let paths: Vec<PathBuf> = mt
+            .session
+            .sources
+            .iter()
+            .filter_map(|s| {
+                let p = PathBuf::from(&s.path);
+                p.is_file().then_some(p)
+            })
+            .collect();
+        for p in paths {
+            let abs = std::path::absolute(&p).unwrap_or(p);
+            let open_here = std::iter::once(&self.doc_path).chain(self.docs.parked().iter().map(|s| &s.doc_path));
+            if open_here.chain(self.imports.iter().map(|i| &i.path)).any(|x| same_file(x, &abs)) {
+                continue;
+            }
+            if let Ok(info) = probe::probe(&abs) {
+                self.imports.push(Import { path: abs, info });
+            }
+        }
+    }
+
     /// Stream `path` into a session store on a worker thread; the window stays responsive for
-    /// long files. A file still opening is cancelled first.
+    /// long files. A file still opening is cancelled first. Session files (`.sesx`, `.wcsession`)
+    /// open directly in the Multitrack editor.
     fn open(&mut self, path: PathBuf, ctx: &egui::Context) {
         if self.rec.is_active() {
             self.error = Some("Stop recording before opening a file".to_string());
@@ -2274,6 +2318,10 @@ impl WaveApp {
         }
         if self.integrating.is_some() {
             self.error = Some("Wait for the recording to be brought into the file".to_string());
+            return;
+        }
+        if wavcraft_core::sesx::is_session_path(&path) && v1::offered(Feature::Multitrack) {
+            self.open_multitrack_session(&path);
             return;
         }
         self.open_as(path, None, ctx);
@@ -3747,8 +3795,16 @@ impl WaveApp {
     }
 
     fn audio_dialog() -> rfd::FileDialog {
-        rfd::FileDialog::new()
-            .add_filter("Audio", &["wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "mp4", "mov", "caf", "w64", "au", "snd"])
+        let mut dlg = rfd::FileDialog::new();
+        if v1::offered(Feature::Multitrack) {
+            dlg = dlg
+                .add_filter(
+                    "Audio & Sessions",
+                    &["wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "mp4", "mov", "caf", "w64", "au", "snd", "sesx", "wcsession"],
+                )
+                .add_filter("Multitrack Sessions", &["sesx", "wcsession"]);
+        }
+        dlg.add_filter("Audio", &["wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "mp4", "mov", "caf", "w64", "au", "snd"])
     }
 
     /// File › Open: one or several files; several open one after the other, each as its own document.
@@ -4369,7 +4425,8 @@ impl WaveApp {
             if ui.add_enabled(self.editor.is_some(), egui::Button::new("Redo").small()).on_hover_text("Redo (Ctrl+Shift+Z)").clicked() {
                 chosen_action = Some(ActionId::Redo);
             }
-            if ui.add_enabled(self.editor.is_some(), egui::Button::new("Save").small()).on_hover_text("Save (Ctrl+S)").clicked() {
+            let can_save = self.editor.is_some() || (self.mtv.show && self.mtv.mt.is_some());
+            if ui.add_enabled(can_save, egui::Button::new("Save").small()).on_hover_text("Save (Ctrl+S)").clicked() {
                 run_save = true;
             }
 
@@ -4410,8 +4467,12 @@ impl WaveApp {
             let _ = self.run_action(id, ui.ctx());
         }
         if run_save {
-            let r = self.save(ui.ctx(), false, None, false);
-            self.report(r);
+            if self.mtv.show && self.mtv.mt.is_some() {
+                self.mtv.save_session_dialog(false);
+            } else {
+                let r = self.save(ui.ctx(), false, None, false);
+                self.report(r);
+            }
         }
     }
 
@@ -5984,7 +6045,14 @@ impl WaveApp {
     fn run_command(&mut self, command: Command, ctx: &egui::Context) -> Result<bool, String> {
         match command {
             Command::Action(id) => self.run_action(id, ctx),
-            Command::Save => self.save(ctx, false, None, false).map(|()| false),
+            Command::Save => {
+                if self.mtv.show && self.mtv.mt.is_some() {
+                    self.mtv.save_session_dialog(false);
+                    Ok(false)
+                } else {
+                    self.save(ctx, false, None, false).map(|()| false)
+                }
+            }
             // Save As opens the export dialog (format, sample type, AIFF kind, size, presets).
             Command::SaveAs => {
                 self.open_export_dialog();
@@ -11857,7 +11925,13 @@ impl WaveApp {
                         ui.close();
                     }
                     if ui.button(menus::bar::OPEN_SESSION.label()).clicked() {
-                        self.mtv.open_session_dialog();
+                        if let Some(p) = self.mtv.open_session_dialog() {
+                            self.mtv.show = true;
+                            self.cdv.show = false;
+                            self.studio_center_tab = StudioCenterTab::Editor;
+                            self.note_recent(&p);
+                            self.populate_files_from_session();
+                        }
                         ui.close();
                     }
                 }
@@ -13904,7 +13978,11 @@ impl eframe::App for WaveApp {
         let dropped_on_files = self.settings.layout_style == settings::LayoutStyle::Studio
             && self.studio_left_top == StudioLeftTop::Files
             && pointer_pos.is_some_and(|p| self.studio_files_rect.is_some_and(|r| r.contains(p)));
-        if !dropped_all.is_empty() && dropped_on_files {
+        if let Some(sess_path) = dropped_all.iter().find(|p| wavcraft_core::sesx::is_session_path(p)).cloned()
+            && v1::offered(Feature::Multitrack)
+        {
+            self.open_multitrack_session(&sess_path);
+        } else if !dropped_all.is_empty() && dropped_on_files {
             for p in dropped_all {
                 if let Err(e) = self.import_file(p) {
                     self.error = Some(e);
