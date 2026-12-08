@@ -174,84 +174,85 @@ pub static LIGHT: Palette = Palette {
     map_loud: Color32::from_rgb(222, 132, 72),
 };
 
-/// Modern dark charcoal studio palette: deep canvas, charcoal rulers, emerald/blue accents.
+/// Neutral dark charcoal studio palette (blue accent): pure matte `#232323` chrome, `#1D1D1D`
+/// multitrack lanes, pure black waveform canvas with deep green gridlines, and `#439D74` FX/mute LEDs.
 pub static STUDIO: Palette = Palette {
-    background: Color32::from_rgb(13, 15, 18),
-    well: Color32::from_rgb(20, 22, 26),
-    ruler: Color32::from_rgb(31, 32, 36),
-    button_off: Color32::from_rgb(46, 48, 52),
-    meter_track: Color32::from_rgb(22, 24, 28),
-    track_header: Color32::from_rgb(35, 36, 40),
-    track_header_selected: Color32::from_rgb(44, 62, 84),
-    track_header_idle: Color32::from_rgb(38, 39, 42),
-    track_lane: Color32::from_rgb(15, 17, 20),
-    grid: Color32::from_rgb(34, 44, 48),
-    hairline: Color32::from_rgb(42, 68, 60),
-    divider: Color32::from_rgb(76, 80, 88),
-    text: Color32::from_rgb(228, 230, 234),
-    text_strong: Color32::from_rgb(246, 248, 252),
-    text_dim: Color32::from_rgb(164, 168, 176),
-    text_faint: Color32::from_rgb(108, 112, 120),
-    canvas_text: Color32::from_rgb(164, 168, 176),
+    background: Color32::from_rgb(0, 0, 0),
+    well: Color32::from_rgb(22, 22, 22),
+    ruler: Color32::from_rgb(35, 35, 35),
+    button_off: Color32::from_rgb(44, 44, 44),
+    meter_track: Color32::from_rgb(20, 20, 20),
+    track_header: Color32::from_rgb(35, 35, 35),
+    track_header_selected: Color32::from_rgb(46, 48, 52),
+    track_header_idle: Color32::from_rgb(32, 32, 32),
+    track_lane: Color32::from_rgb(29, 29, 29),
+    grid: Color32::from_rgb(0, 44, 14),
+    hairline: Color32::from_rgb(44, 44, 44),
+    divider: Color32::from_rgb(60, 60, 60),
+    text: Color32::from_rgb(218, 218, 218),
+    text_strong: Color32::from_rgb(242, 242, 242),
+    text_dim: Color32::from_rgb(142, 142, 142),
+    text_faint: Color32::from_rgb(96, 96, 96),
+    canvas_text: Color32::from_rgb(156, 156, 156),
     white: Color32::WHITE,
     black: Color32::BLACK,
-    alert: Color32::from_rgb(242, 72, 68),
-    cursor: Color32::from_rgb(240, 88, 80),
-    caution: Color32::from_rgb(235, 188, 52),
-    ok: Color32::from_rgb(48, 212, 128),
-    ok_dim: Color32::from_rgb(32, 124, 82),
-    accent: Color32::from_rgb(45, 140, 235),
-    accent_fill: Color32::from_rgba_premultiplied(36, 98, 168, 72),
-    range_fill: Color32::from_rgba_premultiplied(28, 62, 108, 64),
-    selection: Color32::from_rgba_premultiplied(54, 118, 186, 96),
-    playhead: Color32::from_rgb(255, 255, 255),
-    timecode: Color32::from_rgb(56, 196, 232),
+    alert: Color32::from_rgb(232, 56, 52),
+    cursor: Color32::from_rgb(232, 64, 58),
+    caution: Color32::from_rgb(228, 182, 48),
+    ok: Color32::from_rgb(67, 157, 116),
+    ok_dim: Color32::from_rgb(42, 102, 74),
+    accent: Color32::from_rgb(56, 156, 240),
+    accent_fill: Color32::from_rgba_premultiplied(56, 156, 240, 44),
+    range_fill: Color32::from_rgba_premultiplied(46, 118, 196, 52),
+    selection: Color32::from_rgba_premultiplied(210, 224, 240, 72),
+    playhead: Color32::from_rgb(232, 56, 52),
+    timecode: Color32::from_rgb(56, 156, 240),
     band_fill: Color32::from_rgba_premultiplied(48, 74, 24, 64),
     band_outline: Color32::from_rgb(244, 218, 78),
     marker: Color32::from_rgb(244, 194, 66),
-    map_silence: Color32::from_rgb(30, 32, 36),
+    map_silence: Color32::from_rgb(29, 29, 29),
     map_speech: Color32::from_rgb(42, 126, 108),
     map_loud: Color32::from_rgb(212, 108, 46),
 };
 
-/// Studio palette with green UI accents: neutral dark charcoal chrome, deep canvas, emerald green
-/// selection, playhead cap, navigator handle, and timecode readout.
+/// Neutral dark charcoal studio palette with green UI accents: identical matte `#232323` chrome
+/// and `#1D1D1D` multitrack lanes with crisp emerald green accents, timecode, and highlights.
 pub static STUDIO_GREEN: Palette = Palette {
-    background: Color32::from_rgb(13, 15, 16),
-    well: Color32::from_rgb(20, 22, 23),
-    ruler: Color32::from_rgb(31, 32, 34),
-    button_off: Color32::from_rgb(46, 48, 50),
-    meter_track: Color32::from_rgb(20, 23, 22),
-    track_header: Color32::from_rgb(35, 36, 38),
-    track_header_selected: Color32::from_rgb(34, 60, 48),
-    track_header_idle: Color32::from_rgb(38, 39, 41),
-    track_lane: Color32::from_rgb(15, 17, 18),
-    grid: Color32::from_rgb(34, 46, 42),
-    hairline: Color32::from_rgb(40, 72, 58),
-    divider: Color32::from_rgb(76, 82, 80),
-    text: Color32::from_rgb(228, 232, 230),
-    text_strong: Color32::from_rgb(246, 250, 248),
-    text_dim: Color32::from_rgb(164, 170, 168),
-    text_faint: Color32::from_rgb(108, 114, 112),
-    canvas_text: Color32::from_rgb(164, 172, 168),
+    background: Color32::from_rgb(0, 0, 0),
+    well: Color32::from_rgb(22, 22, 22),
+    ruler: Color32::from_rgb(35, 35, 35),
+    button_off: Color32::from_rgb(44, 44, 44),
+    meter_track: Color32::from_rgb(20, 20, 20),
+    track_header: Color32::from_rgb(35, 35, 35),
+    track_header_selected: Color32::from_rgb(38, 48, 43),
+    track_header_idle: Color32::from_rgb(32, 32, 32),
+    track_lane: Color32::from_rgb(29, 29, 29),
+    grid: Color32::from_rgb(0, 44, 14),
+    hairline: Color32::from_rgb(44, 44, 44),
+    divider: Color32::from_rgb(60, 60, 60),
+    text: Color32::from_rgb(218, 220, 219),
+    text_strong: Color32::from_rgb(242, 245, 243),
+    text_dim: Color32::from_rgb(142, 146, 144),
+    text_faint: Color32::from_rgb(96, 100, 98),
+    canvas_text: Color32::from_rgb(156, 162, 158),
     white: Color32::WHITE,
     black: Color32::BLACK,
-    alert: Color32::from_rgb(242, 72, 68),
-    cursor: Color32::from_rgb(240, 88, 80),
-    caution: Color32::from_rgb(235, 188, 52),
-    ok: Color32::from_rgb(48, 212, 128),
-    ok_dim: Color32::from_rgb(32, 124, 82),
-    accent: Color32::from_rgb(44, 198, 122),
-    accent_fill: Color32::from_rgba_premultiplied(30, 126, 78, 76),
-    range_fill: Color32::from_rgba_premultiplied(24, 96, 62, 64),
-    selection: Color32::from_rgba_premultiplied(44, 156, 98, 96),
-    playhead: Color32::from_rgb(255, 255, 255),
-    timecode: Color32::from_rgb(56, 224, 144),
+    alert: Color32::from_rgb(232, 56, 52),
+    cursor: Color32::from_rgb(232, 64, 58),
+    caution: Color32::from_rgb(228, 182, 48),
+    ok: Color32::from_rgb(67, 157, 116),
+    ok_dim: Color32::from_rgb(42, 102, 74),
+    accent: Color32::from_rgb(66, 214, 140),
+    accent_fill: Color32::from_rgba_premultiplied(54, 186, 118, 44),
+    range_fill: Color32::from_rgba_premultiplied(40, 148, 92, 52),
+    selection: Color32::from_rgba_premultiplied(190, 240, 214, 72),
+    playhead: Color32::from_rgb(232, 56, 52),
+    timecode: Color32::from_rgb(66, 214, 140),
     band_fill: Color32::from_rgba_premultiplied(48, 74, 24, 64),
     band_outline: Color32::from_rgb(244, 218, 78),
     marker: Color32::from_rgb(244, 194, 66),
-    map_silence: Color32::from_rgb(30, 32, 34),
-    map_speech: Color32::from_rgb(42, 136, 96),
+    map_silence: Color32::from_rgb(29, 29, 29),
+    map_speech: Color32::from_rgb(48, 142, 98),
     map_loud: Color32::from_rgb(212, 108, 46),
 };
 
@@ -389,32 +390,40 @@ pub fn visuals_for_accent(set: ThemeSet, green: bool) -> egui::Visuals {
         ThemeSet::Light => egui::Visuals::light(),
         ThemeSet::Studio => {
             let mut v = egui::Visuals::dark();
-            v.panel_fill = Color32::from_rgb(35, 36, 38);
-            v.window_fill = Color32::from_rgb(29, 30, 32);
-            v.extreme_bg_color = Color32::from_rgb(18, 19, 21);
-            v.faint_bg_color = Color32::from_rgb(41, 42, 45);
-            v.code_bg_color = Color32::from_rgb(26, 27, 29);
-            v.window_corner_radius = CornerRadius::same(3);
-            v.widgets.noninteractive.bg_fill = Color32::from_rgb(35, 36, 38);
-            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 58, 62));
-            v.widgets.inactive.bg_fill = Color32::from_rgb(46, 48, 51);
-            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(42, 44, 47);
+            v.panel_fill = Color32::from_rgb(35, 35, 35);
+            v.window_fill = Color32::from_rgb(30, 30, 30);
+            v.extreme_bg_color = Color32::from_rgb(22, 22, 22);
+            v.faint_bg_color = Color32::from_rgb(40, 40, 40);
+            v.code_bg_color = Color32::from_rgb(24, 24, 24);
+            v.window_corner_radius = CornerRadius::same(2);
+            v.window_stroke = Stroke::new(1.0, Color32::from_rgb(54, 54, 54));
+            v.widgets.noninteractive.bg_fill = Color32::from_rgb(35, 35, 35);
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(52, 52, 52));
+            v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(206, 206, 206));
+            v.widgets.inactive.bg_fill = Color32::from_rgb(42, 42, 42);
+            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(35, 35, 35);
+            v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 56, 56));
+            v.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(206, 206, 206));
             v.widgets.inactive.corner_radius = CornerRadius::same(2);
-            v.widgets.hovered.bg_fill = Color32::from_rgb(58, 61, 65);
-            v.widgets.hovered.weak_bg_fill = Color32::from_rgb(52, 55, 59);
+            v.widgets.hovered.bg_fill = Color32::from_rgb(54, 54, 54);
+            v.widgets.hovered.weak_bg_fill = Color32::from_rgb(46, 46, 46);
+            v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(82, 82, 82));
             v.widgets.hovered.corner_radius = CornerRadius::same(2);
-            v.widgets.open.bg_fill = Color32::from_rgb(50, 53, 57);
+            v.widgets.open.bg_fill = Color32::from_rgb(46, 46, 46);
+            v.widgets.open.bg_stroke = Stroke::new(1.0, Color32::from_rgb(76, 76, 76));
             v.widgets.open.corner_radius = CornerRadius::same(2);
             if green {
-                v.widgets.active.bg_fill = Color32::from_rgb(34, 142, 88);
+                v.widgets.active.bg_fill = Color32::from_rgb(36, 98, 68);
+                v.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(66, 214, 140));
                 v.widgets.active.corner_radius = CornerRadius::same(2);
-                v.selection.bg_fill = Color32::from_rgb(28, 124, 76);
-                v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(236, 255, 244));
+                v.selection.bg_fill = Color32::from_rgb(34, 86, 62);
+                v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(132, 240, 184));
             } else {
-                v.widgets.active.bg_fill = Color32::from_rgb(45, 118, 204);
+                v.widgets.active.bg_fill = Color32::from_rgb(34, 78, 126);
+                v.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 156, 240));
                 v.widgets.active.corner_radius = CornerRadius::same(2);
-                v.selection.bg_fill = Color32::from_rgb(36, 112, 198);
-                v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(236, 244, 255));
+                v.selection.bg_fill = Color32::from_rgb(34, 72, 114);
+                v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(138, 204, 255));
             }
             v
         }
@@ -581,7 +590,7 @@ pub const DEFAULT_METRICS: Metrics = Metrics {
     divider_corner_hit_size: 20.0,
     panel_menu_button_width: 26.0,
     panel_menu_button_height: 20.0,
-    studio_left_width: 245.0,
+    studio_left_width: 268.0,
     studio_bottom_height: 92.0,
     studio_selection_width: 290.0,
     studio_transport_height: 32.0,

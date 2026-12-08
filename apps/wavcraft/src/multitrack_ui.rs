@@ -17,11 +17,26 @@ use wavcraft_core::multitrack::soundcraft_model::{AutoParam, BitDepthSetting, Ch
 use wavcraft_core::multitrack::{AudioType, ClipProps, MtError, Multitrack, VideoMeta, bit_depth_from_bits, bits_of, parse_track_format};
 use wavcraft_core::session_file;
 
-const HEADER_W: f32 = 216.0;
-const ROW_H: f32 = 82.0;
+const HEADER_W: f32 = 240.0;
+const ROW_H: f32 = 96.0;
+const MIN_ROW_H: f32 = 64.0;
+const MAX_ROW_H: f32 = 240.0;
 const RULER_H: f32 = 22.0;
 const RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 const PEAK_BINS_PER_SEC: f32 = 250.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum HeaderTab {
+    #[default]
+    Fx,
+    Io,
+}
+
+fn clip_tint(r: u8, g: u8, b: u8, muted: bool, dark_mix: f32) -> egui::Color32 {
+    let scale = if muted { dark_mix * 0.55 } else { dark_mix };
+    let mix = |v: u8| ((f32::from(v) * scale + 14.0).clamp(0.0, 255.0)) as u8;
+    theme::rgb(mix(r), mix(g), mix(b))
+}
 
 /// Cached min/max amplitude peaks per channel for one loaded clip source, for fast clip waveform drawing.
 struct SourcePeaks {
@@ -271,6 +286,10 @@ pub struct MtView {
     last_canvas_rect: Option<Rect>,
     /// Pointer position when dragging a file (internal or OS) over the multitrack timeline.
     pub drop_hover_pos: Option<egui::Pos2>,
+    /// Active track-header mode (`I/O` routing view or `fx` effects view).
+    header_tab: HeaderTab,
+    /// Per-track custom heights in points (resized by dragging the bottom edge of a track header).
+    track_heights: HashMap<TrackId, f32>,
 }
 
 impl Default for MtView {
@@ -306,6 +325,8 @@ impl Default for MtView {
             last_rows: Vec::new(),
             last_canvas_rect: None,
             drop_hover_pos: None,
+            header_tab: HeaderTab::Fx,
+            track_heights: HashMap::new(),
         }
     }
 }
@@ -633,7 +654,7 @@ impl MtView {
         let avail_w = ui.available_width().max(60.0);
         let (rect, resp) = ui.allocate_exact_size(vec2(avail_w, nav_h), Sense::click_and_drag());
         let p = ui.painter_at(rect);
-        p.rect_filled(rect, 0.0, theme::pal().well);
+        p.rect_filled(rect, 0.0, theme::pal().black);
         let total = total_secs.max(1.0);
         let ids = mt.track_ids();
         let track_n = ids.len().max(1);
@@ -649,18 +670,18 @@ impl MtView {
                 let s1 = ((c.start + c.length) as f64 / rate) / total;
                 let x0 = rect.left() + (s0.clamp(0.0, 1.0) as f32) * rect.width();
                 let x1 = (rect.left() + (s1.clamp(0.0, 1.0) as f32) * rect.width()).max(x0 + 2.0);
-                p.rect_filled(Rect::from_min_max(pos2(x0, y0), pos2(x1, (y0 + band_h - 0.5).max(y0 + 1.5))), 1.0, col);
+                p.rect_filled(Rect::from_min_max(pos2(x0, y0), pos2(x1, (y0 + band_h - 1.0).max(y0 + 1.5))), 0.0, col);
             }
         }
-        // Visible viewport handle.
+        // Visible viewport handle: sleek translucent frame with subtle border.
         let view_secs = f64::from(self.last_lane_width.max(1.0) / self.px_per_sec.max(1.0));
         let v0_frac = (f64::from(self.scroll_x) / f64::from(self.px_per_sec.max(1.0)) / total).clamp(0.0, 1.0) as f32;
         let v1_frac = ((f64::from(self.scroll_x) / f64::from(self.px_per_sec.max(1.0)) + view_secs) / total).clamp(0.0, 1.0) as f32;
         let vx0 = rect.left() + v0_frac * rect.width();
-        let vx1 = (rect.left() + v1_frac * rect.width()).max(vx0 + 12.0).min(rect.right());
-        let handle = Rect::from_min_max(pos2(vx0, rect.top() + 1.0), pos2(vx1, rect.bottom() - 1.0));
-        p.rect_filled(handle, 2.0, theme::pal().accent_fill);
-        p.rect_stroke(handle, 2.0, Stroke::new(1.5, theme::pal().divider), StrokeKind::Inside);
+        let vx1 = (rect.left() + v1_frac * rect.width()).max(vx0 + 14.0).min(rect.right());
+        let handle = Rect::from_min_max(pos2(vx0, rect.top() + 2.0), pos2(vx1, rect.bottom() - 2.0));
+        p.rect_filled(handle, 3.0, theme::with_alpha(theme::pal().white, 24));
+        p.rect_stroke(handle, 3.0, Stroke::new(1.5, theme::pal().text_dim), StrokeKind::Inside);
 
         // Playhead line in navigator.
         let ph_frac = (self.playhead_secs() / total).clamp(0.0, 1.0) as f32;
@@ -781,9 +802,24 @@ impl MtView {
             ui.ctx().request_repaint();
         }
 
-        // Slim 1-row Multitrack action strip (no sprawling multi-row toolbar clutter).
+        // Slim 1-row Multitrack action strip with I/O and fx track-header mode toggles.
         egui::Frame::NONE.fill(ui.visuals().panel_fill).inner_margin(egui::Margin::symmetric(6, 3)).show(ui, |ui| {
             ui.horizontal(|ui| {
+                let io_on = self.header_tab == HeaderTab::Io;
+                let io_btn = egui::Button::new(egui::RichText::new("I/O").color(if io_on { theme::pal().accent } else { theme::pal().text_dim }))
+                    .small()
+                    .fill(if io_on { theme::pal().well } else { theme::pal().track_header });
+                if ui.add(io_btn).on_hover_text("Show track Inputs & Outputs in track headers").clicked() {
+                    self.header_tab = HeaderTab::Io;
+                }
+                let fx_on = self.header_tab == HeaderTab::Fx;
+                let fx_btn = egui::Button::new(egui::RichText::new("fx").color(if fx_on { theme::pal().accent } else { theme::pal().text_dim }))
+                    .small()
+                    .fill(if fx_on { theme::pal().well } else { theme::pal().track_header });
+                if ui.add(fx_btn).on_hover_text("Show track Effects summary in track headers").clicked() {
+                    self.header_tab = HeaderTab::Fx;
+                }
+                ui.separator();
                 if ui.small_button("+ Stereo").on_hover_text("Add stereo track").clicked() {
                     note(&mut failure, mt.add_track(None, 2).map(|_| ()));
                 }
@@ -1008,29 +1044,31 @@ impl MtView {
                     if t.mixer.pan.len() >= 2 { (t.mixer.pan[0] + t.mixer.pan[1]) * 0.5 } else { t.mixer.pan.first().copied().unwrap_or(0.0) };
                 let mut pan_changed = false;
                 let mut arm = t.mixer.record_arm;
-                let (row, _) = ui.allocate_exact_size(vec2(HEADER_W + width, ROW_H), Sense::hover());
-                let header = Rect::from_min_size(row.min, vec2(HEADER_W - 2.0, ROW_H));
-                let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(width, ROW_H));
+                let row_h = self.track_heights.get(&id).copied().unwrap_or(ROW_H).clamp(MIN_ROW_H, MAX_ROW_H);
+                let (row, _) = ui.allocate_exact_size(vec2(HEADER_W + width, row_h), Sense::hover());
+                let header = Rect::from_min_size(row.min, vec2(HEADER_W - 2.0, row_h));
+                let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(width, row_h));
                 self.last_rows.push((id, row, lane));
                 let selected = self.selected == Some(id);
                 let p = ui.painter();
                 p.rect_filled(header, 0.0, if selected { theme::pal().track_header_selected } else { theme::pal().track_header });
-                p.rect_filled(lane, 0.0, theme::pal().background);
-                p.line_segment([pos2(row.left(), row.bottom()), pos2(row.right(), row.bottom())], Stroke::new(1.0, theme::pal().grid));
-                p.line_segment([pos2(header.right(), row.top()), pos2(header.right(), row.bottom())], Stroke::new(1.0, theme::pal().divider));
+                p.rect_filled(lane, 0.0, theme::pal().track_lane);
+                p.line_segment([pos2(row.left(), row.bottom()), pos2(row.right(), row.bottom())], Stroke::new(1.0, theme::pal().well));
+                p.line_segment([pos2(header.right(), row.top()), pos2(header.right(), row.bottom())], Stroke::new(2.0, theme::pal().well));
                 let colour = theme::rgb(r, g, b);
-                p.rect_filled(Rect::from_min_size(header.min, vec2(4.0, ROW_H)), 0.0, colour);
+                p.rect_filled(Rect::from_min_size(header.min, vec2(4.0, row_h)), 0.0, colour);
 
-                // Sleek 3-row Track Header:
-                // Row 1: Track Name + M / S / R buttons
-                // Row 2: Vol dB + Pan + Auto ("Read") + format badge + menu
-                // Row 3: Compact horizontal level fader
+                // Track Header:
+                // Row 1: Track Name + square M (green) / S (amber) / R (red) buttons
+                // Row 2: Compact accent-colored Vol (dB) + Pan + format badge + menu
+                // Row 3: Mode-specific I/O routing bars or fx summary
+                // Row 4: Read automation toggle
                 let mut h =
                     ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 4.0))).layout(egui::Layout::top_down(egui::Align::Min)));
                 h.spacing_mut().item_spacing = vec2(4.0, 3.0);
                 h.horizontal(|ui| {
                     if let Some((rid, text)) = self.rename.as_mut().filter(|(rid, _)| *rid == id) {
-                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(105.0));
+                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(115.0));
                         resp.request_focus();
                         let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
                         if enter {
@@ -1050,29 +1088,34 @@ impl MtView {
                         }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let r_btn = egui::Button::new(egui::RichText::new("R").color(if arm { theme::pal().white } else { theme::pal().text_dim }))
-                            .small()
-                            .fill(if arm { theme::pal().alert } else { theme::pal().button_off });
-                        if ui.add(r_btn).on_hover_text("Arm track for recording").clicked() {
+                        let r_btn =
+                            egui::Button::new(egui::RichText::new("R").small().color(if arm { theme::pal().white } else { theme::pal().text_dim }))
+                                .fill(if arm { theme::pal().alert } else { theme::pal().button_off });
+                        if ui.add_sized([20.0, 18.0], r_btn).on_hover_text("Arm track for recording").clicked() {
                             arm = !arm;
                         }
-                        let s_btn = egui::Button::new(egui::RichText::new("S").color(if solo { theme::pal().black } else { theme::pal().text_dim }))
-                            .small()
-                            .fill(if solo { theme::pal().caution } else { theme::pal().button_off });
-                        if ui.add(s_btn).on_hover_text("Solo track").clicked() {
+                        let s_btn =
+                            egui::Button::new(egui::RichText::new("S").small().color(if solo { theme::pal().black } else { theme::pal().text_dim }))
+                                .fill(if solo { theme::pal().caution } else { theme::pal().button_off });
+                        if ui.add_sized([20.0, 18.0], s_btn).on_hover_text("Solo track").clicked() {
                             solo = !solo;
                         }
-                        let m_btn = egui::Button::new(egui::RichText::new("M").color(if mute { theme::pal().white } else { theme::pal().text_dim }))
-                            .small()
-                            .fill(if mute { theme::pal().accent } else { theme::pal().button_off });
-                        if ui.add(m_btn).on_hover_text("Mute track").clicked() {
+                        let m_btn =
+                            egui::Button::new(egui::RichText::new("M").small().color(if mute { theme::pal().white } else { theme::pal().text_dim }))
+                                .fill(if mute { theme::pal().ok } else { theme::pal().button_off });
+                        if ui.add_sized([20.0, 18.0], m_btn).on_hover_text("Mute track").clicked() {
                             mute = !mute;
                         }
                     });
                 });
                 h.horizontal(|ui| {
-                    ui.add(egui::DragValue::new(&mut vol).speed(0.2).range(-60.0..=12.0).fixed_decimals(1).suffix(" dB"))
-                        .on_hover_text("Track volume (dB)");
+                    ui.weak("Vol");
+                    let vol_dv = ui
+                        .add(egui::DragValue::new(&mut vol).speed(0.2).range(-60.0..=12.0).fixed_decimals(1).suffix(" dB"))
+                        .on_hover_text("Track volume (drag to change; double-click to reset to 0 dB)");
+                    if vol_dv.double_clicked() {
+                        vol = 0.0;
+                    }
                     let pan_text = if pan.abs() < 0.01 {
                         "C".to_string()
                     } else if pan < 0.0 {
@@ -1080,40 +1123,107 @@ impl MtView {
                     } else {
                         format!("R{:.0}", pan * 100.0)
                     };
-                    if ui
+                    ui.weak("Pan");
+                    let pan_dv = ui
                         .add(egui::DragValue::new(&mut pan).speed(0.02).range(-1.0..=1.0).custom_formatter(|_, _| pan_text.clone()))
-                        .on_hover_text("Track pan (-100% L to +100% R)")
-                        .changed()
-                    {
+                        .on_hover_text("Track pan (-100% L to +100% R; double-click to center)");
+                    if pan_dv.changed() {
                         pan_changed = true;
                     }
-                    let mut shown = self.lanes.contains_key(&id);
-                    if ui.toggle_value(&mut shown, "Read").on_hover_text("Show volume/pan automation lane").changed() {
-                        if shown {
-                            self.lanes.insert(id, AutoParam::Volume);
-                        } else {
-                            self.lanes.remove(&id);
-                        }
+                    if pan_dv.double_clicked() {
+                        pan = 0.0;
+                        pan_changed = true;
                     }
-                    ui.weak(fmt_label).on_hover_text(format!("{chans} channel(s)"));
-                    ui.menu_button("...", |ui| {
-                        if ui.button("Rename Track").clicked() {
-                            self.rename = Some((id, name.clone()));
-                            ui.close();
-                        }
-                        if arm {
-                            ui.horizontal(|ui| {
-                                ui.label("Input");
-                                ui.add(egui::DragValue::new(&mut self.arm_input).range(1..=FAKE_CHANNELS));
-                            });
-                        }
-                        if ui.button("Remove Track").clicked() {
-                            remove = Some(id);
-                            ui.close();
-                        }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.menu_button("...", |ui| {
+                            if ui.button("Rename Track").clicked() {
+                                self.rename = Some((id, name.clone()));
+                                ui.close();
+                            }
+                            if ui.button("Reset Track Height").clicked() {
+                                self.track_heights.remove(&id);
+                                ui.close();
+                            }
+                            if ui.button("Remove Track").clicked() {
+                                remove = Some(id);
+                                ui.close();
+                            }
+                        });
+                        let short_fmt = match chans {
+                            1 => "Mo",
+                            2 => "St",
+                            _ => fmt_label,
+                        };
+                        ui.weak(short_fmt).on_hover_text(format!("{fmt_label} ({chans} channel(s))"));
                     });
                 });
-                h.add(egui::Slider::new(&mut vol, -60.0..=12.0).show_value(false));
+                match self.header_tab {
+                    HeaderTab::Io => {
+                        h.horizontal(|ui| {
+                            ui.weak("In:");
+                            let in_label = if arm { format!("Ch {}", self.arm_input) } else { "None".to_string() };
+                            ui.menu_button(in_label, |ui| {
+                                if ui.selectable_label(!arm, "None").clicked() {
+                                    arm = false;
+                                    ui.close();
+                                }
+                                for ch_i in 1..=FAKE_CHANNELS {
+                                    if ui.selectable_label(arm && self.arm_input == ch_i, format!("Input Ch {ch_i}")).clicked() {
+                                        self.arm_input = ch_i;
+                                        arm = true;
+                                        ui.close();
+                                    }
+                                }
+                            });
+                            ui.weak("Out:");
+                            ui.label(egui::RichText::new("Mix").small().color(theme::pal().text));
+                        });
+                    }
+                    HeaderTab::Fx => {
+                        h.horizontal(|ui| {
+                            let fx_on = !mute;
+                            let fx_badge = egui::Button::new(egui::RichText::new("fx").small().color(if fx_on {
+                                theme::pal().white
+                            } else {
+                                theme::pal().text_dim
+                            }))
+                            .fill(if fx_on { theme::pal().ok } else { theme::pal().button_off });
+                            let _ = ui.add_sized([22.0, 16.0], fx_badge).on_hover_text("Use Effects Rack in the left sidebar to configure effects");
+                            let clip_n = clips.len();
+                            ui.weak(if clip_n == 1 { "1 clip".to_string() } else { format!("{clip_n} clips") });
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                let mut shown = self.lanes.contains_key(&id);
+                                if ui.toggle_value(&mut shown, "Read").on_hover_text("Show volume/pan automation lane").changed() {
+                                    if shown {
+                                        self.lanes.insert(id, AutoParam::Volume);
+                                    } else {
+                                        self.lanes.remove(&id);
+                                    }
+                                }
+                            });
+                        });
+                    }
+                }
+                if self.header_tab == HeaderTab::Io && row_h >= 84.0 {
+                    h.horizontal(|ui| {
+                        let mut shown = self.lanes.contains_key(&id);
+                        if ui.toggle_value(&mut shown, "Read").on_hover_text("Show volume/pan automation lane").changed() {
+                            if shown {
+                                self.lanes.insert(id, AutoParam::Volume);
+                            } else {
+                                self.lanes.remove(&id);
+                            }
+                        }
+                    });
+                }
+                // Drag bottom edge of track header to resize track height.
+                let resize_strip = Rect::from_min_max(pos2(header.left(), header.bottom() - 4.0), pos2(header.right(), header.bottom() + 2.0));
+                let resize_resp =
+                    ui.interact(resize_strip, ui.id().with(("track_resize", id.0)), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeVertical);
+                if resize_resp.dragged() {
+                    let next_h = (row_h + resize_resp.drag_delta().y).clamp(MIN_ROW_H, MAX_ROW_H);
+                    self.track_heights.insert(id, next_h);
+                }
                 let _ = (mt.set_mute(id, mute), mt.set_solo(id, solo), mt.set_volume_db(id, vol));
                 if pan_changed && let Some(tr) = mt.session.track_mut(id) {
                     let n = tr.mixer.pan.len().max(1);
@@ -1123,7 +1233,7 @@ impl MtView {
                     note(&mut failure, if arm { mt.arm_track(id, Some(self.arm_input)) } else { mt.disarm_track(id) });
                 }
 
-                // Timeline lane: gridlines, selection tint, clips with real waveforms, and playhead.
+                // Timeline lane: subtle gridlines, selection tint, dark-tinted clips with waveforms, and playhead.
                 let lane_resp = ui.interact(lane, ui.id().with(("lane", id.0)), Sense::click());
                 if lane_resp.clicked() {
                     self.selected = Some(id);
@@ -1135,7 +1245,7 @@ impl MtView {
                 let rate = f64::from(mt.rate().max(1));
                 let p = ui.painter_at(lane);
                 for &tx in &tick_xs {
-                    p.line_segment([pos2(tx, lane.top()), pos2(tx, lane.bottom())], Stroke::new(1.0, theme::pal().grid));
+                    p.line_segment([pos2(tx, lane.top()), pos2(tx, lane.bottom())], Stroke::new(1.0, theme::pal().hairline));
                 }
                 if let Some((a, b)) = mt.selection_seconds() {
                     let sr = Rect::from_min_max(
@@ -1147,26 +1257,35 @@ impl MtView {
                 for (ci, c) in clips.iter().enumerate().filter(|(_, c)| mt.clip_visible(c.id)) {
                     let x0 = lane.left() + (c.start as f64 / rate) as f32 * self.px_per_sec;
                     let w = ((c.length as f64 / rate) as f32 * self.px_per_sec).max(4.0);
-                    let cr = Rect::from_min_size(pos2(x0, lane.top() + 2.0), vec2(w, ROW_H - 4.0));
-                    let body_fill = if mute { colour.gamma_multiply(0.14) } else { colour.gamma_multiply(0.28) };
-                    p.rect_filled(cr, 2.0, body_fill);
-                    // Top solid clip title bar (15 px).
-                    let title_h = 15.0_f32.min(cr.height() * 0.4);
+                    let cr = Rect::from_min_size(pos2(x0, lane.top() + 1.0), vec2(w, row_h - 2.0));
+                    // Deep dark-tinted clip fill with subtle translucent top title area.
+                    let body_fill = clip_tint(r, g, b, mute, 0.24);
+                    p.rect_filled(cr, 1.0, body_fill);
+                    let title_h = 16.0_f32.min(cr.height() * 0.35);
                     let title_bar = Rect::from_min_size(cr.left_top(), vec2(cr.width(), title_h));
-                    let title_fill = if mute { colour.gamma_multiply(0.32) } else { colour.gamma_multiply(0.72) };
-                    p.rect_filled(title_bar, 2.0, title_fill);
-                    let body_rect = Rect::from_min_max(pos2(cr.left() + 1.0, title_bar.bottom() + 1.0), pos2(cr.right() - 1.0, cr.bottom() - 1.0));
+                    let title_fill = clip_tint(r, g, b, mute, 0.34);
+                    p.rect_filled(title_bar, 1.0, title_fill);
+                    let body_rect = Rect::from_min_max(pos2(cr.left() + 1.0, title_bar.bottom()), pos2(cr.right() - 1.0, cr.bottom() - 1.0));
                     if let wavcraft_core::multitrack::soundcraft_model::ClipContent::Audio { source, offset } = c.content
                         && let Some(peaks) = self.peak_cache.get(&source)
                     {
                         let wave_col = if mute { colour.gamma_multiply(0.45) } else { colour };
                         draw_clip_waveform(&p.with_clip_rect(body_rect), body_rect, peaks, offset, c.length, c.gain_db, wave_col);
                     }
+                    // Thin yellow clip-volume envelope line across the clip body.
+                    if body_rect.height() > 14.0 {
+                        let vol_frac = (1.0 - ((c.gain_db.clamp(-36.0, 12.0) + 36.0) / 48.0)).clamp(0.08, 0.92);
+                        let vol_y = body_rect.top() + body_rect.height() * vol_frac;
+                        p.line_segment(
+                            [pos2(body_rect.left(), vol_y), pos2(body_rect.right(), vol_y)],
+                            Stroke::new(1.0, theme::with_alpha(theme::pal().caution, 175)),
+                        );
+                    }
                     let picked = self.sel_clip == Some((id, c.id)) || self.sel_clips.contains(&c.id);
                     p.rect_stroke(
                         cr,
-                        2.0,
-                        Stroke::new(if picked { 2.0 } else { 1.0 }, if picked { theme::pal().white } else { colour.gamma_multiply(0.85) }),
+                        1.0,
+                        Stroke::new(if picked { 1.5 } else { 1.0 }, if picked { theme::pal().white } else { clip_tint(r, g, b, mute, 0.5) }),
                         StrokeKind::Inside,
                     );
                     let header_text = match mt.clip_type(c.id) {
@@ -1178,12 +1297,21 @@ impl MtView {
                         egui::Align2::LEFT_CENTER,
                         header_text,
                         egui::FontId::proportional(10.0),
-                        theme::pal().white,
+                        theme::pal().text_strong,
                     );
+                    if cr.width() > 64.0 {
+                        p.with_clip_rect(title_bar).text(
+                            title_bar.right_center() - vec2(4.0, 0.0),
+                            egui::Align2::RIGHT_CENTER,
+                            "Pan",
+                            egui::FontId::proportional(9.5),
+                            theme::pal().text_dim,
+                        );
+                    }
                     if c.gain_db.abs() > 0.05 && cr.width() > 44.0 {
                         p.with_clip_rect(body_rect).text(
-                            pos2(body_rect.right() - 4.0, body_rect.bottom() - 2.0),
-                            egui::Align2::RIGHT_BOTTOM,
+                            pos2(body_rect.left() + 4.0, body_rect.bottom() - 2.0),
+                            egui::Align2::LEFT_BOTTOM,
                             format!("{:+.1} dB", c.gain_db),
                             egui::FontId::monospace(9.0),
                             theme::pal().white,
@@ -1285,10 +1413,32 @@ impl MtView {
                     ui.label(egui::RichText::new("Master").strong());
                     ui.weak(label);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.toggle_value(&mut mute, "M").on_hover_text("Mute master");
+                        let m_fill = if mute { theme::pal().ok } else { theme::pal().button_off };
+                        let m_fg = if mute { theme::pal().white } else { theme::pal().text_dim };
+                        if ui
+                            .add_sized([20.0, 18.0], egui::Button::new(egui::RichText::new("M").small().color(m_fg)).fill(m_fill))
+                            .on_hover_text("Mute master")
+                            .clicked()
+                        {
+                            mute = !mute;
+                        }
                     });
                 });
-                h.add(egui::Slider::new(&mut vol, -60.0..=12.0).suffix(" dB").fixed_decimals(1));
+                h.horizontal(|ui| {
+                    ui.weak("Vol");
+                    let dv = ui
+                        .add(
+                            egui::DragValue::new(&mut vol)
+                                .speed(0.2)
+                                .range(-60.0..=12.0)
+                                .fixed_decimals(1)
+                                .custom_formatter(|v, _| if v <= -59.9 { "-inf dB".to_string() } else { format!("{v:.1} dB") }),
+                        )
+                        .on_hover_text("Master volume in dB (double-click to reset to 0.0 dB)");
+                    if dv.double_clicked() {
+                        vol = 0.0;
+                    }
+                });
                 let _ = (mt.set_master_mute(mute), mt.set_master_volume_db(vol));
             }
             if mt.track_count() == 0 {

@@ -119,7 +119,18 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     configure_graphics(&mut options);
-    eframe::run_native("WavCraft", options, Box::new(move |cc| Ok(Box::new(app::WaveApp::new(cc, file, session_dir, reset_preferences)))))
+    eframe::run_native(
+        "WavCraft",
+        options,
+        Box::new(move |cc| {
+            let open_empty = file.is_none();
+            let mut app = app::WaveApp::new(cc, file, session_dir, reset_preferences);
+            if open_empty {
+                app.apply_startup_view();
+            }
+            Ok(Box::new(app))
+        }),
+    )
 }
 
 fn exit_error(reason: String) -> ! {
