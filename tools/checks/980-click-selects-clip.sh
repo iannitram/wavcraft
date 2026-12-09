@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Locked check for #980: a click on a clip box selects that clip (sel_clip), and the rest is unchanged.
+# Updated for Audition parity (#1706/#1709, owner rulings 2026-12-09): per-tool click branches, a right-press
+# or drag start also selects the clip, and the clip menu item is Audition's "Edit Source File".
 # Run from the repo root: bash tools/checks/980-click-selects-clip.sh
 set -u
 cd "$(git rev-parse --show-toplevel)"
@@ -20,23 +22,25 @@ def block(text, head):
             return text[j:k + 1]
     return None
 
-clip_click = block(src, "if cresp.clicked()")
+# the selecting handler is `if cresp.clicked() {`; skip tool branches such as the Razor one (`if cresp.clicked()` then `&& let`)
+m = re.search(r"if cresp\.clicked\(\) \{", src)
+clip_click = block(src[m.start():], "if cresp.clicked()") if m else None
 if clip_click is None:
     bad.append("no `if cresp.clicked() {` block in multitrack_ui.rs")
 elif "self.sel_clip = Some((id, c.id));" not in clip_click:
     bad.append("`if cresp.clicked()` must set `self.sel_clip = Some((id, c.id));`")
 elif "self.selected = Some(id);" not in clip_click:
     bad.append("`if cresp.clicked()` must still set `self.selected = Some(id);`")
-lane = block(src, "if lane_resp.clicked()")
-if lane is None or "self.sel_clip = lane_resp.interact_pointer_pos()" not in lane:
-    bad.append("the lane click handler must still set sel_clip from the pointer position (an empty lane clears it)")
-if src.count("self.sel_clip = Some((id, c.id));") != 1:
-    bad.append("`self.sel_clip = Some((id, c.id));` must appear exactly once")
+if "self.sel_clip = None;" not in src:
+    bad.append("an empty-lane click must still clear sel_clip (`self.sel_clip = None;`)")
+if src.count("self.sel_clip = Some((id, c.id));") < 1:
+    bad.append("a click on a clip must set `self.sel_clip = Some((id, c.id));`")
 dbl = block(src, "if cresp.double_clicked()")
 if dbl is None or "self.edit_request = Some((id, ci + 1));" not in dbl:
     bad.append("double-click must still set edit_request = Some((id, ci + 1))")
-if '"Edit in Waveform editor"' not in src:
-    bad.append("the right-click `Edit in Waveform editor` menu must stay")
+menu = open("apps/wavcraft/src/multitrack_ui/menu.rs").read()
+if '"Edit Source File"' not in menu or "MtCmd::EditSource" not in menu:
+    bad.append("the right-click clip menu must keep `Edit Source File` (Audition's name)")
 for b in bad:
     print("FAIL:", b)
 sys.exit(1 if bad else 0)

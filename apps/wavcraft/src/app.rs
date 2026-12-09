@@ -8782,7 +8782,7 @@ impl WaveApp {
         }
     }
 
-    /// Multitrack › a clip › Edit in Waveform editor: write the clip's source to a float WAV in a
+    /// Multitrack › a clip › Edit Source File: write the clip's source to a float WAV in a
     /// private temp folder, open it in the Waveform editor (which has one document at a time, so
     /// it replaces the current view) and remember the way back. The open document must have no
     /// unsaved changes; it is opened again on return (its undo history is not kept).
