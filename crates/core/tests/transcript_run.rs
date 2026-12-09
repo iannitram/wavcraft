@@ -76,6 +76,7 @@ impl SpeechEngine for CancelsAfterOne<'_> {
     }
 }
 
+// guard: already true - existing test kept
 #[test]
 fn cancel_stops_before_the_next_window() {
     let dir = TempDir::new("cancel");
@@ -94,6 +95,7 @@ fn cancel_stops_before_the_next_window() {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
+// guard: already true - existing test kept
 #[test]
 fn progress_reaches_one() {
     let dir = TempDir::new("progress");
@@ -115,6 +117,7 @@ impl SpeechEngine for Messy {
     }
 }
 
+// guard: already true - existing test kept
 #[test]
 fn engine_words_are_cleaned_into_a_valid_transcript() {
     let dir = TempDir::new("messy");
@@ -135,6 +138,7 @@ impl SpeechEngine for Fails {
     }
 }
 
+// guard: already true - existing test kept
 #[test]
 fn an_engine_error_is_returned() {
     let dir = TempDir::new("fails");
@@ -172,6 +176,7 @@ impl SpeechEngine for SeamEngine {
 }
 
 #[test]
+#[allow(clippy::single_range_in_vec_init)]
 fn a_word_straddling_thirty_seconds_is_emitted_once_whole() {
     let dir = TempDir::new("seam-word");
     let s = 16_000u64;
@@ -281,6 +286,7 @@ fn a_cancel_still_stops_before_the_next_window() {
 
 // guard: already true - the runner already calls progress(1.0) once at the end
 #[test]
+#[allow(clippy::single_range_in_vec_init)]
 fn progress_still_reaches_one_with_skipped_silence() {
     let dir = TempDir::new("progress-pause");
     let s = 16_000u64;
