@@ -15,6 +15,7 @@ use wavcraft_core::effects;
 use wavcraft_core::io::{self, OpenOptions};
 use wavcraft_core::mp3_options::{MP3_DEFAULT_BITRATE, Mp3Options};
 use wavcraft_core::save::{self, AiffKind, Container, SampleType, SaveFormat, SaveOptions, VORBIS_DEFAULT_QUALITY};
+use wavcraft_core::transcript::Transcript;
 
 use crate::{Backend, Request, SaveArgs, script};
 
@@ -73,32 +74,43 @@ impl Headless {
         self.session.as_ref().map_or(0, |s| s.editor.history.steps().len())
     }
 
+    /// Read-only access to the open document's [`History`].
+    pub fn history(&self) -> Option<&History> {
+        self.session.as_ref().map(|s| &s.editor.history)
+    }
+
+    /// Set the open document's history disk cap (takes effect at the next push).
+    pub fn set_history_cap(&mut self, cap_disk_bytes: u64) -> Result<(), String> {
+        let s = self.session()?;
+        s.editor.history.set_cap_disk_bytes(cap_disk_bytes);
+        Ok(())
+    }
+
+    /// Attach or clear the open document's transcript as a history step.
+    pub fn set_transcript(&mut self, transcript: Option<Arc<Transcript>>) -> Result<(), String> {
+        let s = self.session()?;
+        s.editor.history.push_transcript("Transcribe", transcript);
+        Ok(())
+    }
+
     /// Run a script text (`script::run`) as one undo step labelled "Run Script". On success the
     /// steps it made are squashed into that one step, and the selection it left stays. On a
     /// refused line nothing is kept: the starting step and selection come back, and the steps
     /// the script made go. The error is `line N: reason`.
     pub fn run_script(&mut self, text: &str) -> Result<(), String> {
         let s = self.session()?;
-        let start_cursor = s.editor.history.cursor();
-        let start_len = s.editor.history.steps().len();
-        let start_doc = s.editor.history.current().clone();
+        let anchor = s.editor.history.anchor();
         let start_selection = s.selection.clone();
         let result = script::run(self, text);
         let s = self.session()?;
         match result {
             Ok(()) => {
                 // None means the script made no step; nothing to squash.
-                let _ = s.editor.history.squash_since(start_cursor, "Run Script");
+                let _ = s.editor.history.squash_since_anchor(&anchor, "Run Script");
                 Ok(())
             }
             Err(why) => {
-                let changed = s.editor.history.cursor() != start_cursor
-                    || s.editor.history.steps().len() != start_len
-                    || !Arc::ptr_eq(s.editor.history.current(), &start_doc);
-                if changed {
-                    let _ = s.editor.history.go_to(start_cursor);
-                    let _ = s.editor.history.delete_step(start_cursor + 1);
-                }
+                s.editor.history.rollback_to(&anchor);
                 s.selection = start_selection;
                 Err(why)
             }

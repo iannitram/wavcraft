@@ -368,3 +368,56 @@ fn a_bad_line_writes_nothing() {
     assert!(std::fs::read_dir(&sessions).unwrap().next().is_none());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn window_only_flags_with_subcommands_exit_2_and_keep_preferences() {
+    let dir = scratch("window-flags-refused");
+    let sessions = dir.join("sessions");
+    std::fs::create_dir(&sessions).unwrap();
+    let src = dir.join("source.wav");
+    write_wav(&src);
+    let flac = dir.join("out.flac");
+
+    // Place a sentinel settings.txt in a temporary config directory so we prove
+    // `--reset-preferences` with a subcommand never touches preferences.
+    let cfg_root = dir.join("cfg");
+    let settings_file = if cfg!(target_os = "macos") {
+        cfg_root.join("Library").join("Application Support").join("wavcraft").join("settings.txt")
+    } else {
+        cfg_root.join("wavcraft").join("settings.txt")
+    };
+    std::fs::create_dir_all(settings_file.parent().unwrap()).unwrap();
+    let sentinel = "session_folder = /sentinel/keep\n";
+    std::fs::write(&settings_file, sentinel).unwrap();
+
+    let run_with_cfg = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_wavcraft"))
+            .args(args)
+            .arg("--session-dir")
+            .arg(&sessions)
+            .env("XDG_CONFIG_HOME", &cfg_root)
+            .env("HOME", &cfg_root)
+            .env("APPDATA", &cfg_root)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .expect("run wavcraft")
+    };
+
+    let cases: Vec<(&str, Vec<&str>)> = vec![
+        ("--reset-preferences", vec!["--reset-preferences", "convert", src.to_str().unwrap(), flac.to_str().unwrap()]),
+        ("--record-now", vec!["--record-now", "inspect", src.to_str().unwrap()]),
+        ("--test-hang", vec!["inspect", src.to_str().unwrap(), "--test-hang"]),
+        ("--window-size", vec!["--window-size", "800x600", "convert", src.to_str().unwrap(), flac.to_str().unwrap()]),
+    ];
+    for (flag, args) in cases {
+        let out = run_with_cfg(&args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}: stdout={}", String::from_utf8_lossy(&out.stdout));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(flag), "{args:?}: stderr={stderr:?}");
+    }
+    assert!(!flac.exists(), "convert should not run when a window-only flag is given");
+    assert_eq!(std::fs::read_to_string(&settings_file).unwrap(), sentinel);
+    assert!(std::fs::read_dir(&sessions).unwrap().next().is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
