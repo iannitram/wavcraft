@@ -909,11 +909,13 @@ pub const RACK_BENCH_RATE: u32 = 48_000;
 /// One hour in seconds: the rack bench scales its timing to this.
 pub const RACK_BENCH_HOUR: f64 = 3600.0;
 
-/// The rack the bench times: Parametric EQ, Dynamics and De-esser in slots 1 to 3, at their defaults.
+/// The rack the bench times: Parametric EQ, Dynamics (active sections) and De-esser in slots 1 to 3.
 pub fn rack_bench_config() -> Result<wavcraft_core::rack::RackConfig, String> {
     let mut config = wavcraft_core::rack::RackConfig::new();
     config.set_slot(0, "parametric_eq", None)?;
-    config.set_slot(1, "dynamics", None)?;
+    let dyn_fx = wavcraft_core::effects::find("dynamics").ok_or_else(|| "missing dynamics effect".to_string())?;
+    let dyn_params = wavcraft_core::effects::parse_params(dyn_fx, "comp_on=on expand_on=on limit_on=on comp_ratio=3")?;
+    config.set_slot(1, "dynamics", Some(dyn_params))?;
     config.set_slot(2, "deesser", None)?;
     Ok(config)
 }
