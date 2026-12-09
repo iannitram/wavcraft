@@ -16,7 +16,9 @@
 //!   does (26.5.0.82, `plan/tasks/audition-check.md`, 2026-10-16 Result): [`delete`] (and so
 //!   [`cut`]) silences the range in those channels (History: "Delete Audio"); [`crop`] silences
 //!   everything outside the range in those channels; [`paste`] overwrites in those channels from
-//!   its start for the clip's length instead of inserting, stopping at the end of the file.
+//!   its start for the clip's length instead of inserting, and when that would run past the end
+//!   of the file the file grows and the other channels are padded with exact silence (#60,
+//!   Audition 26.5 checked 2026-10-23).
 //! - Samples are copied only where new audio is made: [`replace_range`], a stereo clip mixed into
 //!   a mono document, a clip from another document's store, and the crossfades.
 //! - **Crossfades** ([`Crossfades`], on by default at 2 ms and 5 ms, as Audition's Preferences >
@@ -399,12 +401,14 @@ pub fn cut(doc: &DocState, range: Range<u64>, channels: ChannelMask, xf: Crossfa
 /// another document's store, which is copied in). A clip at another sample rate is refused.
 ///
 /// With every channel in `channels`, `Insert` puts the clip in and `Replace` puts it in place of
-/// the range. With only some (Audition: "Paste Audio", seen at a cursor mid-file) the length
-/// stays the same: the clip overwrites those channels from the insert frame, or from the start
-/// of a `Replace` range whatever that range's length, for the clip's length, and the other
-/// channels are untouched. Clip frames that would run past the end of the file are dropped (our
-/// choice: Audition was not seen pasting near the end). The overwritten stretch is the edit's
-/// [`Change::SameLength`] range, the one to select afterwards.
+/// the range. With only some (Audition: "Paste Audio", seen at a cursor mid-file) the clip
+/// overwrites those channels from the insert frame, or from the start of a `Replace` range
+/// whatever that range's length, for the clip's length, and the other channels are untouched.
+/// When that runs past the end of the file (#60, Audition 26.5 checked 2026-10-23) the file
+/// grows to `start + clip_len`: the active channels take the whole clip and every other channel
+/// keeps its audio and is padded with exact silence to the new end; the step reports
+/// [`Change::LengthFrom`]. Otherwise the length stays the same and the step reports the
+/// overwritten stretch as its [`Change::SameLength`] range, the one to select afterwards.
 pub fn paste(doc: &DocState, at: PasteAt, clip: &Clip, channels: ChannelMask, xf: Crossfades) -> Result<Edit, EditError> {
     let range = match &at {
         PasteAt::Insert(f) => *f..*f,
@@ -425,19 +429,37 @@ pub fn paste(doc: &DocState, at: PasteAt, clip: &Clip, channels: ChannelMask, xf
     let len = doc.len_frames();
     let edge = Crossfades::frames(xf.edge, doc.sample_rate());
     if !mask.covers_all(n) {
-        // Overwrite in place: `[range.start, range.start + written)` of the active channels.
-        let written = clip_len.min(len - range.start);
-        if written == 0 {
-            return Ok(Edit::noop(doc, PASTE));
+        if range.start + clip_len <= len {
+            // Overwrite in place: `[range.start, range.start + clip_len)` of the active channels.
+            let end = range.start + clip_len;
+            let mut out: Vec<Arc<Channel>> = doc.channels().to_vec();
+            for (c, src) in paste_sources(store, clip, n, &mask.active(n))? {
+                let Some(ch) = doc.channel(c) else { continue };
+                let segs = [Seg::new(ch, 0, range.start, 0), Seg::new(&src, 0, clip_len, edge), Seg::new(ch, end, len - end, edge)];
+                out[c] = Arc::new(build(store, &segs)?);
+            }
+            return finish(doc, out, PASTE_AUDIO, Change::SameLength { range: range.start..end, channels: mask }, Shift::None);
         }
-        let end = range.start + written;
+        // #60 (Audition 26.5, owner-recorded 2026-10-23): the clip runs past the end of the file,
+        // so the file grows to `range.start + clip_len`: the active channels take the whole clip
+        // and every other channel keeps its audio and is padded with exact silence to the new end.
+        // No surviving audio moves, so the markers keep their places (`Shift::None`).
+        let new_len = range.start + clip_len;
+        let pad = new_len - len;
+        let zeros = zeros(pad);
         let mut out: Vec<Arc<Channel>> = doc.channels().to_vec();
         for (c, src) in paste_sources(store, clip, n, &mask.active(n))? {
             let Some(ch) = doc.channel(c) else { continue };
-            let segs = [Seg::new(ch, 0, range.start, 0), Seg::new(&src, 0, written, edge), Seg::new(ch, end, len - end, edge)];
+            let segs = [Seg::new(ch, 0, range.start, 0), Seg::new(&src, 0, clip_len, edge)];
             out[c] = Arc::new(build(store, &segs)?);
         }
-        return finish(doc, out, PASTE_AUDIO, Change::SameLength { range: range.start..end, channels: mask }, Shift::None);
+        for (c, ch) in doc.channels().iter().enumerate() {
+            if !mask.contains(c) {
+                let segs = [Seg::new(ch, 0, len, 0), Seg::new(&zeros, 0, pad, edge)];
+                out[c] = Arc::new(build(store, &segs)?);
+            }
+        }
+        return finish(doc, out, PASTE_AUDIO, Change::LengthFrom { frame: range.start }, Shift::None);
     }
     let mut out = Vec::with_capacity(n);
     for (c, src) in paste_sources(store, clip, n, &mask.active(n))? {
@@ -769,7 +791,7 @@ pub fn mix_paste_frames(doc: &DocState, at: u64, clip: &Clip, channels: ChannelM
 /// The new audio is made chunk by chunk ([`BLOCK_FRAMES`] frames at a time, reading the clip
 /// and the document through the store), never a whole copy in memory, and spliced into the piece
 /// table; the rest of the document is shared. Overlap, Overwrite and Modulate stop at the end of
-/// the file (our choice, as one-channel [`paste`]); Insert grows it. Channels follow
+/// the file (our choice); Insert grows it. Channels follow
 /// [`paste`]'s rules. Checks `cancel` before each chunk.
 pub fn mix_paste(doc: &DocState, at: u64, clip: &Clip, channels: ChannelMask, opts: &MixOptions, cancel: &AtomicBool) -> Result<Edit, EditError> {
     check_range(doc, &(at..at))?;

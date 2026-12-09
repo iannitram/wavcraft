@@ -132,7 +132,8 @@ impl Model {
     }
 
     /// Every channel in `mask`: insert (or replace `r`). Only some: overwrite those channels from
-    /// `r.start` for the clip's length, stopping at the end; the length stays the same.
+    /// `r.start` for the clip's length; when that runs past the end the file grows to
+    /// `r.start + clip_len` and the other channels are padded with exact silence (#60).
     fn paste(&mut self, r: Range<usize>, clip: &[Vec<f32>], mask: ChannelMask) {
         if clip.is_empty() || clip[0].is_empty() {
             return;
@@ -140,13 +141,28 @@ impl Model {
         let n = self.0.len();
         if !mask.covers_all(n) {
             let len = self.len();
-            let written = clip[0].len().min(len - r.start);
+            let clip_len = clip[0].len();
+            if r.start + clip_len > len {
+                // #60: the file grows; the active channels take the whole clip from `r.start`
+                // and the other channels keep their audio, padded with silence to the new end.
+                let new_len = r.start + clip_len;
+                for (c, ch) in self.0.iter_mut().enumerate() {
+                    if mask.contains(c) {
+                        let src = if clip.len() == n { &clip[c] } else { &clip[0] };
+                        ch.resize(r.start, 0.0);
+                        ch.extend_from_slice(src);
+                    } else {
+                        ch.resize(new_len, 0.0);
+                    }
+                }
+                return;
+            }
             for (c, ch) in self.0.iter_mut().enumerate() {
                 if !mask.contains(c) {
                     continue;
                 }
                 let src = if clip.len() == n { &clip[c] } else { &clip[0] };
-                ch[r.start..r.start + written].copy_from_slice(&src[..written]);
+                ch[r.start..r.start + clip_len].copy_from_slice(src);
             }
             return;
         }
@@ -480,7 +496,6 @@ fn each_edit_at_every_kind_of_place_matches_the_model() {
         edit::crop(&doc, 5..5, ChannelMask::only(0), NONE).unwrap(),
         edit::crop(&doc, 0..len, ChannelMask::only(1), NONE).unwrap(),
         edit::crop(&doc, 5..50, ChannelMask::NONE, NONE).unwrap(),
-        edit::paste(&doc, PasteAt::Insert(len), &clip_src, ChannelMask::only(0), NONE).unwrap(),
         edit::paste(&doc, PasteAt::Insert(5), &clip_src, ChannelMask::NONE, NONE).unwrap(),
         edit::cut(&doc, 5..5, ChannelMask::ALL, NONE).unwrap().0,
         edit::cut(&doc, len..len, ChannelMask::only(1), NONE).unwrap().0,
@@ -495,6 +510,14 @@ fn each_edit_at_every_kind_of_place_matches_the_model() {
         h.push(ed.label, ed.state);
     }
     assert_eq!(h.steps().len(), 1);
+    // A one-channel paste at the very end is no longer a no-op (#60): the file grows by the
+    // clip's length, the active channel takes the whole clip and the other is padded with silence.
+    let ed = edit::paste(&doc, PasteAt::Insert(len), &clip_src, ChannelMask::only(0), NONE).unwrap();
+    assert_eq!(ed.change, Change::LengthFrom { frame: len });
+    assert_eq!(ed.state.len_frames(), len + clip_src.len_frames());
+    let got = content(&ed.state);
+    assert_eq!(bits(&[got[0][len as usize..].to_vec()]), bits(&[clip_want[0].clone()]), "the whole clip at the end");
+    assert!(got[1][len as usize..].iter().all(|x| x.to_bits() == 0), "the other channel is padded with silence");
     // Out of range is an error, not a panic.
     assert!(matches!(edit::delete(&doc, 10..len + 1, ChannelMask::ALL, NONE), Err(EditError::OutOfRange { .. })));
     assert!(matches!(edit::insert_silence(&doc, len + 1, 5, NONE), Err(EditError::OutOfRange { .. })));
@@ -836,8 +859,9 @@ fn one_channel_crop_silences_outside_and_keeps_the_length() {
 /// One channel active (the same Result, item 4c): Paste into one channel of a stereo document
 /// overwrites that channel from the cursor (or a selection's start, whatever the selection's
 /// length) for the clip's length, keeps the length, leaves the other channel byte-identical,
-/// and reports the pasted range (what is selected afterwards). Near the end of the file the clip
-/// is cut short (our choice: Audition was only seen mid-file).
+/// and reports the pasted range (what is selected afterwards). When the clip would run past the
+/// end of the file the file grows instead (#60, Audition 26.5 checked 2026-10-23): the whole
+/// clip is written from the start and the other channel is padded with exact silence.
 #[test]
 fn one_channel_paste_overwrites_and_keeps_the_length() {
     let dir = TempDir::new("paste1");
@@ -861,28 +885,52 @@ fn one_channel_paste_overwrites_and_keeps_the_length() {
                     PasteAt::Insert(f) => *f as usize..*f as usize,
                     PasteAt::Replace(r) => r.start as usize..r.end as usize,
                 };
-                let (f, t) = (r.start, (r.start + clip.len_frames() as usize).min(frames));
+                let clip_len = clip.len_frames() as usize;
+                let (f, t) = (r.start, r.start + clip_len);
                 let what = format!("paste {at:?} channel {ch}, a {}-channel clip", clip.channel_count());
                 let ed = edit::paste(&doc, at.clone(), clip, mask, NONE).unwrap();
                 assert_eq!(ed.label, edit::PASTE_AUDIO);
-                assert_eq!(ed.change, Change::SameLength { range: f as u64..t as u64, channels: mask }, "{what}");
-                assert_eq!(ed.state.len_frames(), len, "{what}");
-                assert!(std::sync::Arc::ptr_eq(&ed.state.channels()[other], &doc.channels()[other]), "{what}");
-                let got = content(&ed.state);
                 let src = if want.len() == 2 { &want[ch] } else { &want[0] };
-                assert_eq!(bits(&[got[ch][f..t].to_vec()]), bits(&[src[..t - f].to_vec()]), "{what}");
-                assert_eq!(
-                    bits(&[got[ch][..f].to_vec(), got[ch][t..].to_vec()]),
-                    bits(&[start[ch][..f].to_vec(), start[ch][t..].to_vec()]),
-                    "{what}"
-                );
                 let mut m = Model(start.clone());
                 m.paste(r, want, mask);
+                if t > frames {
+                    // #60: the clip runs past the end, so the file grows to `t` and the other
+                    // channel is padded with exact silence past the old end.
+                    assert_eq!(ed.change, Change::LengthFrom { frame: f as u64 }, "{what}");
+                    assert_eq!(ed.state.len_frames(), t as u64, "{what}");
+                    let got = content(&ed.state);
+                    assert_eq!(bits(&[got[ch][..f].to_vec()]), bits(&[start[ch][..f].to_vec()]), "{what}");
+                    assert_eq!(bits(&[got[ch][f..].to_vec()]), bits(&[src[..clip_len].to_vec()]), "{what}");
+                    assert_eq!(bits(&[got[other][..frames].to_vec()]), bits(&[start[other].clone()]), "{what}");
+                    assert!(got[other][frames..].iter().all(|x| x.to_bits() == 0), "{what}");
+                } else {
+                    assert_eq!(ed.change, Change::SameLength { range: f as u64..t as u64, channels: mask }, "{what}");
+                    assert_eq!(ed.state.len_frames(), len, "{what}");
+                    assert!(std::sync::Arc::ptr_eq(&ed.state.channels()[other], &doc.channels()[other]), "{what}");
+                    let got = content(&ed.state);
+                    assert_eq!(bits(&[got[ch][f..t].to_vec()]), bits(&[src[..t - f].to_vec()]), "{what}");
+                    assert_eq!(
+                        bits(&[got[ch][..f].to_vec(), got[ch][t..].to_vec()]),
+                        bits(&[start[ch][..f].to_vec(), start[ch][t..].to_vec()]),
+                        "{what}"
+                    );
+                }
                 check(&ed.state, &m, &what);
             }
         }
-        // At the very end there is nothing to overwrite.
-        assert!(edit::paste(&doc, PasteAt::Insert(len), &mono, mask, NONE).unwrap().is_noop());
+        // At the very end the file grows by the clip's length (#60): the clip is written from
+        // the end and the other channel is padded with silence past it.
+        let ed = edit::paste(&doc, PasteAt::Insert(len), &mono, mask, NONE).unwrap();
+        assert!(!ed.is_noop());
+        assert_eq!(ed.label, edit::PASTE_AUDIO);
+        assert_eq!(ed.change, Change::LengthFrom { frame: len });
+        assert_eq!(ed.state.len_frames(), len + 1_000);
+        let got = content(&ed.state);
+        assert_eq!(bits(&[got[ch][len as usize..].to_vec()]), bits(&[mono_want[0].clone()]), "channel {ch}");
+        assert!(got[other][len as usize..].iter().all(|x| x.to_bits() == 0), "channel {other}");
+        let mut m = Model(start.clone());
+        m.paste(len as usize..len as usize, &mono_want, mask);
+        check(&ed.state, &m, "paste at the very end");
     }
 }
 
