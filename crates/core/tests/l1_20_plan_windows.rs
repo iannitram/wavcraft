@@ -19,7 +19,7 @@ fn plan_aligns_a_window_end_to_a_pause_inside_it() {
 fn plan_ignores_pauses_outside_the_allowed_window() {
     let early: Range<u64> = 10 * S..11 * S;
     let late: Range<u64> = 40 * S..41 * S;
-    assert_eq!(plan(&[early, late], 60 * S).first().copied(), Some(0..30 * S));
+    assert_eq!(plan(&[early, late], 60 * S).first().cloned(), Some(0..30 * S));
 }
 
 #[test]
