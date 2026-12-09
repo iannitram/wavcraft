@@ -775,6 +775,9 @@ pub struct WaveApp {
     /// Where opened files' session stores go, and how that was chosen.
     sessions: SessionFolder,
     settings: Settings,
+    /// The interface's face (M1): studio or podcast, loaded from the settings file and changed by
+    /// the `FACE` control verb (which writes the setting).
+    face: settings::Face,
     /// The settings file (`None` when the system has no config folder).
     settings_path: Option<PathBuf>,
     fit_on_next_frame: bool,
@@ -1225,6 +1228,7 @@ impl WaveApp {
             error: sessions.warning.clone(),
             notice: reset_note,
             time_format: settings.time_display,
+            face: settings.face,
             tempo: Tempo::default(),
             tempo_dialog: None,
             sessions,
@@ -1580,6 +1584,7 @@ impl WaveApp {
                 self.spectrum = None;
             }
             "time_display" => self.time_format = self.settings.time_display,
+            "face" => self.face = self.settings.face,
             // A new custom rate moves a live custom display with it (the setting itself is already stored).
             "custom_fps" => {
                 if matches!(self.time_format, TimeFormat::Custom(_)) {
@@ -10232,6 +10237,15 @@ impl WaveApp {
                     pin_spans
                 )
             }
+            // `FACE studio|podcast`: switch the interface's face and keep it in the settings file.
+            "FACE" => match settings::Face::from_name(rest.trim()) {
+                Some(face) => {
+                    self.face = face;
+                    self.settings.face = face;
+                    self.save_settings().map_or_else(|e| format!("ERR {e}"), |()| format!("OK face={}", face.name()))
+                }
+                None => "ERR FACE studio|podcast".to_string(),
+            },
             "STATE" => {
                 let busy = self.op_running()
                     || self.opening.is_some()
@@ -10288,7 +10302,7 @@ impl WaveApp {
                     Some(e) => {
                         let doc = e.history.current();
                         format!(
-                            "OK frames={} channels={} rate={} selection={} selch={} steps={} cursor={} busy={} meta={} progress={progress} unsaved={unsaved}{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text={} metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame={} cursor_text={} clipboard={} clip_frames={} msel={} labels={} active={} undo={} redo={} band={} path={}",
+                            "OK frames={} channels={} rate={} selection={} selch={} steps={} cursor={} busy={} meta={} progress={progress} unsaved={unsaved}{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text={} metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame={} cursor_text={} clipboard={} clip_frames={} msel={} labels={} active={} undo={} redo={} band={} face={} path={}",
                             doc.len_frames(),
                             doc.channel_count(),
                             doc.sample_rate(),
@@ -10330,11 +10344,12 @@ impl WaveApp {
                             e.history.undo_label().unwrap_or("-"),
                             e.history.redo_label().unwrap_or("-"),
                             self.band_text(),
+                            self.face.name(),
                             self.doc_path.display()
                         )
                     }
                     None => format!(
-                        "OK frames=0 channels=0 rate=0 selection=0-0 selch=- steps=0 cursor=0 busy={} meta={} progress={progress} unsaved=0{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text=- metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame=0 cursor_text=- clipboard=1 clip_frames=0 msel=- labels=- active=- undo=- redo=- band={} path=",
+                        "OK frames=0 channels=0 rate=0 selection=0-0 selch=- steps=0 cursor=0 busy={} meta={} progress={progress} unsaved=0{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text=- metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame=0 cursor_text=- clipboard=1 clip_frames=0 msel=- labels=- active=- undo=- redo=- band={} face={} path=",
                         u8::from(busy),
                         u8::from(self.include_meta),
                         u8::from(self.player.is_playing()),
@@ -10355,7 +10370,8 @@ impl WaveApp {
                         u8::from(self.settings.snap.markers),
                         "",
                         self.settings.custom_fps,
-                        self.band_text()
+                        self.band_text(),
+                        self.face.name()
                     ),
                 }
             }
@@ -16562,6 +16578,10 @@ mod j4_meter_tests;
 #[cfg(test)]
 #[path = "m2_map_tests.rs"]
 mod m2_map_tests;
+
+#[cfg(test)]
+#[path = "m1_face_tests.rs"]
+mod m1_face_tests;
 
 #[cfg(test)]
 #[path = "n1_parity_tests.rs"]
