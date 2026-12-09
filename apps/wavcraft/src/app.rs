@@ -72,6 +72,7 @@ use crate::diagnostics_panel::{self, Ask, DiagPanel};
 use crate::display;
 use crate::doclist::{DocList, Where};
 use crate::effect_dialog::{Answer, EffectDialog};
+use crate::faces;
 use crate::files;
 use crate::freq_panel::{self, FreqPanel};
 use crate::input_monitor::InputMonitor;
@@ -1544,6 +1545,13 @@ impl WaveApp {
             Some(file) => self.settings.save(file).map_err(|e| format!("could not save the settings to {}: {e}", file.display())),
             None => Err("this system has no settings folder, so the setting lasts until WavCraft closes".to_string()),
         }
+    }
+
+    /// Switch the interface's face (M1.4): the View menu's radios, the toolbar's two-way switch,
+    /// the `view.face.*` action rows and the `FACE` control verb all come through here. The choice
+    /// is kept in the settings file, so it survives a restart.
+    fn set_face(&mut self, face: settings::Face) -> Result<(), String> {
+        self.pref_set("face", face.name())
     }
 
     /// Set preference `key` (the dialog's and `PREF set`'s one way in): check the value, carry
@@ -7055,6 +7063,12 @@ impl WaveApp {
             self.toggle_sync(id);
             return Ok(false);
         }
+        // The face switch (M1.4) changes the interface, needs no file, and writes the setting.
+        match id {
+            ActionId::ViewFaceStudio => return self.set_face(settings::Face::Studio).map(|()| false),
+            ActionId::ViewFacePodcast => return self.set_face(settings::Face::Podcast).map(|()| false),
+            _ => {}
+        }
         // The input meter needs no open file.
         match id {
             ActionId::MeterInputToggle => {
@@ -7796,6 +7810,19 @@ impl WaveApp {
                 if ui.small_button("Workbench Layout").on_hover_text("Switch to two-pane left column + full-width editor layout").clicked() {
                     self.settings.layout_style = settings::LayoutStyle::Workbench;
                     let _ = self.save_settings();
+                }
+                ui.separator();
+                // The face switch (M1.4): the same choice as the View menu's radios, kept in the
+                // settings file. Drawn right-to-left, so Podcast first keeps Studio on its left.
+                let mut face_choice = None;
+                for (face, label) in faces::FACE_SWITCH.into_iter().rev() {
+                    if ui.selectable_label(self.face == face, label).clicked() {
+                        face_choice = Some(face);
+                    }
+                }
+                if let Some(face) = face_choice {
+                    let r = self.set_face(face);
+                    self.report(r);
                 }
             });
         });
@@ -10249,11 +10276,7 @@ impl WaveApp {
             }
             // `FACE studio|podcast`: switch the interface's face and keep it in the settings file.
             "FACE" => match settings::Face::from_name(rest.trim()) {
-                Some(face) => {
-                    self.face = face;
-                    self.settings.face = face;
-                    self.save_settings().map_or_else(|e| format!("ERR {e}"), |()| format!("OK face={}", face.name()))
-                }
+                Some(face) => self.set_face(face).map_or_else(|e| format!("ERR {e}"), |()| format!("OK face={}", face.name())),
                 None => "ERR FACE studio|podcast".to_string(),
             },
             "STATE" => {
@@ -12891,6 +12914,18 @@ impl WaveApp {
             ui.menu_button(menus::bar::EFFECTS.label(), |ui| self.effects_menu(ui));
             ui.menu_button(menus::bar::FAVORITES.label(), |ui| self.favorites_menu(ui));
             ui.menu_button(menus::bar::VIEW.label(), |ui| {
+                // The interface's face (M1.4): Studio or Podcast, a radio choice like the toolbar's switch.
+                let mut face_choice = None;
+                for (face, label) in faces::FACE_SWITCH {
+                    if ui.radio(self.face == face, label).clicked() {
+                        face_choice = Some(face);
+                    }
+                }
+                if let Some(face) = face_choice {
+                    let r = self.set_face(face);
+                    self.report(r);
+                }
+                ui.separator();
                 let mut switched = ui.radio_value(&mut self.mtv.show, false, menus::bar::WAVEFORM_EDITOR.label()).clicked();
                 if menus::bar::MULTITRACK_EDITOR.offered_in(v1::RELEASE) {
                     switched |= ui.radio_value(&mut self.mtv.show, true, menus::bar::MULTITRACK_EDITOR.label()).clicked();
@@ -12929,7 +12964,8 @@ impl WaveApp {
                     (a.name.starts_with("view.")
                         && !a.name.starts_with("view.time_display.")
                         && !a.name.starts_with("view.snap.")
-                        && !a.name.starts_with("view.zoom.preset."))
+                        && !a.name.starts_with("view.zoom.preset.")
+                        && !a.name.starts_with("view.face."))
                         || a.name.starts_with("tool.")
                 }) {
                     let enabled = self.editor.as_ref().is_some_and(|e| e.enabled(a.id, &sel));

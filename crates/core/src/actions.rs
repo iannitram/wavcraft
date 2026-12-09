@@ -69,6 +69,9 @@ pub enum ActionId {
     ViewSyncSelection,
     ViewSyncZoom,
     ViewSyncPlayhead,
+    /// The interface's face (M1.4): the View menu's radio entries and the toolbar switch.
+    ViewFaceStudio,
+    ViewFacePodcast,
     ToolSelect,
     ToolHand,
     ToolZoom,
@@ -333,6 +336,10 @@ pub const TABLE: &[Action] = &[
     window(ActionId::ViewSyncSelection, "view.sync.selection", "Synchronise Selection Across Files"),
     window(ActionId::ViewSyncZoom, "view.sync.zoom", "Synchronise Zoom and Scroll Across Files"),
     window(ActionId::ViewSyncPlayhead, "view.sync.playhead", "Synchronise Playhead Across Files"),
+    // The interface's face (M1.4): the View menu's radios and the toolbar's two-way switch; both
+    // call the window's set-face function, and the window carries the action out.
+    window(ActionId::ViewFaceStudio, "view.face.studio", "Studio"),
+    window(ActionId::ViewFacePodcast, "view.face.podcast", "Podcast"),
     window(ActionId::ZoomAmpIn, "view.zoom.ampIn", "Zoom In Vertically"),
     window(ActionId::ZoomAmpOut, "view.zoom.ampOut", "Zoom Out Vertically"),
     window(ActionId::ZoomAmpReset, "view.zoom.ampReset", "Reset Vertical Zoom"),
@@ -838,6 +845,8 @@ impl Editor {
             | ActionId::FadeOutLinear
             | ActionId::FadeOutCosine => self.len() > 0,
             ActionId::ViewSyncSelection | ActionId::ViewSyncZoom | ActionId::ViewSyncPlayhead => true,
+            // The face switch needs no file: it changes the interface, not the document.
+            ActionId::ViewFaceStudio | ActionId::ViewFacePodcast => true,
             ActionId::RepeatLast | ActionId::RepeatLastDialog => match self.last {
                 Some(Repeat::Action(last)) => self.enabled(last, selection),
                 Some(Repeat::InsertSilence(_) | Repeat::Effect(..) | Repeat::DeClip(_) | Repeat::DeClick(_) | Repeat::AutoClick(_)) => self.len() > 0,
@@ -1546,6 +1555,8 @@ impl Editor {
             | ActionId::ViewSyncSelection
             | ActionId::ViewSyncZoom
             | ActionId::ViewSyncPlayhead
+            | ActionId::ViewFaceStudio
+            | ActionId::ViewFacePodcast
             | ActionId::PlayheadPrev
             | ActionId::PlayheadNext
             | ActionId::ExtractChannels
