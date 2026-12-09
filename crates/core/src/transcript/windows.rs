@@ -4,6 +4,8 @@
 
 use std::ops::Range;
 
+use crate::transcript::Word;
+
 /// The shortest whole window: 24 seconds at 16 kHz (the transcription rate).
 pub const MIN_WINDOW: u64 = 24 * 16_000;
 /// The longest whole window: 30 seconds at 16 kHz.
@@ -37,4 +39,18 @@ pub fn plan(pauses: &[Range<u64>], total: u64) -> Vec<Range<u64>> {
         start = if next > start { next } else { start + 1 };
     }
     windows
+}
+
+/// One list of words from two overlapping windows, with a word at the seam kept once.
+/// Every word of `first` is kept, in order. A word of `second` is kept unless a word already
+/// kept has the same `text` and its frames overlap it (`w.start < k.end && k.start < w.end`).
+pub fn dedupe(first: &[Word], second: &[Word]) -> Vec<Word> {
+    let mut kept: Vec<Word> = first.to_vec();
+    for w in second {
+        let repeated = kept.iter().any(|k| k.text == w.text && w.start < k.end && k.start < w.end);
+        if !repeated {
+            kept.push(w.clone());
+        }
+    }
+    kept
 }
