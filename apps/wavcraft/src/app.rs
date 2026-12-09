@@ -593,6 +593,11 @@ pub struct WaveApp {
     nav_drag: Option<(NavPart, f64)>,
     /// The class of each column the navigator last painted (the Episode Map), for `EPISODEMAP`.
     map_classes: Vec<Class>,
+    /// How many markers the navigator last drew on the map (M2.5), for `EPISODEMAP`.
+    map_markers: usize,
+    /// Where each point marker's tick landed on the map the navigator last painted, in thousandths
+    /// of the strip (M2.5), for `EPISODEMAP`.
+    map_ticks: Vec<u64>,
     selection: Selection,
     player: Player,
     /// Play mode and options (loop, skip selection, return on stop, pre/post-roll).
@@ -1022,6 +1027,8 @@ impl WaveApp {
             amp_zoom: AmpZoom::full(),
             nav_drag: None,
             map_classes: Vec::new(),
+            map_markers: 0,
+            map_ticks: Vec::new(),
             tool: Tool::default(),
             menu_area: Menu::Editor,
             band: None,
@@ -8809,14 +8816,18 @@ impl WaveApp {
                 }
             }
             "EPISODEMAP" => {
-                // The Episode Map as the navigator last painted it: its columns, and how many are each class.
+                // The Episode Map as the navigator last painted it: its columns and how many are each
+                // class, the markers it drew, and each point marker's tick in thousandths of the strip.
                 let count = |class: Class| self.map_classes.iter().filter(|&&c| c == class).count();
+                let ticks = self.map_ticks.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
                 format!(
-                    "OK cols={} silence={} speech={} loud={}",
+                    "OK cols={} silence={} speech={} loud={} markers={} ticks={}",
                     self.map_classes.len(),
                     count(Class::Silence),
                     count(Class::Speech),
-                    count(Class::Loud)
+                    count(Class::Loud),
+                    self.map_markers,
+                    ticks
                 )
             }
             "STATE" => {
@@ -12007,6 +12018,8 @@ impl WaveApp {
         let rect = resp.rect;
         painter.rect_filled(rect, 2.0, theme::pal().well);
         self.map_classes.clear();
+        self.map_markers = 0;
+        self.map_ticks.clear();
         let Some(doc) = &self.doc else { return };
         let (frames, channels) = (doc.frames(), doc.channels().max(1));
         let (nav_px, view_px) = (rect.width().max(1.0), self.editor_width.max(1.0));
@@ -12032,6 +12045,31 @@ impl WaveApp {
             painter.line_segment([pos2(x, top.min(bottom - 1.0)), pos2(x, bottom)], Stroke::new(1.0, colour));
         }
         self.map_classes = classes;
+
+        // Markers (M2.5): a point as a tick at its frame, a range as a span between its ends, each
+        // in the marker's own colour. `EPISODEMAP` reports how many were drawn and where each tick
+        // landed, in thousandths of the strip.
+        let markers = match self.editor.as_ref() {
+            Some(editor) => Arc::clone(editor.history.current().markers()),
+            None => Arc::clone(doc.state.markers()),
+        };
+        self.map_markers = markers.len();
+        for m in markers.iter() {
+            let colour = marker_colour(m);
+            if m.is_point() {
+                let x = rect.left() + episode_map::pin_x(m.start, frames as u64, nav_px);
+                painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.0, colour));
+                self.map_ticks.push((((x - rect.left()) / nav_px) * 1000.0).round() as u64);
+            } else {
+                let (a, b) = episode_map::span_x(m.start, m.end, frames as u64, nav_px);
+                let left = rect.left() + a;
+                let span = Rect::from_min_max(pos2(left, rect.top()), pos2((rect.left() + b).max(left + 1.0), rect.bottom()));
+                painter.rect_filled(span, 0.0, colour.gamma_multiply(0.35));
+                for x in [span.left(), span.right()] {
+                    painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.0, colour));
+                }
+            }
+        }
 
         // Presses and drags.
         let frame_at = |x: f32| f64::from((x / nav_px).clamp(0.0, 1.0)) * frames as f64;
@@ -13767,16 +13805,18 @@ fn draw_fade_handles(
     }
 }
 
+/// The colour a marker is drawn in: its own entry of [`wavcraft_core::PALETTE`], or the theme's
+/// marker colour when it has none (`color` 0). The ruler and the Episode Map both pick it this way.
+fn marker_colour(m: &wavcraft_core::Marker) -> Color32 {
+    m.color.checked_sub(1).and_then(|n| wavcraft_core::PALETTE.get(usize::from(n))).map_or(theme::pal().marker, |(_, c)| theme::rgb(c[0], c[1], c[2]))
+}
+
 /// Markers on the ruler: a point is a small flag with its name, a range a band with a flag at
 /// each end of the name.
 fn draw_markers(painter: &egui::Painter, rect: Rect, view: &Viewport, markers: &wavcraft_core::Markers, picked: &[u64]) {
     let painter = painter.with_clip_rect(rect);
     for m in markers.iter() {
-        let own = m
-            .color
-            .checked_sub(1)
-            .and_then(|n| wavcraft_core::PALETTE.get(usize::from(n)))
-            .map_or(theme::pal().marker, |(_, c)| theme::rgb(c[0], c[1], c[2]));
+        let own = marker_colour(m);
         let color = if picked.contains(&m.id) { theme::pal().white } else { own };
         let x0 = rect.left() + view.x_of(m.start as f64);
         let x1 = rect.left() + view.x_of(m.end.max(m.start) as f64);
