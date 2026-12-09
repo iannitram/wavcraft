@@ -287,7 +287,7 @@ impl MixerModel {
         let avail_h = ui.available_height().max(260.0);
         egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
             egui::ScrollArea::horizontal().auto_shrink([false, false]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(2.0, 0.0);
+                ui.spacing_mut().item_spacing = egui::vec2(theme::metrics().space_xs, 0.0);
                 ui.horizontal_top(|ui| {
                     for id in ids {
                         self.strip_ui(ui, s, id, avail_h - 10.0);
@@ -329,7 +329,7 @@ impl MixerModel {
                 ui.set_width(strip_w);
                 ui.set_min_height(strip_h);
                 ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(3.0, 4.0);
+                    ui.spacing_mut().item_spacing = egui::vec2(theme::metrics().space_3, theme::metrics().space_s);
                     // Top I/O routing badges.
                     egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
                         ui.set_width(strip_w - 8.0);
@@ -436,7 +436,7 @@ impl MixerModel {
                         let title = if is_master { "Mix" } else { s.name.as_str() };
                         ui.add(egui::Label::new(egui::RichText::new(title).strong()).truncate());
                     });
-                    let (bar, _) = ui.allocate_exact_size(egui::vec2(strip_w, 5.0), egui::Sense::hover());
+                    let (bar, _) = ui.allocate_exact_size(egui::vec2(strip_w, theme::metrics().mixer_colour_bar_height), egui::Sense::hover());
                     ui.painter().rect_filled(bar, 0.0, track_col);
                 });
             });
@@ -445,7 +445,7 @@ impl MixerModel {
 
 /// Custom tall console fader with recessed track slot, dB tick marks, and track-colored cap outline.
 fn console_fader_ui(ui: &mut egui::Ui, pos: &mut f32, height: f32, cap_col: egui::Color32) -> (bool, bool) {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(42.0, height), egui::Sense::click_and_drag());
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(theme::metrics().mixer_fader_width, height), egui::Sense::click_and_drag());
     let mut changed = false;
     if (resp.dragged() || resp.clicked())
         && let Some(p) = resp.interact_pointer_pos()
@@ -469,11 +469,20 @@ fn console_fader_ui(ui: &mut egui::Ui, pos: &mut f32, height: f32, cap_col: egui
         let f = fader_db_to_pos(db);
         let y = (rect.bottom() - 12.0) - f * (rect.height() - 24.0);
         p.line_segment([egui::pos2(slot.left() - 4.0, y), egui::pos2(slot.left() - 1.0, y)], egui::Stroke::new(1.0, theme::pal().divider));
-        p.text(egui::pos2(slot.left() - 6.0, y), egui::Align2::RIGHT_CENTER, lbl, egui::FontId::monospace(8.5), theme::pal().text_faint);
+        p.text(
+            egui::pos2(slot.left() - 6.0, y),
+            egui::Align2::RIGHT_CENTER,
+            lbl,
+            egui::FontId::monospace(theme::metrics().text_8_5),
+            theme::pal().text_faint,
+        );
     }
     // Fader cap: dark body with crisp track-colored outline + center line.
     let cap_y = (rect.bottom() - 12.0) - pos.clamp(0.0, 1.0) * (rect.height() - 24.0);
-    let cap = egui::Rect::from_center_size(egui::pos2(slot_x, cap_y), egui::vec2(16.0, 22.0));
+    let cap = egui::Rect::from_center_size(
+        egui::pos2(slot_x, cap_y),
+        egui::vec2(theme::metrics().mixer_fader_cap_width, theme::metrics().mixer_fader_cap_height),
+    );
     p.rect_filled(cap, 2.0, theme::pal().track_header);
     p.rect_stroke(cap, 2.0, egui::Stroke::new(1.5, cap_col), egui::StrokeKind::Inside);
     p.line_segment(
@@ -485,7 +494,7 @@ fn console_fader_ui(ui: &mut egui::Ui, pos: &mut f32, height: f32, cap_col: egui
 
 /// A tall vertical peak meter bar from `FLOOR_DB` to +6 dB with dB ticks beside it.
 fn meter_ui(ui: &mut egui::Ui, peak_db: f32, audible: bool, height: f32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(38.0, height), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(theme::metrics().mixer_meter_strip_width, height), egui::Sense::hover());
     let bar = egui::Rect::from_min_max(egui::pos2(rect.left() + 2.0, rect.top() + 8.0), egui::pos2(rect.left() + 14.0, rect.bottom() - 8.0));
     let p = ui.painter();
     p.rect_filled(bar, 1.0, theme::pal().black);
@@ -511,7 +520,7 @@ fn meter_ui(ui: &mut egui::Ui, peak_db: f32, audible: bool, height: f32) {
             egui::pos2(bar.right() + 6.0, y),
             egui::Align2::LEFT_CENTER,
             format!("{db:.0}"),
-            egui::FontId::monospace(8.5),
+            egui::FontId::monospace(theme::metrics().text_8_5),
             theme::pal().text_faint,
         );
     }

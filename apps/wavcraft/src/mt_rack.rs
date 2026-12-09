@@ -132,7 +132,7 @@ impl MtRackState {
                             .add_enabled(
                                 has_fx,
                                 egui::Button::new(egui::RichText::new(if active { "I" } else { "O" }).small().color(led_fg))
-                                    .min_size(vec2(18.0, 18.0))
+                                    .min_size(vec2(theme::metrics().mt_rack_power_size, theme::metrics().mt_rack_power_size))
                                     .fill(led_fill),
                             )
                             .on_hover_text("Toggle track insert bypass")
@@ -256,7 +256,7 @@ impl MtRackState {
                     ui.add(egui::Slider::new(&mut self.clip_rack.mix_pct, 0.0..=100.0).suffix(" %").clamping(egui::SliderClamping::Always));
                     ui.end_row();
                 });
-                ui.add_space(4.0);
+                ui.add_space(theme::metrics().space_s);
                 ui.horizontal(|ui| {
                     let pwr_fill = if self.clip_rack.power { pal.ok } else { pal.button_off };
                     let pwr_fg = if self.clip_rack.power { pal.white } else { pal.text_dim };
@@ -287,7 +287,7 @@ impl MtRackState {
         }
 
         if !self.note.is_empty() {
-            ui.add_space(2.0);
+            ui.add_space(theme::metrics().space_xs);
             ui.weak(&self.note);
         }
         session_edited
@@ -375,7 +375,7 @@ impl MtRackState {
                 let Some(Some(ins)) = tr.mixer.inserts.get_mut(ed.slot) else { return };
                 if info.id == "eq_7band" || info.id == "eq_1band" {
                     draw_insert_eq_graph(ui, info, ins);
-                    ui.add_space(6.0);
+                    ui.add_space(theme::metrics().space_6);
                 }
                 egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
                     egui::Grid::new(("mt_insert_params", ed.track.0, ed.slot)).num_columns(2).spacing([10.0, 5.0]).show(ui, |ui| {
@@ -392,7 +392,7 @@ impl MtRackState {
                         }
                     });
                 });
-                ui.add_space(6.0);
+                ui.add_space(theme::metrics().space_6);
                 ui.separator();
                 ui.horizontal(|ui| {
                     let pal = theme::pal();
@@ -461,7 +461,7 @@ fn draw_plugin_param(ui: &mut Ui, p: &ParamInfo, val: &mut f32) {
 
 fn draw_insert_eq_graph(ui: &mut Ui, info: &PluginInfo, ins: &Insert) {
     let pal = theme::pal();
-    let (rect, _) = ui.allocate_exact_size(vec2(380.0, 140.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(theme::metrics().mt_rack_curve_width, theme::metrics().mt_rack_curve_height), Sense::hover());
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 0.0, pal.background);
     p.rect_stroke(rect, 0.0, Stroke::new(1.0, pal.divider), StrokeKind::Inside);
@@ -480,7 +480,7 @@ fn draw_insert_eq_graph(ui: &mut Ui, info: &PluginInfo, ins: &Insert) {
     for db in [-12.0, 0.0, 12.0] {
         let y = y_of(db);
         p.line_segment([pos2(rect.left(), y), pos2(rect.right(), y)], Stroke::new(1.0, if db == 0.0 { pal.divider } else { pal.hairline }));
-        p.text(pos2(rect.left() + 3.0, y), Align2::LEFT_BOTTOM, format!("{db:+.0}"), FontId::monospace(9.0), pal.canvas_text);
+        p.text(pos2(rect.left() + 3.0, y), Align2::LEFT_BOTTOM, format!("{db:+.0}"), FontId::monospace(theme::metrics().text_9), pal.canvas_text);
     }
     for hz in [100.0_f32, 1000.0, 10_000.0] {
         let t = (hz / 20.0).ln() / (20_000.0_f32 / 20.0).ln();

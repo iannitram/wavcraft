@@ -27,14 +27,23 @@ use wavcraft_core::multitrack::soundcraft_model::{
 use wavcraft_core::multitrack::{AudioType, ClipProps, MtError, Multitrack, VideoMeta, bit_depth_from_bits, bits_of, parse_track_format};
 use wavcraft_core::{session_file, sesx};
 
-const HEADER_W: f32 = 246.0;
-const ROW_H: f32 = 96.0;
+/// The track-header column's width (`theme::metrics().multitrack_header_width`).
+fn header_w() -> f32 {
+    theme::metrics().multitrack_header_width
+}
+/// A track's height before it is resized (`theme::metrics().multitrack_row_height`).
+fn row_h() -> f32 {
+    theme::metrics().multitrack_row_height
+}
 /// The shortest a track gets: one row of header (name, M, S, R, I), as Audition's smallest.
 const MIN_ROW_H: f32 = 40.0;
 const MAX_ROW_H: f32 = 480.0;
 /// The height of one row of track-header controls, spacing included.
 const HEADER_ROW_H: f32 = 22.0;
-const RULER_H: f32 = 22.0;
+/// The time ruler's height (`theme::metrics().multitrack_ruler_height`).
+fn ruler_h() -> f32 {
+    theme::metrics().multitrack_ruler_height
+}
 const HSCROLL_H: f32 = 12.0;
 const SNAP_PX: f32 = 8.0;
 const PEAK_BINS_PER_SEC: f32 = 250.0;
@@ -1025,7 +1034,7 @@ impl MtView {
             if lane.contains(pointer) { wheel::WheelZone::TrackLanes } else { wheel::WheelZone::TrackHeaders }
         } else if let Some(canvas) = self.last_canvas_rect.filter(|r| r.contains(pointer)) {
             // A bus or the master row, or below the last track: the header column is the left one.
-            let header_right = self.last_rows.first().map_or(canvas.left() + HEADER_W, |(_, r, _)| r.left() + HEADER_W);
+            let header_right = self.last_rows.first().map_or(canvas.left() + header_w(), |(_, r, _)| r.left() + header_w());
             if pointer.x < header_right { wheel::WheelZone::TrackHeaders } else { wheel::WheelZone::TrackLanes }
         } else {
             return;
@@ -1036,7 +1045,7 @@ impl MtView {
                 let old = self.px_per_sec.max(1.0);
                 let new = (old * f as f32).clamp(4.0, 600.0);
                 // Keep the time under the pointer (the navigator: the middle of the view) pinned.
-                let lane_left = self.last_ruler_rect.map_or(pointer.x, |r| r.left() + HEADER_W);
+                let lane_left = self.last_ruler_rect.map_or(pointer.x, |r| r.left() + header_w());
                 let anchor_x = if zone == wheel::WheelZone::Navigator { lane_left + self.last_lane_width * 0.5 } else { pointer.x };
                 let rel_x = (anchor_x - lane_left).max(0.0);
                 let t = (rel_x + self.scroll_x) / old;
@@ -1053,7 +1062,7 @@ impl MtView {
                 ids.extend(self.mt.as_ref().map(Multitrack::bus_track_ids).unwrap_or_default());
                 let (mut before, mut after) = (0.0_f32, 0.0_f32);
                 for id in ids {
-                    let h = self.track_heights.get(&id).copied().unwrap_or(ROW_H).clamp(MIN_ROW_H, MAX_ROW_H);
+                    let h = self.track_heights.get(&id).copied().unwrap_or(row_h()).clamp(MIN_ROW_H, MAX_ROW_H);
                     let next = (h * f).clamp(MIN_ROW_H, MAX_ROW_H);
                     self.track_heights.insert(id, next);
                     (before, after) = (before + h, after + next);
@@ -1205,7 +1214,8 @@ impl MtView {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     cancel = ui.button("Cancel").clicked();
                     let named = !d.name.trim().is_empty();
-                    create |= ui.add_enabled(named, egui::Button::new("OK").min_size(egui::vec2(64.0, 0.0))).clicked();
+                    create |=
+                        ui.add_enabled(named, egui::Button::new("OK").min_size(egui::vec2(theme::metrics().preferences_ok_width, 0.0))).clicked();
                 });
             },
         );
@@ -1495,8 +1505,8 @@ impl MtView {
         });
 
         ui.separator();
-        let avail_w = ui.available_width().max(HEADER_W + 120.0);
-        let avail_lane_w = (avail_w - HEADER_W).max(120.0);
+        let avail_w = ui.available_width().max(header_w() + 120.0);
+        let avail_lane_w = (avail_w - header_w()).max(120.0);
         self.last_lane_width = avail_lane_w;
 
         let content_w = (total_secs as f32 * self.px_per_sec).max(avail_lane_w);
@@ -1522,10 +1532,10 @@ impl MtView {
         let ph_samples = if self.transport.is_playing() { self.transport.position() } else { mt.session.edit.playhead };
 
         // Pinned Time Ruler above the tracks (header column pinned left; time ticks scroll by -scroll_x).
-        let (rr, ruler_resp) = ui.allocate_exact_size(vec2(avail_w, RULER_H), Sense::click_and_drag());
+        let (rr, ruler_resp) = ui.allocate_exact_size(vec2(avail_w, ruler_h()), Sense::click_and_drag());
         self.last_ruler_rect = Some(rr);
-        let ruler_hdr = Rect::from_min_size(rr.min, vec2(HEADER_W - 2.0, RULER_H));
-        let ruler_lane = Rect::from_min_size(pos2(rr.left() + HEADER_W, rr.top()), vec2(avail_lane_w, RULER_H));
+        let ruler_hdr = Rect::from_min_size(rr.min, vec2(header_w() - theme::metrics().space_xs, ruler_h()));
+        let ruler_lane = Rect::from_min_size(pos2(rr.left() + header_w(), rr.top()), vec2(avail_lane_w, ruler_h()));
         let ruler_p = ui.painter_at(rr);
         ruler_p.rect_filled(rr, 0.0, theme::pal().ruler);
         ruler_p.line_segment([pos2(rr.left(), rr.bottom()), pos2(rr.right(), rr.bottom())], Stroke::new(1.0, theme::pal().divider));
@@ -1534,7 +1544,7 @@ impl MtView {
             pos2(ruler_hdr.left() + 8.0, ruler_hdr.center().y),
             egui::Align2::LEFT_CENTER,
             "Tracks",
-            egui::FontId::proportional(11.0),
+            egui::FontId::proportional(theme::metrics().text_small),
             theme::pal().text_dim,
         );
 
@@ -1575,7 +1585,7 @@ impl MtView {
                     pos2(x + 4.0, ruler_lane.top() + 3.0),
                     egui::Align2::LEFT_TOP,
                     format_mt_time(s),
-                    egui::FontId::monospace(10.0),
+                    egui::FontId::monospace(theme::metrics().text_10),
                     theme::pal().text_dim,
                 );
             }
@@ -1604,7 +1614,13 @@ impl MtView {
                 );
             }
             rlp.line_segment([pos2(x0, ruler_lane.top()), pos2(x0, ruler_lane.bottom())], Stroke::new(1.5, mcol));
-            rlp.text(pos2(x0 + 3.0, ruler_lane.top() + 10.0), egui::Align2::LEFT_TOP, &m.name, egui::FontId::proportional(10.0), mcol);
+            rlp.text(
+                pos2(x0 + 3.0, ruler_lane.top() + 10.0),
+                egui::Align2::LEFT_TOP,
+                &m.name,
+                egui::FontId::proportional(theme::metrics().text_10),
+                mcol,
+            );
         }
         if let Some(r) = mt.punch.range {
             let band = Rect::from_min_max(pos2(xs(r.start), ruler_lane.top() + 12.0), pos2(xs(r.end), ruler_lane.bottom()));
@@ -1620,7 +1636,10 @@ impl MtView {
         }
         let ph_x = xs(ph_samples);
         if ph_x >= ruler_lane.left() - 6.0 && ph_x <= ruler_lane.right() + 6.0 {
-            let cap = Rect::from_center_size(pos2(ph_x, ruler_lane.bottom() - 5.0), vec2(9.0, 9.0));
+            let cap = Rect::from_center_size(
+                pos2(ph_x, ruler_lane.bottom() - 5.0),
+                vec2(theme::metrics().multitrack_playhead_cap, theme::metrics().multitrack_playhead_cap),
+            );
             rlp.rect_filled(cap, 2.0, theme::pal().accent);
         }
         if let Some(sg) = self.snap_guide {
@@ -1656,7 +1675,7 @@ impl MtView {
             .vertical_scroll_offset(self.scroll_y)
             .scroll_source(egui::scroll_area::ScrollSource { mouse_wheel: false, ..Default::default() });
         let scroll_out = area.show(ui, |ui| {
-            ui.spacing_mut().item_spacing = vec2(0.0, 1.0);
+            ui.spacing_mut().item_spacing = vec2(0.0, theme::metrics().line_width);
             for id in ids {
                 let Some(t) = mt.session.track(id) else { continue };
                 let is_bus = t.kind == TrackKind::Aux;
@@ -1683,10 +1702,10 @@ impl MtView {
                 let orig_arm = t.mixer.record_arm;
                 let mut arm = orig_arm;
                 let (fx_count, fx_first) = active_insert_summary(mt, id);
-                let row_h = self.track_heights.get(&id).copied().unwrap_or(ROW_H).clamp(MIN_ROW_H, MAX_ROW_H);
+                let row_h = self.track_heights.get(&id).copied().unwrap_or(row_h()).clamp(MIN_ROW_H, MAX_ROW_H);
                 let (row, _) = ui.allocate_exact_size(vec2(avail_w, row_h), Sense::hover());
-                let header = Rect::from_min_size(row.min, vec2(HEADER_W - 2.0, row_h));
-                let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(avail_lane_w, row_h));
+                let header = Rect::from_min_size(row.min, vec2(header_w() - theme::metrics().space_xs, row_h));
+                let lane = Rect::from_min_size(pos2(row.left() + header_w(), row.top()), vec2(avail_lane_w, row_h));
                 if !is_bus {
                     self.last_rows.push((id, row, lane));
                 }
@@ -1697,19 +1716,22 @@ impl MtView {
                 p.line_segment([pos2(row.left(), row.bottom()), pos2(row.right(), row.bottom())], Stroke::new(1.0, theme::pal().well));
                 p.line_segment([pos2(header.right(), row.top()), pos2(header.right(), row.bottom())], Stroke::new(2.0, theme::pal().well));
                 let colour = theme::rgb(r, g, b);
-                p.rect_filled(Rect::from_min_size(header.min, vec2(4.0, row_h)), 0.0, colour);
+                p.rect_filled(Rect::from_min_size(header.min, vec2(theme::metrics().space_s, row_h)), 0.0, colour);
 
                 // Pinned Track Header:
                 // Row 1: Track Name + square M (green) / S (amber) / R (red) / I (accent input monitor)
                 // Row 2: Vol (dB) + Pan + format badge + menu
                 // Row 3: Mode-specific I/O routing or fx summary
                 // Row 4: Read automation toggle
-                let mut h =
-                    ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 4.0))).layout(egui::Layout::top_down(egui::Align::Min)));
-                h.spacing_mut().item_spacing = vec2(3.0, 3.0);
+                let mut h = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(header.shrink2(vec2(theme::metrics().space_m, theme::metrics().space_s)))
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                h.spacing_mut().item_spacing = vec2(theme::metrics().space_3, theme::metrics().space_3);
                 h.horizontal(|ui| {
                     if let Some((rid, text)) = self.rename.as_mut().filter(|(rid, _)| *rid == id) {
-                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(105.0));
+                        let resp = ui.add(egui::TextEdit::singleline(text).desired_width(theme::metrics().multitrack_track_name_width));
                         resp.request_focus();
                         let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
                         if enter {
@@ -2037,7 +2059,7 @@ impl MtView {
                 for (ci, c) in clips.iter().enumerate().filter(|(ci, _)| shown.get(*ci).copied().unwrap_or(false)) {
                     let x0 = lane.left() + (c.start as f64 / rate_hz) as f32 * pps - scroll_x;
                     let w = ((c.length as f64 / rate_hz) as f32 * pps).max(4.0);
-                    let cr = Rect::from_min_size(pos2(x0, lane.top() + 1.0), vec2(w, row_h - 2.0));
+                    let cr = Rect::from_min_size(pos2(x0, lane.top() + theme::metrics().line_width), vec2(w, row_h - theme::metrics().space_xs));
                     if cr.right() < lane.left() || cr.left() > lane.right() {
                         continue;
                     }
@@ -2154,18 +2176,18 @@ impl MtView {
                         header_text = format!("[Locked] {header_text}");
                     }
                     p.with_clip_rect(title_bar.intersect(lane)).text(
-                        title_bar.left_center() + vec2(4.0, 0.0),
+                        title_bar.left_center() + vec2(theme::metrics().space_s, 0.0),
                         egui::Align2::LEFT_CENTER,
                         header_text,
-                        egui::FontId::proportional(10.0),
+                        egui::FontId::proportional(theme::metrics().text_10),
                         theme::pal().text_strong,
                     );
                     if cr.width() > 64.0 {
                         p.with_clip_rect(title_bar.intersect(lane)).text(
-                            title_bar.right_center() - vec2(4.0, 0.0),
+                            title_bar.right_center() - vec2(theme::metrics().space_s, 0.0),
                             egui::Align2::RIGHT_CENTER,
                             "Pan",
-                            egui::FontId::proportional(9.5),
+                            egui::FontId::proportional(theme::metrics().text_9_5),
                             theme::pal().text_dim,
                         );
                     }
@@ -2174,7 +2196,7 @@ impl MtView {
                             pos2(body_rect.left() + 4.0, body_rect.bottom() - 2.0),
                             egui::Align2::LEFT_BOTTOM,
                             format!("{:+.1} dB", c.gain_db),
-                            egui::FontId::monospace(9.0),
+                            egui::FontId::monospace(theme::metrics().text_9),
                             theme::pal().white,
                         );
                     }
@@ -2415,7 +2437,7 @@ impl MtView {
                 {
                     let gx0 = xs((rd.focus_start + rd.target_delta).max(0));
                     let gw = ((rd.focus_len as f64 / rate_hz) as f32 * pps).max(6.0);
-                    let gr = Rect::from_min_size(pos2(gx0, lane.top() + 2.0), vec2(gw, row_h - 4.0));
+                    let gr = Rect::from_min_size(pos2(gx0, lane.top() + theme::metrics().space_xs), vec2(gw, row_h - theme::metrics().space_s));
                     p.rect_filled(gr, 2.0, theme::pal().accent_fill);
                     p.rect_stroke(gr, 2.0, Stroke::new(2.0, theme::pal().accent), StrokeKind::Inside);
                 }
@@ -2453,16 +2475,19 @@ impl MtView {
                 let (mut mute, mut vol) = (orig_mute, orig_vol);
                 let master_h = 56.0;
                 let (row, _) = ui.allocate_exact_size(vec2(avail_w, master_h), Sense::hover());
-                let header = Rect::from_min_size(row.min, vec2(HEADER_W - 2.0, master_h));
-                let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(avail_lane_w, master_h));
+                let header = Rect::from_min_size(row.min, vec2(header_w() - theme::metrics().space_xs, master_h));
+                let lane = Rect::from_min_size(pos2(row.left() + header_w(), row.top()), vec2(avail_lane_w, master_h));
                 let p = ui.painter();
                 p.rect_filled(header, 0.0, theme::pal().track_header_idle);
                 p.rect_filled(lane, 0.0, theme::pal().track_lane);
-                p.rect_filled(Rect::from_min_size(header.min, vec2(4.0, master_h)), 0.0, theme::pal().accent);
+                p.rect_filled(Rect::from_min_size(header.min, vec2(theme::metrics().space_s, master_h)), 0.0, theme::pal().accent);
                 ui.painter_at(lane).line_segment([pos2(ph_x, lane.top()), pos2(ph_x, lane.bottom())], Stroke::new(1.5, theme::pal().alert));
-                let mut h =
-                    ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 4.0))).layout(egui::Layout::top_down(egui::Align::Min)));
-                h.spacing_mut().item_spacing = vec2(6.0, 3.0);
+                let mut h = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(header.shrink2(vec2(theme::metrics().space_m, theme::metrics().space_s)))
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                h.spacing_mut().item_spacing = vec2(theme::metrics().space_6, theme::metrics().space_3);
                 h.horizontal(|ui| {
                     ui.label(egui::RichText::new("Master").strong());
                     ui.weak(label);
@@ -2556,7 +2581,7 @@ impl MtView {
 
         // Sleek horizontal timeline scrollbar pinned beneath the lanes (headers stay fixed).
         let (hrow, hresp) = ui.allocate_exact_size(vec2(avail_w, HSCROLL_H), Sense::click_and_drag());
-        let hbar = Rect::from_min_size(pos2(hrow.left() + HEADER_W, hrow.top()), vec2(avail_lane_w, HSCROLL_H));
+        let hbar = Rect::from_min_size(pos2(hrow.left() + header_w(), hrow.top()), vec2(avail_lane_w, HSCROLL_H));
         let hp = ui.painter_at(hrow);
         hp.rect_filled(hrow, 0.0, theme::pal().well);
         hp.rect_filled(hbar, 0.0, theme::pal().track_lane);
@@ -2564,7 +2589,8 @@ impl MtView {
             let thumb_w = ((avail_lane_w / content_w) * hbar.width()).clamp(24.0, hbar.width());
             let frac = (self.scroll_x / max_scroll_x).clamp(0.0, 1.0);
             let thumb_x = hbar.left() + frac * (hbar.width() - thumb_w);
-            let thumb = Rect::from_min_size(pos2(thumb_x, hbar.top() + 2.0), vec2(thumb_w, HSCROLL_H - 4.0));
+            let thumb =
+                Rect::from_min_size(pos2(thumb_x, hbar.top() + theme::metrics().space_xs), vec2(thumb_w, HSCROLL_H - theme::metrics().space_s));
             hp.rect_filled(thumb, 3.0, if hresp.hovered() || hresp.dragged() { theme::pal().accent } else { theme::pal().divider });
             if (hresp.clicked() || hresp.dragged())
                 && let Some(pt) = hresp.interact_pointer_pos()
@@ -2914,15 +2940,17 @@ impl MtView {
                 ui.end_row();
                 ui.label("Original tempo");
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut f.bpm).desired_width(70.0).hint_text("BPM"));
+                    ui.add(egui::TextEdit::singleline(&mut f.bpm).desired_width(theme::metrics().text_field_small_width).hint_text("BPM"));
                     ui.add_enabled(false, egui::Button::new("Detect")).on_disabled_hover_text("Detecting the tempo from the audio comes later");
                 });
                 ui.end_row();
                 ui.label("Beats");
-                ui.add(egui::TextEdit::singleline(&mut f.beats).desired_width(70.0));
+                ui.add(egui::TextEdit::singleline(&mut f.beats).desired_width(theme::metrics().text_field_small_width));
                 ui.end_row();
                 ui.label("Key");
-                ui.add(egui::TextEdit::singleline(&mut f.key).desired_width(90.0).hint_text("optional, e.g. A minor"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut f.key).desired_width(theme::metrics().text_field_mid_width).hint_text("optional, e.g. A minor"),
+                );
                 ui.end_row();
             });
             ui.horizontal(|ui| {
@@ -3481,12 +3509,16 @@ fn automation_row(
     failure: &mut Option<String>,
 ) {
     let Some(param) = lanes.get(&id).cloned() else { return };
-    let (row, _) = ui.allocate_exact_size(vec2(avail_w, ROW_H), Sense::hover());
-    let header = Rect::from_min_size(row.min, vec2(HEADER_W - 4.0, ROW_H));
-    let lane = Rect::from_min_size(pos2(row.left() + HEADER_W, row.top()), vec2(avail_lane_w, ROW_H));
+    let (row, _) = ui.allocate_exact_size(vec2(avail_w, row_h()), Sense::hover());
+    let header = Rect::from_min_size(row.min, vec2(header_w() - theme::metrics().space_s, row_h()));
+    let lane = Rect::from_min_size(pos2(row.left() + header_w(), row.top()), vec2(avail_lane_w, row_h()));
     ui.painter().rect_filled(header, 3.0, theme::pal().track_header);
     ui.painter().rect_filled(lane, 0.0, theme::pal().track_lane);
-    let mut h = ui.new_child(egui::UiBuilder::new().max_rect(header.shrink2(vec2(8.0, 3.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+    let mut h = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(header.shrink2(vec2(theme::metrics().space_m, theme::metrics().space_3)))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
     let mut choice = param.clone();
     h.horizontal(|ui| {
         ui.weak("Lane");
@@ -3516,11 +3548,11 @@ fn automation_row(
     let (lo, hi) = display_range(&param);
     let rate = f64::from(mt.rate());
     let to_pos = |t: f64, v: f32| {
-        pos2(lane.left() + t as f32 * px_per_sec - scroll_x, lane.bottom() - 4.0 - ((v.clamp(lo, hi) - lo) / (hi - lo)) * (ROW_H - 8.0))
+        pos2(lane.left() + t as f32 * px_per_sec - scroll_x, lane.bottom() - 4.0 - ((v.clamp(lo, hi) - lo) / (hi - lo)) * (row_h() - 8.0))
     };
     let from_pos = |p: egui::Pos2| {
         let t = f64::from(((p.x - lane.left() + scroll_x) / px_per_sec).max(0.0));
-        let v = lo + ((lane.bottom() - 4.0 - p.y) / (ROW_H - 8.0)).clamp(0.0, 1.0) * (hi - lo);
+        let v = lo + ((lane.bottom() - 4.0 - p.y) / (row_h() - 8.0)).clamp(0.0, 1.0) * (hi - lo);
         (t, v)
     };
     let pts: Vec<egui::Pos2> =
@@ -3562,7 +3594,13 @@ fn automation_row(
     let (zero_v, zero_label) = if param == AutoParam::Volume { (0.0, "0 dB") } else { (0.0, "centre") };
     let zy = to_pos(0.0, zero_v).y;
     p.line_segment([pos2(lane.left(), zy), pos2(lane.right(), zy)], Stroke::new(1.0, theme::pal().hairline));
-    p.text(pos2(lane.left() + 3.0, zy - 1.0), egui::Align2::LEFT_BOTTOM, zero_label, egui::FontId::monospace(9.0), theme::pal().text_faint);
+    p.text(
+        pos2(lane.left() + 3.0, zy - 1.0),
+        egui::Align2::LEFT_BOTTOM,
+        zero_label,
+        egui::FontId::monospace(theme::metrics().text_9),
+        theme::pal().text_faint,
+    );
     let line = theme::pal().marker;
     if let (Some(first), Some(last)) = (pts.first(), pts.last()) {
         let mut path = vec![pos2(lane.left(), first.y)];

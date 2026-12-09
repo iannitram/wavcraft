@@ -152,7 +152,7 @@ impl RackPanel {
     pub fn show(&mut self, ui: &mut egui::Ui, playing: bool, can_apply: bool) {
         // Top row: Presets selector & Save/Load/Delete.
         ui.horizontal_wrapped(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(82.0).hint_text("preset"));
+            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(theme::metrics().rack_preset_name_width).hint_text("preset"));
             if ui.small_button("Save rack").on_hover_text("Save current rack as preset").clicked() {
                 self.note = self.preset_cmd("save", RACK, &self.name.clone(), &mut None);
             }
@@ -204,7 +204,7 @@ impl RackPanel {
             ui.add(egui::Slider::new(&mut self.config.mix_pct, 0.0..=100.0).suffix(" %").clamping(egui::SliderClamping::Always));
             ui.end_row();
         });
-        ui.add_space(4.0);
+        ui.add_space(theme::metrics().space_s);
         ui.horizontal(|ui| {
             let pwr_fill = if self.config.power { theme::pal().ok } else { theme::pal().button_off };
             let pwr_fg = if self.config.power { theme::pal().white } else { theme::pal().text_dim };

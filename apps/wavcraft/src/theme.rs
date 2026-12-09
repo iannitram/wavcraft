@@ -579,6 +579,38 @@ pub struct Metrics {
     pub workbench_transport_height: f32,
     pub workbench_timecode_size: f32,
     pub workbench_mt_nav_height: f32,
+    /// Half-point text sizes and extra spacing used by the Mixer, Parametric EQ and Multitrack.
+    pub text_8_5: f32,
+    pub text_9_5: f32,
+    pub text_10_5: f32,
+    pub space_5: f32,
+    pub space_14: f32,
+    pub space_16: f32,
+    /// Console Mixer: fader width, fader cap size, meter strip width and the track-colour bar.
+    pub mixer_fader_width: f32,
+    pub mixer_fader_cap_width: f32,
+    pub mixer_fader_cap_height: f32,
+    pub mixer_meter_strip_width: f32,
+    pub mixer_colour_bar_height: f32,
+    /// Multitrack Effects Rack: power switch size and the EQ curve's size.
+    pub mt_rack_power_size: f32,
+    pub mt_rack_curve_width: f32,
+    pub mt_rack_curve_height: f32,
+    /// Multitrack: playhead cap size and the track-name field's width.
+    pub multitrack_playhead_cap: f32,
+    pub multitrack_track_name_width: f32,
+    /// Parametric EQ window: preset name field, gap before the gain fader, Close/Apply button
+    /// size, gain-slider inset and band on/off switch size.
+    pub eq_preset_name_width: f32,
+    pub eq_gain_gap: f32,
+    pub eq_button_width: f32,
+    pub eq_button_height: f32,
+    pub eq_gain_slider_inset: f32,
+    pub eq_band_switch_width: f32,
+    pub eq_band_switch_height: f32,
+    /// Effects Rack preset name field and the marker name field's widths.
+    pub rack_preset_name_width: f32,
+    pub marker_name_width: f32,
 }
 
 /// The sizes as drawn with Large controls off.
@@ -652,9 +684,9 @@ pub const DEFAULT_METRICS: Metrics = Metrics {
     mixer_meter_width: 12.0,
     mixer_meter_height: 120.0,
     finding_row_height: 28.0,
-    multitrack_header_width: 230.0,
-    multitrack_row_height: 64.0,
-    multitrack_ruler_height: 20.0,
+    multitrack_header_width: 246.0,
+    multitrack_row_height: 96.0,
+    multitrack_ruler_height: 22.0,
     multitrack_clip_tag_height: 14.0,
     workbench_left_width: 268.0,
     workbench_bottom_height: 92.0,
@@ -662,6 +694,31 @@ pub const DEFAULT_METRICS: Metrics = Metrics {
     workbench_transport_height: 32.0,
     workbench_timecode_size: 20.0,
     workbench_mt_nav_height: 28.0,
+    text_8_5: 8.5,
+    text_9_5: 9.5,
+    text_10_5: 10.5,
+    space_5: 5.0,
+    space_14: 14.0,
+    space_16: 16.0,
+    mixer_fader_width: 42.0,
+    mixer_fader_cap_width: 16.0,
+    mixer_fader_cap_height: 22.0,
+    mixer_meter_strip_width: 38.0,
+    mixer_colour_bar_height: 5.0,
+    mt_rack_power_size: 18.0,
+    mt_rack_curve_width: 380.0,
+    mt_rack_curve_height: 140.0,
+    multitrack_playhead_cap: 9.0,
+    multitrack_track_name_width: 105.0,
+    eq_preset_name_width: 130.0,
+    eq_gain_gap: 120.0,
+    eq_button_width: 68.0,
+    eq_button_height: 22.0,
+    eq_gain_slider_inset: 18.0,
+    eq_band_switch_width: 34.0,
+    eq_band_switch_height: 20.0,
+    rack_preset_name_width: 82.0,
+    marker_name_width: 220.0,
 };
 
 /// The least size of a touch target with Large controls on (M4).
@@ -925,7 +982,7 @@ mod tests {
         assert_eq!((m.meter_panel_height, m.mixer_meter_width, m.mixer_meter_height, m.finding_row_height), (54.0, 12.0, 120.0, 28.0));
         assert_eq!(
             (m.multitrack_header_width, m.multitrack_row_height, m.multitrack_ruler_height, m.multitrack_clip_tag_height),
-            (230.0, 64.0, 20.0, 14.0)
+            (246.0, 96.0, 22.0, 14.0)
         );
         let all = [
             m.nav_height,
@@ -1001,6 +1058,31 @@ mod tests {
             m.multitrack_row_height,
             m.multitrack_ruler_height,
             m.multitrack_clip_tag_height,
+            m.text_8_5,
+            m.text_9_5,
+            m.text_10_5,
+            m.space_5,
+            m.space_14,
+            m.space_16,
+            m.mixer_fader_width,
+            m.mixer_fader_cap_width,
+            m.mixer_fader_cap_height,
+            m.mixer_meter_strip_width,
+            m.mixer_colour_bar_height,
+            m.mt_rack_power_size,
+            m.mt_rack_curve_width,
+            m.mt_rack_curve_height,
+            m.multitrack_playhead_cap,
+            m.multitrack_track_name_width,
+            m.eq_preset_name_width,
+            m.eq_gain_gap,
+            m.eq_button_width,
+            m.eq_button_height,
+            m.eq_gain_slider_inset,
+            m.eq_band_switch_width,
+            m.eq_band_switch_height,
+            m.rack_preset_name_width,
+            m.marker_name_width,
         ];
         assert!(all.iter().all(|v| *v > 0.0), "every size is above 0: {all:?}");
         let _guard = SET_LOCK.lock().unwrap_or_else(|e| e.into_inner());

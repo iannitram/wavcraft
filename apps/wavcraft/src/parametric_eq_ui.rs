@@ -170,7 +170,7 @@ pub fn show(
                     state.favorite = !state.favorite;
                 }
                 if state.save_popup {
-                    ui.add(egui::TextEdit::singleline(preset_name).desired_width(130.0).hint_text("Preset name"));
+                    ui.add(egui::TextEdit::singleline(preset_name).desired_width(theme::metrics().eq_preset_name_width).hint_text("Preset name"));
                     if ui.small_button("OK").clicked() && !preset_name.trim().is_empty() {
                         state.active_preset = preset_name.trim().to_string();
                         preset_action = Some(PeqPresetAction::Save);
@@ -178,29 +178,29 @@ pub fn show(
                     }
                 }
             });
-            ui.add_space(4.0);
+            ui.add_space(theme::metrics().space_s);
             ui.separator();
-            ui.add_space(4.0);
+            ui.add_space(theme::metrics().space_s);
 
             // 2. Main row: Left vertical Master Gain fader + Center frequency-response graph.
             let range_96 = values[peq::RANGE_96] >= 0.5;
             let max_db = if range_96 { 48.0 } else { 15.0 };
             ui.horizontal(|ui| {
                 draw_gain_fader(ui, &mut values[peq::MASTER_GAIN]);
-                ui.add_space(4.0);
+                ui.add_space(theme::metrics().space_s);
                 draw_response_graph(ui, values, state, max_db);
             });
-            ui.add_space(6.0);
+            ui.add_space(theme::metrics().space_6);
 
             // 3. Per-band 9-column control matrix (HP | L | 1 | 2 | 3 | 4 | 5 | H | LP).
             draw_band_table(ui, values);
-            ui.add_space(6.0);
+            ui.add_space(theme::metrics().space_6);
             ui.separator();
-            ui.add_space(4.0);
+            ui.add_space(theme::metrics().space_s);
 
             // 4. Options row: Constant Q / Width | Ultra-Quiet | Range 30 dB / 96 dB.
             ui.horizontal(|ui| {
-                ui.add_space(120.0);
+                ui.add_space(theme::metrics().eq_gain_gap);
                 ui.label(egui::RichText::new("Constant:").color(pal.text_dim));
                 let mut const_w = values[peq::CONSTANT_WIDTH] >= 0.5;
                 if ui.radio(!const_w, "Q").clicked() {
@@ -211,13 +211,13 @@ pub fn show(
                 }
                 values[peq::CONSTANT_WIDTH] = if const_w { 1.0 } else { 0.0 };
 
-                ui.add_space(16.0);
+                ui.add_space(theme::metrics().space_16);
                 let mut uq = values[peq::ULTRA_QUIET] >= 0.5;
                 if ui.checkbox(&mut uq, "Ultra-Quiet").on_hover_text("Use 64-bit floating-point filter precision").changed() {
                     values[peq::ULTRA_QUIET] = if uq { 1.0 } else { 0.0 };
                 }
 
-                ui.add_space(16.0);
+                ui.add_space(theme::metrics().space_16);
                 ui.label(egui::RichText::new("Range:").color(pal.text_dim));
                 let mut r96 = values[peq::RANGE_96] >= 0.5;
                 if ui.radio(!r96, "30 dB").clicked() {
@@ -229,13 +229,13 @@ pub fn show(
                 values[peq::RANGE_96] = if r96 { 1.0 } else { 0.0 };
             });
 
-            ui.add_space(6.0);
+            ui.add_space(theme::metrics().space_6);
             ui.separator();
-            ui.add_space(4.0);
+            ui.add_space(theme::metrics().space_s);
 
             // 5. Footer: In/Out info + Power, Preview, Loop, Reset, Apply, Close.
             ui.label(egui::RichText::new("In: L, R | Out: L, R").small().color(pal.text_dim));
-            ui.add_space(2.0);
+            ui.add_space(theme::metrics().space_xs);
             ui.horizontal(|ui| {
                 let power_on = values[peq::POWER] >= 0.5;
                 let pwr_fill = if power_on { pal.ok } else { pal.button_off };
@@ -274,16 +274,22 @@ pub fn show(
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new("Close").min_size(vec2(68.0, 22.0))).clicked() {
+                    if ui
+                        .add(egui::Button::new("Close").min_size(vec2(theme::metrics().eq_button_width, theme::metrics().eq_button_height)))
+                        .clicked()
+                    {
                         answer = Some(Answer::Cancel);
                     }
-                    if ui.add(egui::Button::new("Apply").min_size(vec2(68.0, 22.0))).clicked() {
+                    if ui
+                        .add(egui::Button::new("Apply").min_size(vec2(theme::metrics().eq_button_width, theme::metrics().eq_button_height)))
+                        .clicked()
+                    {
                         answer = Some(Answer::Ok);
                     }
                 });
             });
             if !note.is_empty() {
-                ui.add_space(2.0);
+                ui.add_space(theme::metrics().space_xs);
                 ui.label(egui::RichText::new(note).small().color(pal.text_dim));
             }
         });
@@ -300,10 +306,10 @@ fn draw_gain_fader(ui: &mut Ui, gain_db: &mut f64) {
     ui.vertical(|ui| {
         ui.set_width(GAIN_W);
         ui.horizontal(|ui| {
-            ui.add_space(14.0);
+            ui.add_space(theme::metrics().space_14);
             ui.label(egui::RichText::new("Gain").color(pal.text_dim));
         });
-        let (rect, resp) = ui.allocate_exact_size(vec2(GAIN_W, GRAPH_H - 18.0), Sense::click_and_drag());
+        let (rect, resp) = ui.allocate_exact_size(vec2(GAIN_W, GRAPH_H - theme::metrics().eq_gain_slider_inset), Sense::click_and_drag());
         let p = ui.painter_at(rect);
         let track_x = rect.right() - 16.0;
         let top_y = rect.top() + 10.0;
@@ -315,7 +321,7 @@ fn draw_gain_fader(ui: &mut Ui, gain_db: &mut f64) {
         for tick in [40, 20, 0, -20, -40, -60, -80] {
             let y = y_of(f64::from(tick));
             p.line_segment([pos2(track_x - 5.0, y), pos2(track_x + 5.0, y)], Stroke::new(1.0, pal.divider));
-            p.text(pos2(track_x - 8.0, y), Align2::RIGHT_CENTER, format!("{tick}"), FontId::monospace(9.5), pal.text_dim);
+            p.text(pos2(track_x - 8.0, y), Align2::RIGHT_CENTER, format!("{tick}"), FontId::monospace(theme::metrics().text_9_5), pal.text_dim);
         }
         if (resp.clicked() || resp.dragged())
             && let Some(pos) = resp.interact_pointer_pos()
@@ -330,9 +336,9 @@ fn draw_gain_fader(ui: &mut Ui, gain_db: &mut f64) {
         p.circle_filled(pos2(track_x, thumb_y), 6.0, pal.well);
         p.circle_stroke(pos2(track_x, thumb_y), 6.0, Stroke::new(2.0, if resp.hovered() || resp.dragged() { pal.accent } else { pal.text }));
 
-        ui.add_space(2.0);
+        ui.add_space(theme::metrics().space_xs);
         ui.horizontal(|ui| {
-            ui.add_space(4.0);
+            ui.add_space(theme::metrics().space_s);
             let dv = ui.add(egui::DragValue::new(gain_db).speed(0.2).range(-80.0..=40.0).fixed_decimals(1).suffix(" dB"));
             if dv.double_clicked() {
                 *gain_db = 0.0;
@@ -370,11 +376,11 @@ fn draw_response_graph(ui: &mut Ui, values: &mut [f64], state: &mut PeqUiState, 
         p.line_segment([pos2(plot.left(), y), pos2(plot.right(), y)], Stroke::new(1.0, col));
         g += minor_step;
     }
-    p.text(pos2(plot.right() + 14.0, plot.top() + 2.0), Align2::CENTER_TOP, "dB", FontId::proportional(9.5), pal.text_dim);
+    p.text(pos2(plot.right() + 14.0, plot.top() + 2.0), Align2::CENTER_TOP, "dB", FontId::proportional(theme::metrics().text_9_5), pal.text_dim);
     for &t in db_ticks {
         let y = db_to_y(t, max_db, plot);
         p.line_segment([pos2(plot.right(), y), pos2(plot.right() + 4.0, y)], Stroke::new(1.0, pal.divider));
-        p.text(pos2(plot.right() + 7.0, y), Align2::LEFT_CENTER, format!("{t:.0}"), FontId::monospace(9.5), pal.text_dim);
+        p.text(pos2(plot.right() + 7.0, y), Align2::LEFT_CENTER, format!("{t:.0}"), FontId::monospace(theme::metrics().text_9_5), pal.text_dim);
     }
 
     // Vertical log-frequency gridlines and bottom Hz axis labels.
@@ -416,7 +422,7 @@ fn draw_response_graph(ui: &mut Ui, values: &mut [f64], state: &mut PeqUiState, 
         if let Some(txt) = label {
             p.line_segment([pos2(x, plot.bottom()), pos2(x, plot.bottom() + 4.0)], Stroke::new(1.0, pal.divider));
             let text_col = if decade { pal.text } else { pal.text_dim };
-            p.text(pos2(x, plot.bottom() + 6.0), Align2::CENTER_TOP, txt, FontId::monospace(9.0), text_col);
+            p.text(pos2(x, plot.bottom() + 6.0), Align2::CENTER_TOP, txt, FontId::monospace(theme::metrics().text_9), text_col);
         }
     }
 
@@ -540,7 +546,13 @@ fn draw_response_graph(ui: &mut Ui, values: &mut [f64], state: &mut PeqUiState, 
         plot_p.rect_filled(sq, 1.0, pal.white);
         plot_p.rect_stroke(sq, 1.0, Stroke::new(1.0, if active { pal.accent } else { pal.black }), StrokeKind::Outside);
         let label_y = (pos.y - 12.0).max(plot.top() + 8.0);
-        plot_p.text(pos2(pos.x, label_y), Align2::CENTER_CENTER, label, FontId::proportional(10.5), if active { pal.accent } else { pal.white });
+        plot_p.text(
+            pos2(pos.x, label_y),
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(theme::metrics().text_10_5),
+            if active { pal.accent } else { pal.white },
+        );
     }
 }
 
@@ -666,7 +678,10 @@ fn band_toggle(ui: &mut Ui, label: &str, on: bool) -> bool {
 /// Miniature shelf shape toggle button (switches between 12 dB/oct and 6 dB/oct shelf slope).
 fn shelf_button(ui: &mut Ui, low: bool, gentle: bool, enabled: bool) -> bool {
     let pal = theme::pal();
-    let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 20.0), if enabled { Sense::click() } else { Sense::hover() });
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(theme::metrics().eq_band_switch_width, theme::metrics().eq_band_switch_height),
+        if enabled { Sense::click() } else { Sense::hover() },
+    );
     let p = ui.painter_at(rect);
     let fill = if !enabled {
         pal.track_header_idle
@@ -684,7 +699,7 @@ fn shelf_button(ui: &mut Ui, low: bool, gentle: bool, enabled: bool) -> bool {
     } else {
         pal.text
     };
-    let r = rect.shrink2(vec2(6.0, 5.0));
+    let r = rect.shrink2(vec2(theme::metrics().space_6, theme::metrics().space_5));
     let pts = if low {
         if gentle {
             vec![

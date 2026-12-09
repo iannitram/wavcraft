@@ -1338,7 +1338,7 @@ impl MtView {
                 let mut c32 = crate::theme::rgb(f.rgb[0], f.rgb[1], f.rgb[2]);
                 egui::color_picker::color_picker_color32(ui, &mut c32, egui::color_picker::Alpha::Opaque);
                 f.rgb = [c32.r(), c32.g(), c32.b()];
-                ui.add_space(4.0);
+                ui.add_space(crate::theme::metrics().space_s);
                 ui.horizontal_wrapped(|ui| {
                     for (name, rgb) in wavcraft_core::multitrack::track_info::palette() {
                         let col = crate::theme::rgb(rgb[0], rgb[1], rgb[2]);
@@ -1347,7 +1347,7 @@ impl MtView {
                         }
                     }
                 });
-                ui.add_space(4.0);
+                ui.add_space(crate::theme::metrics().space_s);
                 ui.horizontal(|ui| {
                     ok = ui.button("OK").clicked();
                     reset_track = ui.button("Track Color").clicked();
@@ -1372,7 +1372,7 @@ impl MtView {
         if let Some(mut f) = self.inline_rename.take() {
             let (mut keep, mut commit, mut cancel) = (true, false, false);
             egui::Window::new("Rename Clip").collapsible(false).resizable(false).open(&mut keep).show(ctx, |ui| {
-                let ed = ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(220.0));
+                let ed = ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(crate::theme::metrics().marker_name_width));
                 if f.focus {
                     ed.request_focus();
                     f.focus = false;
