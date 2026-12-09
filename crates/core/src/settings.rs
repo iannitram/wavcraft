@@ -103,6 +103,7 @@ const OLD_STUDIO: &str = "studio";
 const KEY_LAYOUT_STYLE: &str = "layout_style";
 const KEY_UI_ACCENT: &str = "ui_accent";
 const KEY_STARTUP_VIEW: &str = "startup_view";
+const KEY_FACE: &str = "face";
 const KEY_WAVE_COLOUR: &str = "waveform_colour";
 const KEY_BRIGHTNESS: &str = "ui_brightness";
 const KEY_LARGE_CONTROLS: &str = "large_controls";
@@ -129,7 +130,7 @@ pub const CACHE_MB_RANGE: std::ops::RangeInclusive<u64> = 64..=65_536;
 
 /// Every preference key, in the order the file lists them (`hidden_panels` belongs to the Window
 /// menu and is not one of them; `show_levels`, also a Window-menu switch, is kept here).
-pub const KEYS: [&str; 50] = [
+pub const KEYS: [&str; 51] = [
     KEY_SESSION_FOLDER,
     KEY_CUT_JOIN,
     KEY_EDGE,
@@ -160,6 +161,7 @@ pub const KEYS: [&str; 50] = [
     KEY_LAYOUT_STYLE,
     KEY_UI_ACCENT,
     KEY_STARTUP_VIEW,
+    KEY_FACE,
     KEY_WAVE_COLOUR,
     KEY_BRIGHTNESS,
     "color.waveform",
@@ -330,6 +332,15 @@ choice! {
     StartupView {
         Waveform = "waveform",
         Multitrack = "multitrack",
+    }
+}
+
+choice! {
+    /// The interface's face: the studio or the podcast.
+    Face {
+        /// The studio's look (the default).
+        Studio = "studio",
+        Podcast = "podcast",
     }
 }
 
@@ -613,6 +624,8 @@ pub struct Settings {
     pub layout_style: LayoutStyle,
     pub ui_accent: UiAccent,
     pub startup_view: StartupView,
+    /// The interface's face, studio or podcast (M1).
+    pub face: Face,
     pub waveform_colour: WaveColour,
     pub ui_brightness: f32,
     /// Large controls (M4): every button and handle grab at least 44 px, for touch. Off by default.
@@ -706,6 +719,7 @@ impl Default for Settings {
             layout_style: LayoutStyle::Standard,
             ui_accent: UiAccent::Blue,
             startup_view: StartupView::Waveform,
+            face: Face::Studio,
             waveform_colour: WaveColour::Green,
             ui_brightness: DEFAULT_BRIGHTNESS,
             large_controls: false,
@@ -958,6 +972,7 @@ impl Settings {
             KEY_LAYOUT_STYLE => self.layout_style.name().to_string(),
             KEY_UI_ACCENT => self.ui_accent.name().to_string(),
             KEY_STARTUP_VIEW => self.startup_view.name().to_string(),
+            KEY_FACE => self.face.name().to_string(),
             KEY_WAVE_COLOUR => self.waveform_colour.name().to_string(),
             KEY_BRIGHTNESS => self.ui_brightness.to_string(),
             KEY_SPEC_PALETTE => self.spec_palette.name().to_string(),
@@ -1100,6 +1115,7 @@ impl Settings {
             KEY_LAYOUT_STYLE => self.layout_style = choose(key, value, LayoutStyle::from_name, LayoutStyle::NAMES)?,
             KEY_UI_ACCENT => self.ui_accent = choose(key, value, UiAccent::from_name, UiAccent::NAMES)?,
             KEY_STARTUP_VIEW => self.startup_view = choose(key, value, StartupView::from_name, StartupView::NAMES)?,
+            KEY_FACE => self.face = choose(key, value, Face::from_name, Face::NAMES)?,
             KEY_WAVE_COLOUR => self.waveform_colour = choose(key, value, WaveColour::from_name, WaveColour::NAMES)?,
             KEY_BRIGHTNESS => self.ui_brightness = parse_range(key, value, MIN_BRIGHTNESS, MAX_BRIGHTNESS, "(1 is normal)")?,
             KEY_SPEC_PALETTE => self.spec_palette = choose(key, value, SpecPalette::from_name, SpecPalette::NAMES)?,
