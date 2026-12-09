@@ -54,9 +54,6 @@ pub struct ShortcutDialog {
     set_name: String,
 }
 
-/// Size of one key unit on the drawn keyboard, in points.
-const UNIT: f32 = 27.0;
-
 impl ShortcutDialog {
     /// Whether the next key press is meant for the dialog (the app must not run it as a command).
     pub fn capturing(&self) -> bool {
@@ -70,77 +67,83 @@ impl ShortcutDialog {
         if self.capturing {
             change = self.capture(ctx, keymap);
         }
-        egui::Window::new("Keyboard Shortcuts").open(&mut open).collapsible(false).default_width(460.0).show(ctx, |ui| {
-            if change.is_none() {
-                change = self.set_row(ui, sets, active);
-            }
-            ui.separator();
-            self.keyboard(ui, keymap, mac);
-            ui.separator();
-            ui.horizontal(|ui| {
-                ui.label("Search:");
-                ui.text_edit_singleline(&mut self.filter);
-            });
-            let needle = self.filter.trim().to_lowercase();
-            let on_key = self.key_filter.map(|k| keymap.commands_on_key(k));
-            egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
-                egui::Grid::new("shortcut_list").striped(true).num_columns(2).min_col_width(200.0).show(ui, |ui| {
-                    for command in listed(crate::v1::RELEASE) {
-                        let chords: Vec<String> = keymap.chords(command).map(|c| c.text(mac)).collect();
-                        let shown = if chords.is_empty() { "—".to_string() } else { chords.join(", ") };
-                        let hay = format!("{} {} {}", command.label(), command.name(), shown).to_lowercase();
-                        if !needle.is_empty() && !hay.contains(&needle) {
-                            continue;
+        egui::Window::new("Keyboard Shortcuts").open(&mut open).collapsible(false).default_width(theme::metrics().shortcut_editor_width).show(
+            ctx,
+            |ui| {
+                if change.is_none() {
+                    change = self.set_row(ui, sets, active);
+                }
+                ui.separator();
+                self.keyboard(ui, keymap, mac);
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.label("Search:");
+                    ui.text_edit_singleline(&mut self.filter);
+                });
+                let needle = self.filter.trim().to_lowercase();
+                let on_key = self.key_filter.map(|k| keymap.commands_on_key(k));
+                egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
+                    egui::Grid::new("shortcut_list").striped(true).num_columns(2).min_col_width(200.0).show(ui, |ui| {
+                        for command in listed(crate::v1::RELEASE) {
+                            let chords: Vec<String> = keymap.chords(command).map(|c| c.text(mac)).collect();
+                            let shown = if chords.is_empty() { "—".to_string() } else { chords.join(", ") };
+                            let hay = format!("{} {} {}", command.label(), command.name(), shown).to_lowercase();
+                            if !needle.is_empty() && !hay.contains(&needle) {
+                                continue;
+                            }
+                            if on_key.as_ref().is_some_and(|list| !list.contains(&command)) {
+                                continue;
+                            }
+                            if ui.selectable_label(self.selected == Some(command), command.label()).clicked() {
+                                self.selected = Some(command);
+                                self.capturing = false;
+                                self.pending = None;
+                                self.message = None;
+                            }
+                            ui.label(shown);
+                            ui.end_row();
                         }
-                        if on_key.as_ref().is_some_and(|list| !list.contains(&command)) {
-                            continue;
+                    });
+                });
+                ui.separator();
+                if let Some((p_command, p_chord, p_holder)) = self.pending.as_ref().map(|p| (p.command, p.chord, p.holder)) {
+                    ui.colored_label(theme::pal().caution, format!("{} is already assigned to {}.", p_chord.text(mac), p_holder.label()));
+                    ui.horizontal(|ui| {
+                        if ui.button(format!("Reassign to {}", p_command.label())).clicked() {
+                            change = Some(Change::Assign { command: p_command, chord: p_chord, reassign: true });
                         }
-                        if ui.selectable_label(self.selected == Some(command), command.label()).clicked() {
-                            self.selected = Some(command);
-                            self.capturing = false;
+                        if ui.button("Cancel").clicked() {
                             self.pending = None;
+                        }
+                    });
+                } else if self.capturing {
+                    ui.label("Press the new key combination (Esc cancels)…");
+                } else {
+                    ui.horizontal(|ui| {
+                        let selected = self.selected;
+                        if ui
+                            .add_enabled(selected.is_some(), egui::Button::new("Assign…"))
+                            .on_hover_text("Then press the new key combination")
+                            .clicked()
+                        {
+                            self.capturing = true;
                             self.message = None;
                         }
-                        ui.label(shown);
-                        ui.end_row();
-                    }
-                });
-            });
-            ui.separator();
-            if let Some((p_command, p_chord, p_holder)) = self.pending.as_ref().map(|p| (p.command, p.chord, p.holder)) {
-                ui.colored_label(theme::pal().caution, format!("{} is already assigned to {}.", p_chord.text(mac), p_holder.label()));
-                ui.horizontal(|ui| {
-                    if ui.button(format!("Reassign to {}", p_command.label())).clicked() {
-                        change = Some(Change::Assign { command: p_command, chord: p_chord, reassign: true });
-                    }
-                    if ui.button("Cancel").clicked() {
-                        self.pending = None;
-                    }
-                });
-            } else if self.capturing {
-                ui.label("Press the new key combination (Esc cancels)…");
-            } else {
-                ui.horizontal(|ui| {
-                    let selected = self.selected;
-                    if ui.add_enabled(selected.is_some(), egui::Button::new("Assign…")).on_hover_text("Then press the new key combination").clicked()
-                    {
-                        self.capturing = true;
-                        self.message = None;
-                    }
-                    if ui.add_enabled(selected.is_some(), egui::Button::new("Clear")).clicked()
-                        && let Some(c) = selected
-                    {
-                        change = Some(Change::Clear(c));
-                    }
-                    if ui.button("Restore Defaults").clicked() {
-                        change = Some(Change::Reset);
-                    }
-                });
-            }
-            if let Some(m) = &self.message {
-                ui.label(m);
-            }
-        });
+                        if ui.add_enabled(selected.is_some(), egui::Button::new("Clear")).clicked()
+                            && let Some(c) = selected
+                        {
+                            change = Some(Change::Clear(c));
+                        }
+                        if ui.button("Restore Defaults").clicked() {
+                            change = Some(Change::Reset);
+                        }
+                    });
+                }
+                if let Some(m) = &self.message {
+                    ui.label(m);
+                }
+            },
+        );
         match change {
             Some(Change::Assign { .. }) => {
                 self.pending = None;
@@ -178,7 +181,7 @@ impl ShortcutDialog {
         });
         ui.horizontal(|ui| {
             ui.label("Save current keys as:");
-            ui.add(egui::TextEdit::singleline(&mut self.set_name).desired_width(140.0));
+            ui.add(egui::TextEdit::singleline(&mut self.set_name).desired_width(theme::metrics().text_field_medium_width));
             if ui.add_enabled(!self.set_name.trim().is_empty(), egui::Button::new("Save As")).clicked() {
                 change = Some(Change::SaveSet(self.set_name.trim().to_string()));
             }
@@ -189,6 +192,8 @@ impl ShortcutDialog {
     /// The drawn keyboard: keys with a binding for the chosen modifiers are coloured, hovering
     /// shows the command, clicking filters the list below to the commands on that key.
     fn keyboard(&mut self, ui: &mut egui::Ui, keymap: &Keymap, mac: bool) {
+        let m = theme::metrics();
+        let unit = m.shortcut_key_unit;
         ui.horizontal(|ui| {
             ui.label("Modifiers:");
             ui.checkbox(&mut self.mods.cmd, if mac { "Cmd" } else { "Ctrl" });
@@ -202,13 +207,13 @@ impl ShortcutDialog {
         });
         let bound = keymap.keys_with(self.mods);
         let (fill, other, outline) = (theme::pal().accent, theme::pal().button_off, theme::pal().caution);
-        let width = ANSI_ROWS.iter().map(|r| r.iter().map(|k| k.width).sum::<f32>()).fold(0.0, f32::max) * UNIT;
-        let (area, _) = ui.allocate_exact_size(egui::vec2(width, ANSI_ROWS.len() as f32 * UNIT), egui::Sense::hover());
+        let width = ANSI_ROWS.iter().map(|r| r.iter().map(|k| k.width).sum::<f32>()).fold(0.0, f32::max) * unit;
+        let (area, _) = ui.allocate_exact_size(egui::vec2(width, ANSI_ROWS.len() as f32 * unit), egui::Sense::hover());
         for (row, caps) in ANSI_ROWS.iter().enumerate() {
             let mut x = area.left();
             for cap in caps.iter() {
-                let rect = egui::Rect::from_min_size(egui::pos2(x, area.top() + row as f32 * UNIT), egui::vec2(cap.width * UNIT, UNIT)).shrink(1.5);
-                x += cap.width * UNIT;
+                let rect = egui::Rect::from_min_size(egui::pos2(x, area.top() + row as f32 * unit), egui::vec2(cap.width * unit, unit)).shrink(1.5);
+                x += cap.width * unit;
                 let Some(name) = cap.name else {
                     if !cap.label.is_empty() {
                         ui.painter().rect_stroke(rect, 3.0, egui::Stroke::new(1.0, theme::pal().hairline), egui::StrokeKind::Inside);
@@ -229,7 +234,13 @@ impl ShortcutDialog {
                 let stroke =
                     if self.key_filter == Some(name) { egui::Stroke::new(2.0, outline) } else { egui::Stroke::new(1.0, theme::pal().divider) };
                 ui.painter().rect(rect, 3.0, colour, stroke, egui::StrokeKind::Inside);
-                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, cap.label, egui::FontId::proportional(11.0), theme::pal().white);
+                ui.painter().text(
+                    rect.center(),
+                    egui::Align2::CENTER_CENTER,
+                    cap.label,
+                    egui::FontId::proportional(m.text_small),
+                    theme::pal().white,
+                );
                 if response.clicked() {
                     self.key_filter = if self.key_filter == Some(name) { None } else { Some(name) };
                 }

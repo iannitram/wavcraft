@@ -12,24 +12,20 @@ use wavcraft_core::check::{self, Report};
 
 /// Draw one selectable row per finding and return the index of a clicked row.
 pub fn findings_rows(ui: &mut egui::Ui, rows: &[check::list::Row], current: Option<usize>) -> Option<usize> {
+    let m = crate::theme::metrics();
     let mut clicked = None;
     for (index, row) in rows.iter().enumerate() {
-        let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::click());
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), m.finding_row_height), egui::Sense::click());
         if current == Some(index) {
             ui.painter().rect_filled(rect, 0.0, ui.visuals().selection.bg_fill);
         }
         let color = ui.visuals().text_color();
-        let left = rect.left() + 8.0;
+        let left = rect.left() + m.space_m;
         let center_y = rect.center().y;
-        ui.painter().text(egui::pos2(left, center_y), egui::Align2::LEFT_CENTER, row.kind, egui::FontId::proportional(14.0), color);
-        ui.painter().text(egui::pos2(rect.center().x, center_y), egui::Align2::CENTER_CENTER, &row.time, egui::FontId::proportional(14.0), color);
-        ui.painter().text(
-            egui::pos2(rect.right() - 8.0, center_y),
-            egui::Align2::RIGHT_CENTER,
-            row.severity,
-            egui::FontId::proportional(14.0),
-            color,
-        );
+        let font = egui::FontId::proportional(m.text_14);
+        ui.painter().text(egui::pos2(left, center_y), egui::Align2::LEFT_CENTER, row.kind, font.clone(), color);
+        ui.painter().text(egui::pos2(rect.center().x, center_y), egui::Align2::CENTER_CENTER, &row.time, font.clone(), color);
+        ui.painter().text(egui::pos2(rect.right() - m.space_m, center_y), egui::Align2::RIGHT_CENTER, row.severity, font, color);
         if response.clicked() {
             clicked = Some(index);
         }

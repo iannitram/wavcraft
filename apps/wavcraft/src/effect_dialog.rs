@@ -210,7 +210,7 @@ impl EffectDialog {
                     answer = Some(Answer::SelectEntireFile);
                 }
             }
-            ui.add_space(6.0);
+            ui.add_space(crate::theme::metrics().space_6);
             ui.horizontal(|ui| {
                 if ui.button("OK").clicked() {
                     answer = Some(Answer::Ok);
