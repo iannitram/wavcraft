@@ -69,10 +69,98 @@ class Control:
         return int(fields["steps"])
 
 
+def peak_memory_mb(pid):
+    kilobytes = None
+    try:
+        with open("/proc/%d/status" % pid, encoding="utf-8") as status:
+            for line in status:
+                if line.startswith("VmHWM:"):
+                    kilobytes = int(line.split()[1])
+                    break
+    except (OSError, ValueError, IndexError):
+        kilobytes = None
+    if kilobytes is None:
+        try:
+            result = subprocess.run(
+                ["ps", "-o", "rss=", "-p", str(pid)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if result.returncode == 0 and result.stdout.split():
+                kilobytes = int(result.stdout.split()[0])
+        except (OSError, ValueError, subprocess.SubprocessError):
+            kilobytes = None
+    if kilobytes is None:
+        return 0
+    megabytes = kilobytes / 1024
+    if megabytes <= 0:
+        return 0
+    return max(1, round(megabytes))
+
+
+def measure(exe, wav):
+    work = tempfile.mkdtemp(prefix="l1.")
+    proc = None
+    try:
+        token_path = os.path.join(work, "token")
+        home = os.path.join(work, "home")
+        os.makedirs(home)
+        env = dict(
+            os.environ,
+            HOME=home,
+            WAVCRAFT_CONTROL_PORT=str(PORT),
+            WAVCRAFT_CONTROL_TOKEN_FILE=token_path,
+            WAVCRAFT_SESSION_DIR=os.path.join(work, "sessions"),
+            WAVCRAFT_NO_AUDIO="1",
+            WAVCRAFT_FAKE_SPEECH="1",
+        )
+        proc = subprocess.Popen(
+            [exe, wav], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        deadline = time.monotonic() + 60
+        while not os.path.isfile(token_path) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        c = Control(open(token_path, encoding="utf-8").read().strip())
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if "busy=0" in c.ask("STATE"):
+                break
+            time.sleep(0.1)
+
+        start = time.monotonic()
+        c.ask("ACTION transcript.run")
+        deadline = time.monotonic() + 600
+        while time.monotonic() < deadline:
+            state = c.transcript_state()
+            if state.get("running") == "0":
+                break
+            time.sleep(0.05)
+        seconds = time.monotonic() - start
+        peak = peak_memory_mb(proc.pid)
+        print(f"seconds={seconds:.1f} words={state.get('words', '0')} peak_mb={peak}")
+
+        c.ask("QUIT discard")
+        proc.wait(timeout=30)
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", required=True)
-    exe = os.path.abspath(parser.parse_args().exe)
+    parser.add_argument("--measure", action="store_true")
+    parser.add_argument("--wav")
+    args = parser.parse_args()
+    exe = os.path.abspath(args.exe)
+    if args.measure:
+        if not args.wav:
+            parser.error("--wav is required with --measure")
+        measure(exe, os.path.abspath(args.wav))
+        return
     work = tempfile.mkdtemp(prefix="l1.")  # system temp, never the repo root; removed in finally
     proc = None
     try:
