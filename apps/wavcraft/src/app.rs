@@ -889,6 +889,11 @@ pub struct WaveApp {
     stats: StatsPanel,
     /// Background transcription worker (L1.11).
     transcript_run: TranscriptRun,
+    /// Whether a frame has tracked the word under the playhead yet (L2.3): until then
+    /// `TRANSCRIPT state` leaves `current=` out.
+    transcript_tracked: bool,
+    /// The word under the playhead (L2.3): its index, or `None` in a gap between words.
+    transcript_current: Option<usize>,
     /// View › Time Display (kept in the settings file).
     time_format: TimeFormat,
     /// The open document's tempo and time signature (Bars and Beats).
@@ -1148,6 +1153,8 @@ impl WaveApp {
             insert_silence: None,
             stats: StatsPanel::default(),
             transcript_run: TranscriptRun::default(),
+            transcript_tracked: false,
+            transcript_current: None,
             raw_import: None,
             mix_paste: None,
             custom_fps_dialog: None,
@@ -1567,6 +1574,16 @@ impl WaveApp {
                 log::warn!(target: "wavcraft", "transcript discarded: document changed while transcribing");
             }
         }
+    }
+
+    /// The word under the playhead, for `TRANSCRIPT state`'s `current=` (L2.3). Runs each frame so
+    /// the index is fresh by the time a `state` line is answered; the playhead is read the same way
+    /// `STATE` reads it.
+    fn track_transcript_word(&mut self) {
+        self.transcript_tracked = true;
+        let playhead = if self.playhead_live() { self.player.position() } else { self.head_scrub.pos.unwrap_or(self.selection.start()) };
+        let current = self.editor.as_ref().and_then(|e| e.history.current().transcript()).and_then(|t| t.word_at(playhead as u64));
+        self.transcript_current = current;
     }
 
     /// The row above the bars: what they show, and the input switch.
@@ -8722,26 +8739,52 @@ impl WaveApp {
         let (cmd, rest) = line.split_once(' ').unwrap_or((line, ""));
         let sel = |s: &Self| format!("{}-{}", s.selection.start(), s.selection.end());
         match cmd {
-            "TRANSCRIPT" => match rest.trim() {
-                "run" => match self.run_action(ActionId::TranscriptRun, ctx) {
-                    Ok(_) => "OK".to_string(),
-                    Err(e) => format!("ERR {e}"),
-                },
-                "cancel" => {
-                    self.transcript_run.cancel();
-                    "OK".to_string()
+            "TRANSCRIPT" => {
+                let mut args = rest.split_whitespace();
+                match args.next().unwrap_or("") {
+                    "run" => match self.run_action(ActionId::TranscriptRun, ctx) {
+                        Ok(_) => "OK".to_string(),
+                        Err(e) => format!("ERR {e}"),
+                    },
+                    "cancel" => {
+                        self.transcript_run.cancel();
+                        "OK".to_string()
+                    }
+                    "state" => {
+                        self.poll_transcript();
+                        let running = u8::from(self.transcript_run.running());
+                        let (words, first) = match self.editor.as_ref().and_then(|e| e.history.current().transcript()) {
+                            Some(t) => (t.words.len(), t.words.first().map_or_else(String::new, |w| format!(" first={}-{}", w.start, w.end))),
+                            None => (0, String::new()),
+                        };
+                        let current = if self.transcript_tracked {
+                            format!(" current={}", self.transcript_current.map_or_else(|| "-".to_string(), |i| i.to_string()))
+                        } else {
+                            String::new()
+                        };
+                        format!("OK running={running} words={words}{first}{current}")
+                    }
+                    "click" => {
+                        let Some(i) = args.next().and_then(|w| w.parse::<usize>().ok()) else {
+                            return "ERR TRANSCRIPT click <i>".to_string();
+                        };
+                        let found =
+                            self.editor.as_ref().and_then(|e| e.history.current().transcript()).map(|t| t.words.get(i).map(|w| (w.start, w.end)));
+                        match found {
+                            Some(Some((start, end))) => {
+                                let frames = self.doc.as_ref().map_or(0, Document::frames);
+                                self.selection = Selection::at((start as usize).min(frames));
+                                self.transcript_tracked = true;
+                                self.transcript_current = Some(i);
+                                format!("OK word={i} start={start} end={end}")
+                            }
+                            Some(None) => format!("ERR no word {i}"),
+                            None => "ERR no transcript".to_string(),
+                        }
+                    }
+                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>".to_string(),
                 }
-                "state" => {
-                    self.poll_transcript();
-                    let running = u8::from(self.transcript_run.running());
-                    let (words, first) = match self.editor.as_ref().and_then(|e| e.history.current().transcript()) {
-                        Some(t) => (t.words.len(), t.words.first().map_or_else(String::new, |w| format!(" first={}-{}", w.start, w.end))),
-                        None => (0, String::new()),
-                    };
-                    format!("OK running={running} words={words}{first}")
-                }
-                _ => "ERR TRANSCRIPT run|cancel|state".to_string(),
-            },
+            }
             "CHECK" => match rest.trim() {
                 "run" => match self.run_action(ActionId::EpisodeCheck, ctx) {
                     Ok(_) => "OK".to_string(),
@@ -12962,6 +13005,7 @@ impl eframe::App for WaveApp {
         }
         self.stats.poll();
         self.poll_transcript();
+        self.track_transcript_word();
         self.recovery.poll();
         let unsaved = self.unsaved();
         self.recovery.configure(self.settings.autosave_enabled, self.settings.autosave_interval_secs);
