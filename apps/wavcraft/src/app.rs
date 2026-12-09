@@ -10195,7 +10195,7 @@ impl WaveApp {
                     self.start_play();
                     format!("OK selection={}-{} playing={}", self.selection.start(), self.selection.end(), u8::from(self.player.is_playing()))
                 }
-                command if command.starts_with("verify") => {
+                command if command == "verify" || command.starts_with("verify ") => {
                     let path = command.strip_prefix("verify").map(str::trim).filter(|p| !p.is_empty());
                     let Some(path) = path else {
                         return "ERR CHECK verify <mp3>".to_string();
@@ -10205,7 +10205,7 @@ impl WaveApp {
                         Err(_) => "ERR CHECK verify <mp3>".to_string(),
                     }
                 }
-                _ => "ERR CHECK run|cancel|state|list|click <row>".to_string(),
+                _ => "ERR CHECK run|cancel|state|list|click <row>|verify <mp3>".to_string(),
             },
             "RUN_SCRIPT" => {
                 let path = rest.trim();
@@ -16862,6 +16862,10 @@ fn parse_lasso_points(tokens: &[&str], total: usize) -> Option<Vec<(usize, f32)>
 #[cfg(test)]
 #[path = "k3_4_check_nav_tests.rs"]
 mod k3_4_check_nav_tests;
+
+#[cfg(test)]
+#[path = "check_verify_boundary_tests.rs"]
+mod check_verify_boundary_tests;
 
 #[cfg(test)]
 #[path = "c4_spectral_app_tests.rs"]
