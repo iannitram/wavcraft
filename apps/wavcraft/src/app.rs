@@ -189,14 +189,14 @@ struct FileDrag {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StudioLeftTop {
+enum WorkbenchLeftTop {
     Files,
     History,
     Favorites,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StudioLeftBottom {
+enum WorkbenchLeftBottom {
     Markers,
     Properties,
     Rack,
@@ -205,7 +205,7 @@ enum StudioLeftBottom {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum StudioCenterTab {
+enum WorkbenchCenterTab {
     Editor,
     Mixer,
 }
@@ -904,14 +904,14 @@ pub struct WaveApp {
     contrast: f32,
     /// The Appearance page's preset name box.
     preset_name: String,
-    /// Active tabs in the Studio workbench layout (two-pane left column + Editor/Mixer center).
-    studio_left_top: StudioLeftTop,
-    studio_left_bottom: StudioLeftBottom,
-    studio_center_tab: StudioCenterTab,
+    /// Active tabs in the two-pane workbench layout (two-pane left column + Editor/Mixer center).
+    workbench_left_top: WorkbenchLeftTop,
+    workbench_left_bottom: WorkbenchLeftBottom,
+    workbench_center_tab: WorkbenchCenterTab,
     /// Active file drag started from the Files panel (for dragging clips directly onto Multitrack).
     drag_file: Option<FileDrag>,
     /// Last screen rect of the Files panel, so OS files dropped over it import into Files.
-    studio_files_rect: Option<Rect>,
+    workbench_files_rect: Option<Rect>,
     /// The devices the Audio Hardware page lists (read when the dialog opens or on Refresh).
     devices: Devices,
     /// The device list being read (the system can be slow to answer).
@@ -1243,11 +1243,11 @@ impl WaveApp {
             brightness: 1.0,
             contrast: 1.0,
             preset_name: String::new(),
-            studio_left_top: StudioLeftTop::Files,
-            studio_left_bottom: StudioLeftBottom::Rack,
-            studio_center_tab: StudioCenterTab::Editor,
+            workbench_left_top: WorkbenchLeftTop::Files,
+            workbench_left_bottom: WorkbenchLeftBottom::Rack,
+            workbench_center_tab: WorkbenchCenterTab::Editor,
             drag_file: None,
-            studio_files_rect: None,
+            workbench_files_rect: None,
             devices: Devices::default(),
             devices_rx: None,
             profiles: profiles_path.as_deref().map(ProfileStore::load).unwrap_or_default(),
@@ -1981,9 +1981,9 @@ impl WaveApp {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label("Quick look:");
                                 for (label, t, lay, acc, sp) in [
-                                    ("Studio Green", settings::Theme::Studio, settings::LayoutStyle::Studio, settings::UiAccent::Green, settings::SpecPalette::Forest),
-                                    ("Studio Blue", settings::Theme::Studio, settings::LayoutStyle::Studio, settings::UiAccent::Blue, settings::SpecPalette::Ember),
-                                    ("Classic Retro", settings::Theme::Classic, settings::LayoutStyle::Studio, settings::UiAccent::Green, settings::SpecPalette::Forest),
+                                    ("Charcoal Green", settings::Theme::Charcoal, settings::LayoutStyle::Workbench, settings::UiAccent::Green, settings::SpecPalette::Forest),
+                                    ("Charcoal Blue", settings::Theme::Charcoal, settings::LayoutStyle::Workbench, settings::UiAccent::Blue, settings::SpecPalette::Ember),
+                                    ("Classic Retro", settings::Theme::Classic, settings::LayoutStyle::Workbench, settings::UiAccent::Green, settings::SpecPalette::Forest),
                                     ("Default Dark", settings::Theme::Dark, settings::LayoutStyle::Standard, settings::UiAccent::Blue, settings::SpecPalette::Ember),
                                     ("Default Light", settings::Theme::Light, settings::LayoutStyle::Standard, settings::UiAccent::Blue, settings::SpecPalette::Ember),
                                 ] {
@@ -2272,7 +2272,7 @@ impl WaveApp {
             Ok(offline) => {
                 self.mtv.show = true;
                 self.cdv.show = false;
-                self.studio_center_tab = StudioCenterTab::Editor;
+                self.workbench_center_tab = WorkbenchCenterTab::Editor;
                 self.note_recent(path);
                 self.populate_files_from_session();
                 self.error = None;
@@ -3403,7 +3403,7 @@ impl WaveApp {
 
     /// Window › Files: the open documents as a table.
     fn files_panel(&mut self, ui: &mut egui::Ui) {
-        self.studio_files_rect = Some(ui.max_rect());
+        self.workbench_files_rect = Some(ui.max_rect());
         ui.heading("Files");
         ui.horizontal(|ui| {
             ui.label("Filter");
@@ -3592,7 +3592,7 @@ impl WaveApp {
         }
         if let Some(path) = insert_mt {
             self.mtv.show = true;
-            self.studio_center_tab = StudioCenterTab::Editor;
+            self.workbench_center_tab = WorkbenchCenterTab::Editor;
             if let Err(e) = self.mtv.insert_files_on_tracks(&[path]) {
                 self.error = Some(e);
             }
@@ -4210,18 +4210,18 @@ impl WaveApp {
         }
     }
 
-    /// Studio workbench layout: menu bar, single compact toolbar (Waveform / Multitrack switcher,
+    /// Two-pane workbench layout: menu bar, single compact toolbar (Waveform / Multitrack switcher,
     /// tools, quick theme & layout toggle), full-height two-pane left column (Files/History/Favorites
     /// over Markers/Properties/Effects Rack, no right dock), and full-width center column with
     /// Editor/Mixer tabs, integrated Timecode/Transport/Zoom bar, and side-by-side Levels +
     /// Selection/View bottom strip.
-    fn ui_studio(&mut self, ui: &mut egui::Ui) {
+    fn ui_workbench(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let m = theme::metrics();
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         self.editor_screen_rect = None;
         self.toolbar_rect = None;
-        let toolbar = egui::Panel::top("studio-toolbar").show(ui, |ui| self.studio_toolbar(ui));
+        let toolbar = egui::Panel::top("workbench-toolbar").show(ui, |ui| self.workbench_toolbar(ui));
         self.toolbar_rect = Some(toolbar.response.rect);
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
 
@@ -4287,27 +4287,29 @@ impl WaveApp {
         // Left column: stacked two-pane sidebar (no right dock) separated by dark panel gutter.
         let gutter_stroke = Stroke::new(m.space_xs, theme::pal().well);
         let left_frame = egui::Frame::NONE.fill(ui.visuals().panel_fill).stroke(gutter_stroke).inner_margin(egui::Margin::symmetric(6, 4));
-        egui::Panel::left("studio-left").frame(left_frame).resizable(true).default_size(m.studio_left_width).show(ui, |ui| {
-            self.studio_left_panel(ui);
+        egui::Panel::left("workbench-left").frame(left_frame).resizable(true).default_size(m.workbench_left_width).show(ui, |ui| {
+            self.workbench_left_panel(ui);
         });
 
         // Main center-right area: Editor/Mixer tabs at top, Transport + Levels/Selection at bottom.
         let panel_bg = egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::same(1));
         egui::CentralPanel::default().frame(panel_bg).show(ui, |ui| {
             let tab_frame = egui::Frame::NONE.fill(ui.visuals().panel_fill).inner_margin(egui::Margin::symmetric(8, 3));
-            egui::Panel::top("studio-editor-tabs").frame(tab_frame).show(ui, |ui| {
+            egui::Panel::top("workbench-editor-tabs").frame(tab_frame).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     let editor_title = if self.mtv.show {
                         self.mtv.session_summary().map_or_else(|| "Editor: Multitrack".to_string(), |(name, _, _)| format!("Editor: {name}"))
                     } else {
                         self.doc.as_ref().map_or_else(|| "Editor".to_string(), |d| format!("Editor: {}", d.name()))
                     };
-                    if studio_tab(ui, self.studio_center_tab == StudioCenterTab::Editor, &editor_title).clicked() {
-                        self.studio_center_tab = StudioCenterTab::Editor;
+                    if workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Editor, &editor_title).clicked() {
+                        self.workbench_center_tab = WorkbenchCenterTab::Editor;
                     }
-                    if v1::offered(Feature::Multitrack) && studio_tab(ui, self.studio_center_tab == StudioCenterTab::Mixer, "Mixer").clicked() {
+                    if v1::offered(Feature::Multitrack)
+                        && workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Mixer, "Mixer").clicked()
+                    {
                         self.mtv.ensure_session();
-                        self.studio_center_tab = StudioCenterTab::Mixer;
+                        self.workbench_center_tab = WorkbenchCenterTab::Mixer;
                     }
                     if !self.mtv.show && self.docs.len(self.editor.is_some()) > 1 {
                         ui.separator();
@@ -4322,9 +4324,9 @@ impl WaveApp {
                     .fill(ui.visuals().panel_fill)
                     .stroke(Stroke::new(m.line_width, theme::pal().well))
                     .inner_margin(egui::Margin::symmetric(8, 4));
-                egui::Panel::bottom("studio-bottom").frame(outer_bottom).exact_size(m.studio_bottom_height).show(ui, |ui| {
-                    egui::Panel::right("studio-selview").frame(pane_frame).exact_size(m.studio_selection_width).show(ui, |ui| {
-                        self.studio_selection_view(ui);
+                egui::Panel::bottom("workbench-bottom").frame(outer_bottom).exact_size(m.workbench_bottom_height).show(ui, |ui| {
+                    egui::Panel::right("workbench-selview").frame(pane_frame).exact_size(m.workbench_selection_width).show(ui, |ui| {
+                        self.workbench_selection_view(ui);
                     });
                     egui::CentralPanel::default().frame(pane_frame).show(ui, |ui| {
                         ui.horizontal(|ui| {
@@ -4342,12 +4344,12 @@ impl WaveApp {
                 .fill(ui.visuals().panel_fill)
                 .stroke(Stroke::new(m.line_width, theme::pal().well))
                 .inner_margin(egui::Margin::symmetric(8, 2));
-            egui::Panel::bottom("studio-transport").frame(transport_frame).exact_size(m.studio_transport_height).show(ui, |ui| {
-                self.studio_transport_bar(ui);
+            egui::Panel::bottom("workbench-transport").frame(transport_frame).exact_size(m.workbench_transport_height).show(ui, |ui| {
+                self.workbench_transport_bar(ui);
             });
 
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(ui.visuals().panel_fill)).show(ui, |ui| {
-                if self.studio_center_tab == StudioCenterTab::Mixer && v1::offered(Feature::Multitrack) {
+                if self.workbench_center_tab == WorkbenchCenterTab::Mixer && v1::offered(Feature::Multitrack) {
                     self.mixer.show(ui, self.mtv.mt.as_mut().map(|mt| &mut mt.session));
                 } else if self.cdv.show {
                     let current = self.editor.as_ref().map(|e| e.history.current().clone());
@@ -4356,7 +4358,7 @@ impl WaveApp {
                 } else if self.mtv.show {
                     self.mtv.ui(ui, self.doc.as_ref());
                 } else {
-                    egui::Panel::top("studio-wave-nav").show(ui, |ui| self.navigator(ui));
+                    egui::Panel::top("workbench-wave-nav").show(ui, |ui| self.navigator(ui));
                     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
                         self.editor(ui);
                     });
@@ -4368,27 +4370,27 @@ impl WaveApp {
         });
     }
 
-    fn studio_toolbar(&mut self, ui: &mut egui::Ui) {
+    fn workbench_toolbar(&mut self, ui: &mut egui::Ui) {
         let labels = tool_labels(&self.keymap, cfg!(target_os = "macos"));
         let mut chosen_action: Option<ActionId> = None;
         let mut run_save = false;
         let mut toggle_spectral = false;
         ui.horizontal(|ui| {
             let wave_on = !self.mtv.show && !self.cdv.show;
-            if studio_toggle(ui, wave_on, "Waveform", "Single-file Waveform Editor").clicked() {
+            if workbench_toggle(ui, wave_on, "Waveform", "Single-file Waveform Editor").clicked() {
                 self.mtv.show = false;
                 self.cdv.show = false;
-                self.studio_center_tab = StudioCenterTab::Editor;
+                self.workbench_center_tab = WorkbenchCenterTab::Editor;
             }
-            if v1::offered(Feature::Multitrack) && studio_toggle(ui, self.mtv.show, "Multitrack", "Multitrack Session Editor").clicked() {
+            if v1::offered(Feature::Multitrack) && workbench_toggle(ui, self.mtv.show, "Multitrack", "Multitrack Session Editor").clicked() {
                 self.mtv.ensure_session();
                 self.mtv.show = true;
                 self.cdv.show = false;
-                self.studio_center_tab = StudioCenterTab::Editor;
+                self.workbench_center_tab = WorkbenchCenterTab::Editor;
             }
             ui.separator();
             for (tool, label) in labels {
-                if studio_toggle(ui, self.tool == tool, &label, "Select editor tool").clicked() {
+                if workbench_toggle(ui, self.tool == tool, &label, "Select editor tool").clicked() {
                     self.tool = tool;
                 }
             }
@@ -4405,16 +4407,16 @@ impl WaveApp {
             }
             ui.separator();
             let snap_on = self.settings.snap.enabled;
-            if studio_toggle(ui, snap_on, "Snap", "Toggle snapping (S)").clicked() {
+            if workbench_toggle(ui, snap_on, "Snap", "Toggle snapping (S)").clicked() {
                 self.settings.snap.enabled = !snap_on;
                 let _ = self.save_settings();
             }
             let spec_on = self.panels.is_shown("spectral");
-            if studio_toggle(ui, spec_on, "Spectral", "Toggle Spectral Frequency Display (Shift+D)").clicked() {
+            if workbench_toggle(ui, spec_on, "Spectral", "Toggle Spectral Frequency Display (Shift+D)").clicked() {
                 toggle_spectral = true;
             }
             let mut metro = self.player.metronome();
-            if studio_toggle(ui, metro.on, "Metronome", "Toggle metronome click during playback").clicked() {
+            if workbench_toggle(ui, metro.on, "Metronome", "Toggle metronome click during playback").clicked() {
                 metro.on = !metro.on;
                 self.set_metronome(metro);
             }
@@ -4437,24 +4439,24 @@ impl WaveApp {
                 }
                 ui.separator();
                 let is_blue = self.settings.ui_accent == settings::UiAccent::Blue;
-                if studio_toggle(ui, is_blue, "Blue", "Use blue UI accents").clicked() {
+                if workbench_toggle(ui, is_blue, "Blue", "Use blue UI accents").clicked() {
                     self.settings.ui_accent = settings::UiAccent::Blue;
                     let _ = self.save_settings();
                 }
                 let is_green = self.settings.ui_accent == settings::UiAccent::Green;
-                if studio_toggle(ui, is_green, "Green", "Use green studio UI accents").clicked() {
+                if workbench_toggle(ui, is_green, "Green", "Use green UI accents").clicked() {
                     self.settings.ui_accent = settings::UiAccent::Green;
                     let _ = self.save_settings();
                 }
                 ui.separator();
                 let is_classic = self.settings.theme == settings::Theme::Classic;
-                if studio_toggle(ui, is_classic, "Classic", "Retro gray chrome + black canvas + green waveform").clicked() {
+                if workbench_toggle(ui, is_classic, "Classic", "Retro gray chrome + black canvas + green waveform").clicked() {
                     self.settings.theme = settings::Theme::Classic;
                     let _ = self.save_settings();
                 }
-                let is_studio = self.settings.theme == settings::Theme::Studio;
-                if studio_toggle(ui, is_studio, "Studio", "Modern dark charcoal studio look").clicked() {
-                    self.settings.theme = settings::Theme::Studio;
+                let is_charcoal = self.settings.theme == settings::Theme::Charcoal;
+                if workbench_toggle(ui, is_charcoal, "Charcoal", "Modern dark charcoal look").clicked() {
+                    self.settings.theme = settings::Theme::Charcoal;
                     let _ = self.save_settings();
                 }
             });
@@ -4476,59 +4478,63 @@ impl WaveApp {
         }
     }
 
-    fn studio_left_panel(&mut self, ui: &mut egui::Ui) {
+    fn workbench_left_panel(&mut self, ui: &mut egui::Ui) {
         let total_h = ui.available_height();
         let top_h = (total_h * 0.42).max(theme::metrics().float_min_height);
         // Top-left pane: Files | History | Favorites
         ui.allocate_ui(vec2(ui.available_width(), top_h), |ui| {
             ui.horizontal(|ui| {
-                if studio_tab(ui, self.studio_left_top == StudioLeftTop::Files, "Files").clicked() {
-                    self.studio_left_top = StudioLeftTop::Files;
+                if workbench_tab(ui, self.workbench_left_top == WorkbenchLeftTop::Files, "Files").clicked() {
+                    self.workbench_left_top = WorkbenchLeftTop::Files;
                 }
-                if studio_tab(ui, self.studio_left_top == StudioLeftTop::History, "History").clicked() {
-                    self.studio_left_top = StudioLeftTop::History;
+                if workbench_tab(ui, self.workbench_left_top == WorkbenchLeftTop::History, "History").clicked() {
+                    self.workbench_left_top = WorkbenchLeftTop::History;
                 }
-                if studio_tab(ui, self.studio_left_top == StudioLeftTop::Favorites, "Favorites").clicked() {
-                    self.studio_left_top = StudioLeftTop::Favorites;
+                if workbench_tab(ui, self.workbench_left_top == WorkbenchLeftTop::Favorites, "Favorites").clicked() {
+                    self.workbench_left_top = WorkbenchLeftTop::Favorites;
                 }
             });
             ui.separator();
-            egui::ScrollArea::vertical().id_salt("studio-left-top-scroll").auto_shrink([false, false]).show(ui, |ui| match self.studio_left_top {
-                StudioLeftTop::Files => self.files_panel(ui),
-                StudioLeftTop::History => self.history_panel(ui),
-                StudioLeftTop::Favorites => self.studio_favorites_panel(ui),
+            egui::ScrollArea::vertical().id_salt("workbench-left-top-scroll").auto_shrink([false, false]).show(ui, |ui| {
+                match self.workbench_left_top {
+                    WorkbenchLeftTop::Files => self.files_panel(ui),
+                    WorkbenchLeftTop::History => self.history_panel(ui),
+                    WorkbenchLeftTop::Favorites => self.workbench_favorites_panel(ui),
+                }
             });
         });
         ui.separator();
         // Bottom-left pane: Effects Rack (first/default) | Markers | Properties | Match | Check
         ui.horizontal_wrapped(|ui| {
             for (tab, label) in [
-                (StudioLeftBottom::Rack, "Effects Rack"),
-                (StudioLeftBottom::Markers, "Markers"),
-                (StudioLeftBottom::Properties, "Properties"),
-                (StudioLeftBottom::Match, "Match"),
-                (StudioLeftBottom::Findings, "Check"),
+                (WorkbenchLeftBottom::Rack, "Effects Rack"),
+                (WorkbenchLeftBottom::Markers, "Markers"),
+                (WorkbenchLeftBottom::Properties, "Properties"),
+                (WorkbenchLeftBottom::Match, "Match"),
+                (WorkbenchLeftBottom::Findings, "Check"),
             ] {
-                if studio_tab(ui, self.studio_left_bottom == tab, label).clicked() {
-                    self.studio_left_bottom = tab;
+                if workbench_tab(ui, self.workbench_left_bottom == tab, label).clicked() {
+                    self.workbench_left_bottom = tab;
                 }
             }
         });
         ui.separator();
-        egui::ScrollArea::vertical().id_salt("studio-left-bottom-scroll").auto_shrink([false, false]).show(ui, |ui| match self.studio_left_bottom {
-            StudioLeftBottom::Rack => {
-                let can_apply = self.editor.is_some() && self.saving.is_none() && self.running.is_none();
-                let playing = self.player.is_playing();
-                self.rack.show(ui, playing, can_apply);
+        egui::ScrollArea::vertical().id_salt("workbench-left-bottom-scroll").auto_shrink([false, false]).show(ui, |ui| {
+            match self.workbench_left_bottom {
+                WorkbenchLeftBottom::Rack => {
+                    let can_apply = self.editor.is_some() && self.saving.is_none() && self.running.is_none();
+                    let playing = self.player.is_playing();
+                    self.rack.show(ui, playing, can_apply);
+                }
+                WorkbenchLeftBottom::Markers => self.markers_panel(ui),
+                WorkbenchLeftBottom::Properties => self.properties_panel(ui),
+                WorkbenchLeftBottom::Match => self.match_panel(ui),
+                WorkbenchLeftBottom::Findings => self.panel_body("findings", ui),
             }
-            StudioLeftBottom::Markers => self.markers_panel(ui),
-            StudioLeftBottom::Properties => self.properties_panel(ui),
-            StudioLeftBottom::Match => self.match_panel(ui),
-            StudioLeftBottom::Findings => self.panel_body("findings", ui),
         });
     }
 
-    fn studio_favorites_panel(&mut self, ui: &mut egui::Ui) {
+    fn workbench_favorites_panel(&mut self, ui: &mut egui::Ui) {
         let sel = self.selection_range();
         let mut chosen = None;
         for f in menus::FAVORITES {
@@ -4547,7 +4553,7 @@ impl WaveApp {
         }
     }
 
-    fn studio_transport_bar(&mut self, ui: &mut egui::Ui) {
+    fn workbench_transport_bar(&mut self, ui: &mut egui::Ui) {
         let m = theme::metrics();
         let total_w = ui.available_width();
         let mut chosen: Option<ActionId> = None;
@@ -4560,8 +4566,8 @@ impl WaveApp {
                 let rate = self.doc.as_ref().map_or(0, Document::sample_rate);
                 self.time_format.format_with(frame, rate, &self.tempo)
             };
-            let tc_resp = ui.label(egui::RichText::new(tc).monospace().size(m.studio_timecode_size).color(theme::pal().timecode));
-            let center_w = if self.mtv.show { m.studio_left_width * 0.72 } else { m.studio_left_width };
+            let tc_resp = ui.label(egui::RichText::new(tc).monospace().size(m.workbench_timecode_size).color(theme::pal().timecode));
+            let center_w = if self.mtv.show { m.workbench_left_width * 0.72 } else { m.workbench_left_width };
             let left_gap = ((total_w - center_w) * 0.5 - tc_resp.rect.width()).max(m.space_m);
             ui.add_space(left_gap);
 
@@ -4571,7 +4577,7 @@ impl WaveApp {
                     self.mtv.stop();
                 }
                 let playing = self.mtv.is_playing();
-                if studio_toggle(ui, playing, if playing { "||" } else { "▶" }, "Play / Pause (Space)").clicked() {
+                if workbench_toggle(ui, playing, if playing { "||" } else { "▶" }, "Play / Pause (Space)").clicked() {
                     self.mtv.toggle_play();
                 }
                 if ui.add(egui::Button::new("|◀").frame(false)).on_hover_text("Move playhead to start").clicked() {
@@ -4580,7 +4586,7 @@ impl WaveApp {
                 if ui.add(egui::Button::new("▶|").frame(false)).on_hover_text("Move playhead to end").clicked() {
                     self.mtv.go_end();
                 }
-                if studio_record_button(ui, self.mtv.is_recording(), "Record armed tracks").clicked() {
+                if workbench_record_button(ui, self.mtv.is_recording(), "Record armed tracks").clicked() {
                     self.mtv.toggle_record();
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -4601,10 +4607,10 @@ impl WaveApp {
                     if ui.add(egui::Button::new("■").frame(false)).on_hover_text("Stop").clicked() {
                         chosen = Some(ActionId::Stop);
                     }
-                    if studio_toggle(ui, t.mode == Mode::Playing, "▶", "Play (Space)").clicked() {
+                    if workbench_toggle(ui, t.mode == Mode::Playing, "▶", "Play (Space)").clicked() {
                         chosen = Some(ActionId::Play);
                     }
-                    if studio_toggle(ui, t.mode == Mode::Paused, "||", "Pause").clicked() {
+                    if workbench_toggle(ui, t.mode == Mode::Paused, "||", "Pause").clicked() {
                         chosen = Some(ActionId::Pause);
                     }
                     if ui.add(egui::Button::new("|◀").frame(false)).on_hover_text("Go to start (Home)").clicked() {
@@ -4615,7 +4621,7 @@ impl WaveApp {
                     }
                 });
                 let rec = self.rec.is_active();
-                if studio_record_button(ui, rec, "Record (Shift+Space)").clicked() {
+                if workbench_record_button(ui, rec, "Record (Shift+Space)").clicked() {
                     if rec {
                         self.finish_recording(true, ui.ctx());
                     } else {
@@ -4623,10 +4629,10 @@ impl WaveApp {
                     }
                 }
                 ui.add_enabled_ui(enabled, |ui| {
-                    if studio_toggle(ui, t.looping, "Loop", "Toggle Loop (Ctrl+L)").clicked() {
+                    if workbench_toggle(ui, t.looping, "Loop", "Toggle Loop (Ctrl+L)").clicked() {
                         chosen = Some(ActionId::ToggleLoop);
                     }
-                    if studio_toggle(ui, t.skip_selection, "Skip", "Skip Selection").clicked() {
+                    if workbench_toggle(ui, t.skip_selection, "Skip", "Skip Selection").clicked() {
                         chosen = Some(ActionId::ToggleSkipSelection);
                     }
                 });
@@ -4663,7 +4669,7 @@ impl WaveApp {
         }
     }
 
-    fn studio_selection_view(&mut self, ui: &mut egui::Ui) {
+    fn workbench_selection_view(&mut self, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new("Selection/View").strong().color(theme::pal().text));
         if self.mtv.show {
             let (sel, (v0, v1)) = self.mtv.selection_and_view_secs();
@@ -4674,7 +4680,7 @@ impl WaveApp {
                 format!("{mins}:{:06.3}", s - (mins as f64) * 60.0)
             };
             let accent = theme::pal().accent;
-            egui::Grid::new("studio-mt-selview").num_columns(4).show(ui, |ui| {
+            egui::Grid::new("workbench-mt-selview").num_columns(4).show(ui, |ui| {
                 ui.label("");
                 ui.weak("Start");
                 ui.weak("End");
@@ -7135,8 +7141,8 @@ impl WaveApp {
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Studio Layout").on_hover_text("Switch to two-pane left column + full-width editor layout").clicked() {
-                    self.settings.layout_style = settings::LayoutStyle::Studio;
+                if ui.small_button("Workbench Layout").on_hover_text("Switch to two-pane left column + full-width editor layout").clicked() {
+                    self.settings.layout_style = settings::LayoutStyle::Workbench;
                     let _ = self.save_settings();
                 }
             });
@@ -10811,7 +10817,7 @@ impl WaveApp {
             }
             "MIXER" if matches!(rest.trim(), "show" | "hide") => {
                 self.show_mixer = rest.trim() == "show";
-                self.studio_center_tab = if self.show_mixer { StudioCenterTab::Mixer } else { StudioCenterTab::Editor };
+                self.workbench_center_tab = if self.show_mixer { WorkbenchCenterTab::Mixer } else { WorkbenchCenterTab::Editor };
                 "OK".to_string()
             }
             "MIXER" => self.mixer.control(rest, self.mtv.mt.as_mut().map(|m| &mut m.session)),
@@ -11928,7 +11934,7 @@ impl WaveApp {
                         if let Some(p) = self.mtv.open_session_dialog() {
                             self.mtv.show = true;
                             self.cdv.show = false;
-                            self.studio_center_tab = StudioCenterTab::Editor;
+                            self.workbench_center_tab = WorkbenchCenterTab::Editor;
                             self.note_recent(&p);
                             self.populate_files_from_session();
                         }
@@ -12210,7 +12216,7 @@ impl WaveApp {
                     self.show_about = true;
                 }
             });
-            if self.settings.layout_style != settings::LayoutStyle::Studio {
+            if self.settings.layout_style != settings::LayoutStyle::Workbench {
                 let label = if self.player.is_playing() {
                     menus::bar::STOP.label()
                 } else if self.transport.mode == Mode::Paused {
@@ -12613,7 +12619,7 @@ impl WaveApp {
         if self.doc.is_none()
             || self.mtv.show
             || self.cdv.show
-            || (self.settings.layout_style == settings::LayoutStyle::Studio && self.studio_center_tab == StudioCenterTab::Mixer)
+            || (self.settings.layout_style == settings::LayoutStyle::Workbench && self.workbench_center_tab == WorkbenchCenterTab::Mixer)
         {
             return;
         }
@@ -12624,14 +12630,14 @@ impl WaveApp {
             || ctx.content_rect().min + vec2(theme::metrics().amplitude_hud_inset, theme::metrics().amplitude_hud_inset),
             |editor| amplitude_hud_default_rect(editor, self.toolbar_rect, amplitude_hud_size()).min,
         );
-        if self.settings.layout_style == settings::LayoutStyle::Studio {
+        if self.settings.layout_style == settings::LayoutStyle::Workbench {
             default_pos.x += theme::metrics().amp_ruler_width + theme::metrics().space_m;
         }
         egui::Area::new(egui::Id::new("amplitude-hud")).default_pos(default_pos).movable(!self.hud.pinned).order(egui::Order::Foreground).show(
             ctx,
             |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    if self.settings.layout_style == settings::LayoutStyle::Studio {
+                    if self.settings.layout_style == settings::LayoutStyle::Workbench {
                         ui.horizontal(|ui| {
                             let drag = ui
                                 .add(
@@ -12895,7 +12901,7 @@ impl WaveApp {
                 self.mtv.ensure_session();
                 self.mtv.show = true;
                 self.cdv.show = false;
-                self.studio_center_tab = StudioCenterTab::Editor;
+                self.workbench_center_tab = WorkbenchCenterTab::Editor;
             }
             return;
         };
@@ -13437,10 +13443,10 @@ impl WaveApp {
                         );
                     }
                 }
-                let uniform_wave = !layered && matches!(self.settings.theme, settings::Theme::Studio | settings::Theme::Classic);
+                let uniform_wave = !layered && matches!(self.settings.theme, settings::Theme::Charcoal | settings::Theme::Classic);
                 for ch in first..last {
                     // Multichannel files draw each channel in its palette colour in Standard Dark/Light
-                    // (or layered view), while Studio/Classic keeps the unified emerald/green waveform look.
+                    // (or layered view), while Charcoal/Classic keeps the unified emerald/green waveform look.
                     let [br, bg, bb] = if channels > 1 && !uniform_wave { channel_color(ch) } else { [wave.r(), wave.g(), wave.b()] };
                     let lit = editing.covers_all(channels) || editing.contains(ch);
                     let wave_color = match (lit, layered) {
@@ -13975,9 +13981,9 @@ impl eframe::App for WaveApp {
             }
             self.mtv.drop_hover_pos = None;
         }
-        let dropped_on_files = self.settings.layout_style == settings::LayoutStyle::Studio
-            && self.studio_left_top == StudioLeftTop::Files
-            && pointer_pos.is_some_and(|p| self.studio_files_rect.is_some_and(|r| r.contains(p)));
+        let dropped_on_files = self.settings.layout_style == settings::LayoutStyle::Workbench
+            && self.workbench_left_top == WorkbenchLeftTop::Files
+            && pointer_pos.is_some_and(|p| self.workbench_files_rect.is_some_and(|r| r.contains(p)));
         if let Some(sess_path) = dropped_all.iter().find(|p| wavcraft_core::sesx::is_session_path(p)).cloned()
             && v1::offered(Feature::Multitrack)
         {
@@ -14016,8 +14022,8 @@ impl eframe::App for WaveApp {
         }
         self.send_title(&ctx);
 
-        if self.settings.layout_style == settings::LayoutStyle::Studio {
-            self.ui_studio(ui);
+        if self.settings.layout_style == settings::LayoutStyle::Workbench {
+            self.ui_workbench(ui);
         } else {
             egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
             if self.docs.len(self.editor.is_some()) > 1 {
@@ -14311,8 +14317,8 @@ fn dropped_paths(files: &[Arc<dyn egui::DroppedFile + Send + Sync>]) -> Vec<Path
     files.iter().map(|f| f.path()).filter(|p| !p.as_os_str().is_empty()).map(std::path::Path::to_path_buf).collect()
 }
 
-/// Borderless Studio panel tab with crisp bottom accent underline when active (no heavy block fill).
-fn studio_tab(ui: &mut egui::Ui, active: bool, label: &str) -> egui::Response {
+/// Borderless workbench panel tab with crisp bottom accent underline when active (no heavy block fill).
+fn workbench_tab(ui: &mut egui::Ui, active: bool, label: &str) -> egui::Response {
     let m = theme::metrics();
     let fg = if active { theme::pal().text_strong } else { theme::pal().text_dim };
     let resp = ui.add(egui::Button::new(egui::RichText::new(label).color(fg)).frame(false));
@@ -14323,8 +14329,8 @@ fn studio_tab(ui: &mut egui::Ui, active: bool, label: &str) -> egui::Response {
     resp
 }
 
-/// Recessed dark Studio toolbar toggle with accent-colored text and subtle inset border when active.
-fn studio_toggle(ui: &mut egui::Ui, active: bool, label: &str, hover: &str) -> egui::Response {
+/// Recessed dark workbench toolbar toggle with accent-colored text and subtle inset border when active.
+fn workbench_toggle(ui: &mut egui::Ui, active: bool, label: &str, hover: &str) -> egui::Response {
     let m = theme::metrics();
     let fg = if active { theme::pal().accent } else { theme::pal().text_dim };
     let fill = if active { theme::pal().well } else { ui.visuals().panel_fill };
@@ -14333,7 +14339,7 @@ fn studio_toggle(ui: &mut egui::Ui, active: bool, label: &str, hover: &str) -> e
 }
 
 /// Solid circular red record button painted directly so it never falls back to a missing glyph.
-fn studio_record_button(ui: &mut egui::Ui, recording: bool, hover: &str) -> egui::Response {
+fn workbench_record_button(ui: &mut egui::Ui, recording: bool, hover: &str) -> egui::Response {
     let m = theme::metrics();
     let side = m.control_height;
     let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
@@ -14742,7 +14748,7 @@ fn show_theme_set(preference: settings::Theme, ctx: &egui::Context) -> theme::Th
     let set = match preference {
         settings::Theme::Dark => theme::ThemeSet::Dark,
         settings::Theme::Light => theme::ThemeSet::Light,
-        settings::Theme::Studio => theme::ThemeSet::Studio,
+        settings::Theme::Charcoal => theme::ThemeSet::Charcoal,
         settings::Theme::Classic => theme::ThemeSet::Classic,
         settings::Theme::System => {
             if ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark) {
@@ -15456,8 +15462,8 @@ mod look_tests {
         assert_eq!(theme::pal(), &theme::LIGHT);
         assert_eq!(show_theme_set(settings::Theme::Dark, &ctx), theme::ThemeSet::Dark);
         assert_eq!(theme::pal(), &theme::DARK);
-        assert_eq!(show_theme_set(settings::Theme::Studio, &ctx), theme::ThemeSet::Studio);
-        assert_eq!(theme::pal(), &theme::STUDIO);
+        assert_eq!(show_theme_set(settings::Theme::Charcoal, &ctx), theme::ThemeSet::Charcoal);
+        assert_eq!(theme::pal(), &theme::CHARCOAL);
         assert_eq!(show_theme_set(settings::Theme::Classic, &ctx), theme::ThemeSet::Classic);
         assert_eq!(theme::pal(), &theme::CLASSIC);
 
@@ -15473,29 +15479,29 @@ mod look_tests {
     }
 
     #[test]
-    fn studio_layout_renders_waveform_and_multitrack_without_right_dock() {
+    fn workbench_layout_renders_waveform_and_multitrack_without_right_dock() {
         let _guard = theme::SET_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("wavcraft-studio-layout-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("wavcraft-workbench-layout-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("scratch dir");
         let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
         let mut app = WaveApp::new(&cc, None, Some(dir.join("sessions")), false);
         app.settings_path = None;
         app.recent_path = None;
-        app.settings.theme = settings::Theme::Studio;
-        app.settings.layout_style = settings::LayoutStyle::Studio;
+        app.settings.theme = settings::Theme::Charcoal;
+        app.settings.layout_style = settings::LayoutStyle::Workbench;
         app.settings.ui_accent = settings::UiAccent::Blue;
         app.mtv.show = false;
         let ctx = app.ctx.clone();
         let mut frame = eframe::Frame::_new_kittest();
         let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0));
 
-        // Empty Waveform frame in Studio layout (shows empty-state workspace, no right dock).
+        // Empty Waveform frame in Workbench layout (shows empty-state workspace, no right dock).
         let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
             <WaveApp as eframe::App>::ui(&mut app, ui, &mut frame);
         });
         out.textures_delta.clear();
-        assert!(app.zone_rects.is_empty(), "Studio layout uses two-pane left column and no 3-zone right dock");
+        assert!(app.zone_rects.is_empty(), "Workbench layout uses two-pane left column and no 3-zone right dock");
 
         // Multitrack startup view helper opens directly into a 6-track session when no file is open.
         app.settings.startup_view = settings::StartupView::Multitrack;
@@ -15505,7 +15511,7 @@ mod look_tests {
             assert_eq!(app.mtv.mt.as_ref().map(|m| m.track_count()), Some(6));
         }
 
-        // Multitrack frame with 6 tracks in Studio Blue layout.
+        // Multitrack frame with 6 tracks in Charcoal Blue layout.
         app.mtv.ensure_session();
         app.mtv.show = true;
         let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
@@ -15513,15 +15519,15 @@ mod look_tests {
         });
         out.textures_delta.clear();
         assert_eq!(app.mtv.mt.as_ref().map(|m| m.track_count()), Some(6));
-        assert_eq!(theme::pal(), &theme::STUDIO);
+        assert_eq!(theme::pal(), &theme::CHARCOAL);
 
-        // Switch UI accent to Green and verify STUDIO_GREEN palette is active.
+        // Switch UI accent to Green and verify CHARCOAL_GREEN palette is active.
         app.settings.ui_accent = settings::UiAccent::Green;
         let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
             <WaveApp as eframe::App>::ui(&mut app, ui, &mut frame);
         });
         out.textures_delta.clear();
-        assert_eq!(theme::pal(), &theme::STUDIO_GREEN);
+        assert_eq!(theme::pal(), &theme::CHARCOAL_GREEN);
 
         theme::set_green_accent(false);
         theme::set_dark(true);

@@ -122,18 +122,18 @@ fn a_damaged_preset_line_is_ignored() {
 }
 
 #[test]
-fn studio_and_classic_themes_round_trip_and_adjust_default_waveform() {
+fn charcoal_and_classic_themes_round_trip_and_adjust_default_waveform() {
     use wavcraft_core::settings::{Theme, WaveColour};
 
     let mut s = Settings::default();
     let base_green = s.waveform_rgb();
 
-    s.set("theme", "studio").unwrap();
-    assert_eq!(s.theme, Theme::Studio);
-    assert_eq!(s.get("theme").unwrap(), "studio");
+    s.set("theme", "charcoal").unwrap();
+    assert_eq!(s.theme, Theme::Charcoal);
+    assert_eq!(s.get("theme").unwrap(), "charcoal");
     assert_ne!(s.waveform_rgb(), base_green);
-    let parsed_studio = Settings::parse(&s.to_text());
-    assert_eq!(parsed_studio.theme, Theme::Studio);
+    let parsed_charcoal = Settings::parse(&s.to_text());
+    assert_eq!(parsed_charcoal.theme, Theme::Charcoal);
 
     s.set("theme", "classic").unwrap();
     assert_eq!(s.theme, Theme::Classic);
@@ -146,9 +146,9 @@ fn studio_and_classic_themes_round_trip_and_adjust_default_waveform() {
     s.set("waveform_colour", "amber").unwrap();
     assert_eq!(s.waveform_rgb(), WaveColour::Amber.rgb());
 
-    s.set("layout_style", "studio").unwrap();
-    assert_eq!(s.get("layout_style").unwrap(), "studio");
-    assert_eq!(Settings::parse(&s.to_text()).layout_style, wavcraft_core::settings::LayoutStyle::Studio);
+    s.set("layout_style", "workbench").unwrap();
+    assert_eq!(s.get("layout_style").unwrap(), "workbench");
+    assert_eq!(Settings::parse(&s.to_text()).layout_style, wavcraft_core::settings::LayoutStyle::Workbench);
     assert!(s.set("layout_style", "unknown").is_err());
 
     s.set("ui_accent", "green").unwrap();

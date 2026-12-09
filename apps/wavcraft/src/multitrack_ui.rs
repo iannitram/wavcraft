@@ -680,7 +680,7 @@ impl MtView {
     /// for every track, the current visible viewport box, and the playhead; click or drag to pan.
     fn draw_navigator(&mut self, ui: &mut egui::Ui, total_secs: f64) {
         let Some(mt) = &self.mt else { return };
-        let nav_h = theme::metrics().studio_mt_nav_height;
+        let nav_h = theme::metrics().workbench_mt_nav_height;
         let avail_w = ui.available_width().max(60.0);
         let (rect, resp) = ui.allocate_exact_size(vec2(avail_w, nav_h), Sense::click_and_drag());
         let p = ui.painter_at(rect);

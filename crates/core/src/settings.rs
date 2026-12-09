@@ -293,8 +293,8 @@ choice! {
         System = "system",
         Light = "light",
         Dark = "dark",
-        /// Modern dark charcoal studio chrome with deep canvas and emerald waveform.
-        Studio = "studio",
+        /// Modern dark charcoal chrome with deep canvas and emerald waveform.
+        Charcoal = "charcoal",
         /// Retro neutral-gray desktop chrome with pure black canvas and phosphor green waveform.
         Classic = "classic",
     }
@@ -305,9 +305,9 @@ choice! {
     LayoutStyle {
         /// Three-zone dock layout (left, right, bottom).
         Standard = "standard",
-        /// Studio workbench: two-pane left column, full-width Editor/Mixer, integrated
+        /// Two-pane workbench layout: left column, full-width Editor/Mixer, integrated
         /// transport/timecode/zoom strip, and side-by-side Levels + Selection/View bottom strip.
-        Studio = "studio",
+        Workbench = "workbench",
     }
 }
 
@@ -888,12 +888,12 @@ impl Settings {
         self.true_peak_ceiling_dbtp
     }
 
-    /// The waveform colour as red, green, blue. Under `Classic` or `Studio` with the default
+    /// The waveform colour as red, green, blue. Under `Classic` or `Charcoal` with the default
     /// `Green` wave choice, returns that theme's characteristic phosphor/emerald green.
     pub fn waveform_rgb(&self) -> [u8; 3] {
         match (self.theme, self.waveform_colour) {
             (Theme::Classic, WaveColour::Green) => [0, 240, 72],
-            (Theme::Studio, WaveColour::Green) => [56, 224, 144],
+            (Theme::Charcoal, WaveColour::Green) => [56, 224, 144],
             (_, c) => c.rgb(),
         }
     }

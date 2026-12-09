@@ -76,7 +76,7 @@ pub struct Palette {
     pub selection: Color32,
     /// The playhead line.
     pub playhead: Color32,
-    /// Large transport timecode readout (cyan in dark/studio, LED green in classic).
+    /// Large transport timecode readout (cyan in dark/charcoal, LED green in classic).
     pub timecode: Color32,
     /// The spectral band's fill and outline.
     pub band_fill: Color32,
@@ -174,9 +174,9 @@ pub static LIGHT: Palette = Palette {
     map_loud: Color32::from_rgb(222, 132, 72),
 };
 
-/// Neutral dark charcoal studio palette (blue accent): pure matte `#232323` chrome, `#1D1D1D`
+/// Neutral dark charcoal palette (blue accent): pure matte `#232323` chrome, `#1D1D1D`
 /// multitrack lanes, pure black waveform canvas with deep green gridlines, and `#439D74` FX/mute LEDs.
-pub static STUDIO: Palette = Palette {
+pub static CHARCOAL: Palette = Palette {
     background: Color32::from_rgb(0, 0, 0),
     well: Color32::from_rgb(22, 22, 22),
     ruler: Color32::from_rgb(35, 35, 35),
@@ -215,9 +215,9 @@ pub static STUDIO: Palette = Palette {
     map_loud: Color32::from_rgb(212, 108, 46),
 };
 
-/// Neutral dark charcoal studio palette with green UI accents: identical matte `#232323` chrome
+/// Neutral dark charcoal palette with green UI accents: identical matte `#232323` chrome
 /// and `#1D1D1D` multitrack lanes with crisp emerald green accents, timecode, and highlights.
-pub static STUDIO_GREEN: Palette = Palette {
+pub static CHARCOAL_GREEN: Palette = Palette {
     background: Color32::from_rgb(0, 0, 0),
     well: Color32::from_rgb(22, 22, 22),
     ruler: Color32::from_rgb(35, 35, 35),
@@ -303,20 +303,20 @@ pub static CLASSIC: Palette = Palette {
 pub enum ThemeSet {
     Dark = 0,
     Light = 1,
-    Studio = 2,
+    Charcoal = 2,
     Classic = 3,
 }
 
 impl ThemeSet {
     /// Whether the surrounding chrome (`egui::Visuals` base) is dark.
     pub fn is_dark_chrome(self) -> bool {
-        matches!(self, ThemeSet::Dark | ThemeSet::Studio)
+        matches!(self, ThemeSet::Dark | ThemeSet::Charcoal)
     }
 
     fn from_u8(v: u8) -> ThemeSet {
         match v {
             1 => ThemeSet::Light,
-            2 => ThemeSet::Studio,
+            2 => ThemeSet::Charcoal,
             3 => ThemeSet::Classic,
             _ => ThemeSet::Dark,
         }
@@ -329,10 +329,10 @@ pub const CHANNEL: [Color32; 4] =
 
 /// Which palette set is showing. The app sets it every frame.
 static ACTIVE_SET: AtomicU8 = AtomicU8::new(ThemeSet::Dark as u8);
-/// Whether the UI uses green studio accents instead of blue.
+/// Whether the UI uses green accents instead of blue.
 static GREEN_ACCENT: AtomicBool = AtomicBool::new(false);
 
-/// Show the chosen palette set (`Dark`, `Light`, `Studio`, or `Classic`).
+/// Show the chosen palette set (`Dark`, `Light`, `Charcoal`, or `Classic`).
 pub fn set_theme(set: ThemeSet) {
     ACTIVE_SET.store(set as u8, Ordering::Relaxed);
 }
@@ -363,8 +363,8 @@ pub fn pal() -> &'static Palette {
     match active_set() {
         ThemeSet::Dark => &DARK,
         ThemeSet::Light => &LIGHT,
-        ThemeSet::Studio if green_accent() => &STUDIO_GREEN,
-        ThemeSet::Studio => &STUDIO,
+        ThemeSet::Charcoal if green_accent() => &CHARCOAL_GREEN,
+        ThemeSet::Charcoal => &CHARCOAL,
         ThemeSet::Classic => &CLASSIC,
     }
 }
@@ -388,7 +388,7 @@ pub fn visuals_for_accent(set: ThemeSet, green: bool) -> egui::Visuals {
             v
         }
         ThemeSet::Light => egui::Visuals::light(),
-        ThemeSet::Studio => {
+        ThemeSet::Charcoal => {
             let mut v = egui::Visuals::dark();
             v.panel_fill = Color32::from_rgb(35, 35, 35);
             v.window_fill = Color32::from_rgb(30, 30, 30);
@@ -536,13 +536,13 @@ pub struct Metrics {
     /// Width of the menu button in an editor panel.
     pub panel_menu_button_width: f32,
     pub panel_menu_button_height: f32,
-    /// Studio workbench layout dimensions.
-    pub studio_left_width: f32,
-    pub studio_bottom_height: f32,
-    pub studio_selection_width: f32,
-    pub studio_transport_height: f32,
-    pub studio_timecode_size: f32,
-    pub studio_mt_nav_height: f32,
+    /// Two-pane workbench layout dimensions.
+    pub workbench_left_width: f32,
+    pub workbench_bottom_height: f32,
+    pub workbench_selection_width: f32,
+    pub workbench_transport_height: f32,
+    pub workbench_timecode_size: f32,
+    pub workbench_mt_nav_height: f32,
 }
 
 /// The sizes as drawn with Large controls off.
@@ -590,12 +590,12 @@ pub const DEFAULT_METRICS: Metrics = Metrics {
     divider_corner_hit_size: 20.0,
     panel_menu_button_width: 26.0,
     panel_menu_button_height: 20.0,
-    studio_left_width: 268.0,
-    studio_bottom_height: 92.0,
-    studio_selection_width: 290.0,
-    studio_transport_height: 32.0,
-    studio_timecode_size: 20.0,
-    studio_mt_nav_height: 28.0,
+    workbench_left_width: 268.0,
+    workbench_bottom_height: 92.0,
+    workbench_selection_width: 290.0,
+    workbench_transport_height: 32.0,
+    workbench_timecode_size: 20.0,
+    workbench_mt_nav_height: 28.0,
 };
 
 /// The least size of a touch target with Large controls on (M4).
@@ -795,10 +795,10 @@ mod tests {
         set_dark(false);
         assert_eq!(pal(), &LIGHT);
         assert_ne!(pal().text, DARK.text);
-        set_theme(ThemeSet::Studio);
-        assert_eq!(pal(), &STUDIO);
+        set_theme(ThemeSet::Charcoal);
+        assert_eq!(pal(), &CHARCOAL);
         assert!(active_set().is_dark_chrome());
-        assert_ne!(STUDIO.background, DARK.background);
+        assert_ne!(CHARCOAL.background, DARK.background);
         set_theme(ThemeSet::Classic);
         assert_eq!(pal(), &CLASSIC);
         assert!(!active_set().is_dark_chrome());
@@ -807,12 +807,12 @@ mod tests {
         assert_ne!(CLASSIC.canvas_text, CLASSIC.background);
         let classic_v = visuals_for(ThemeSet::Classic);
         assert_eq!(classic_v.window_corner_radius, CornerRadius::ZERO);
-        let studio_v = visuals_for(ThemeSet::Studio);
-        assert_ne!(studio_v.panel_fill, egui::Visuals::dark().panel_fill);
+        let charcoal_v = visuals_for(ThemeSet::Charcoal);
+        assert_ne!(charcoal_v.panel_fill, egui::Visuals::dark().panel_fill);
         set_green_accent(true);
-        set_theme(ThemeSet::Studio);
-        assert_eq!(pal(), &STUDIO_GREEN);
-        let green_v = visuals_for(ThemeSet::Studio);
+        set_theme(ThemeSet::Charcoal);
+        assert_eq!(pal(), &CHARCOAL_GREEN);
+        let green_v = visuals_for(ThemeSet::Charcoal);
         assert!(green_v.selection.bg_fill.g() > green_v.selection.bg_fill.b(), "green accent uses green selection fill");
         set_green_accent(false);
         set_dark(true);
