@@ -45,6 +45,7 @@ use wavcraft_core::resample::Quality;
 use wavcraft_core::save::{
     AiffKind, Container, ExtraChunk, FileKind, Part, SampleType, SaveError, SaveFormat, SaveOptions, SizeEstimate, VORBIS_DEFAULT_QUALITY,
     estimate_mp3_size, estimate_size, save_aiff_kind, save_as as save_container, save_dithered, save_mp3, save_vorbis, save_wav_with, write_file,
+    write_file_atomic,
 };
 use wavcraft_core::settings::{self, FolderSource, SessionFolder, Settings};
 use wavcraft_core::shortcut_sets::{DEFAULT_SET, SetStore};
@@ -1743,6 +1744,39 @@ impl WaveApp {
         let playhead = if self.playhead_live() { self.player.position() } else { self.head_scrub.pos.unwrap_or(self.selection.start()) };
         let current = self.editor.as_ref().and_then(|e| e.history.current().transcript()).and_then(|t| t.word_at(playhead as u64));
         self.transcript_current = current;
+    }
+
+    /// The open document's transcript as plain text (`srt` false) or SubRip subtitles (L5.6),
+    /// or why there is none to export.
+    fn transcript_export_text(&self, srt: bool) -> Result<String, String> {
+        let Some(editor) = self.editor.as_ref() else { return Err("no file is open".to_string()) };
+        let Some(t) = editor.history.current().transcript() else { return Err("the document has no transcript".to_string()) };
+        Ok(if srt { wavcraft_core::transcript::export::srt(t) } else { wavcraft_core::transcript::export::plain_text(t) })
+    }
+
+    /// Write `text` to `path` atomically (L5.6): a fresh temporary file renamed over the target,
+    /// so a failure leaves the target as it was. The failure is logged and returned for the status
+    /// line or the control channel.
+    fn write_transcript_export(&self, path: &Path, text: &str) -> Result<(), String> {
+        write_file_atomic(path, text.as_bytes(), false).map_err(|e| {
+            let why = format!("could not write {}: {e}", path.display());
+            log::warn!(target: "wavcraft", "{why}");
+            why
+        })
+    }
+
+    /// The two transcript export actions (L5.6): a save dialog named for the document, then an
+    /// atomic write of the transcript as text or SRT. Cancelling the dialog changes nothing.
+    fn export_transcript(&mut self, srt: bool) -> Result<(), String> {
+        let text = self.transcript_export_text(srt)?;
+        let stem = self.doc_path.file_stem().map_or_else(|| "transcript".to_string(), |s| s.to_string_lossy().into_owned());
+        let (name, filter, ext) = if srt { (format!("{stem}.srt"), "SubRip subtitles", "srt") } else { (format!("{stem}.txt"), "Text", "txt") };
+        let mut dialog = rfd::FileDialog::new().set_file_name(name).add_filter(filter, &[ext]);
+        if let Some(dir) = self.doc_path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            dialog = dialog.set_directory(dir);
+        }
+        let Some(path) = dialog.save_file() else { return Ok(()) };
+        self.write_transcript_export(&path, &text).inspect_err(|e| self.error = Some(e.clone()))
     }
 
     /// The row above the bars: what they show, and the input switch.
@@ -7179,6 +7213,10 @@ impl WaveApp {
             // f79: next to the file, as <name>_L.wav, <name>_R.wav (the menu and the control channel).
             ActionId::ExtractChannels => return self.start_extract(ctx).map(|()| false),
             ActionId::ExportRanges => return Err("Export Audio of Range Markers needs a folder: use the menu, or EXPORT_RANGES <folder>".to_string()),
+            // L5.6: the transcript as text or SRT: a save dialog, then an atomic write.
+            ActionId::TranscriptExportText | ActionId::TranscriptExportSrt => {
+                return self.export_transcript(id == ActionId::TranscriptExportSrt).map(|()| false);
+            }
             // Repeat Last Command with its dialog: `Editor::repeat_dialog` says what to open or run
             // (E5.2). Insert Silence opens its dialog with the last length; an effect with
             // settings reopens its dialog on the last values; the rest run again.
@@ -10046,6 +10084,20 @@ impl WaveApp {
             "TRANSCRIPT" => {
                 let mut args = rest.split_whitespace();
                 match args.next().unwrap_or("") {
+                    // `TRANSCRIPT export txt|srt <path>`: the document's transcript as text or SRT,
+                    // written atomically to `path` (no dialog; L5.6).
+                    "export" => {
+                        let fmt = args.next().unwrap_or("");
+                        let path = rest.trim().strip_prefix("export").map_or("", str::trim).strip_prefix(fmt).map_or("", str::trim);
+                        if !matches!(fmt, "txt" | "srt") || path.is_empty() {
+                            "ERR TRANSCRIPT export txt|srt <path>".to_string()
+                        } else {
+                            match self.transcript_export_text(fmt == "srt").and_then(|text| self.write_transcript_export(Path::new(path), &text)) {
+                                Ok(()) => "OK".to_string(),
+                                Err(why) => format!("ERR {why}"),
+                            }
+                        }
+                    }
                     "run" => match self.run_action(ActionId::TranscriptRun, ctx) {
                         Ok(_) => "OK".to_string(),
                         Err(e) => format!("ERR {e}"),
@@ -10086,7 +10138,7 @@ impl WaveApp {
                             None => "ERR no transcript".to_string(),
                         }
                     }
-                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>".to_string(),
+                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|export txt|srt <path>".to_string(),
                 }
             }
             "CHECK" => match rest.trim() {
