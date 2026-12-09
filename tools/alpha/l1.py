@@ -9,6 +9,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import wave
@@ -99,7 +100,7 @@ def peak_memory_mb(pid):
     return max(1, round(megabytes))
 
 
-def measure(exe, wav):
+def measure(exe, wav, timeout):
     work = tempfile.mkdtemp(prefix="l1.")
     proc = None
     try:
@@ -113,7 +114,6 @@ def measure(exe, wav):
             WAVCRAFT_CONTROL_TOKEN_FILE=token_path,
             WAVCRAFT_SESSION_DIR=os.path.join(work, "sessions"),
             WAVCRAFT_NO_AUDIO="1",
-            WAVCRAFT_FAKE_SPEECH="1",
         )
         proc = subprocess.Popen(
             [exe, wav], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
@@ -123,21 +123,40 @@ def measure(exe, wav):
             time.sleep(0.1)
         c = Control(open(token_path, encoding="utf-8").read().strip())
         deadline = time.monotonic() + 120
+        loaded = False
         while time.monotonic() < deadline:
-            if "busy=0" in c.ask("STATE"):
+            state = c.ask("STATE")
+            fields = dict(field.split("=", 1) for field in state.split()[1:] if "=" in field)
+            try:
+                frames = int(fields.get("frames", "0"))
+            except ValueError:
+                frames = 0
+            if fields.get("busy") == "0" and frames > 0:
+                loaded = True
                 break
             time.sleep(0.1)
+        if not loaded:
+            print("l1: app did not finish loading within 120 s", file=sys.stderr)
+            sys.exit(1)
 
+        peak = 0
         start = time.monotonic()
         c.ask("ACTION transcript.run")
-        deadline = time.monotonic() + 600
+        deadline = time.monotonic() + timeout
+        state = {}
         while time.monotonic() < deadline:
             state = c.transcript_state()
             if state.get("running") == "0":
                 break
+            if sys.platform == "darwin":
+                peak = max(peak, peak_memory_mb(proc.pid))
             time.sleep(0.05)
+        if state.get("running") != "0":
+            print("l1: scan did not finish within %g s" % timeout, file=sys.stderr)
+            sys.exit(1)
         seconds = time.monotonic() - start
-        peak = peak_memory_mb(proc.pid)
+        if sys.platform != "darwin":
+            peak = peak_memory_mb(proc.pid)
         print(f"seconds={seconds:.1f} words={state.get('words', '0')} peak_mb={peak}")
 
         c.ask("QUIT discard")
@@ -154,12 +173,13 @@ def main():
     parser.add_argument("--exe", required=True)
     parser.add_argument("--measure", action="store_true")
     parser.add_argument("--wav")
+    parser.add_argument("--timeout", type=float, default=3600)
     args = parser.parse_args()
     exe = os.path.abspath(args.exe)
     if args.measure:
         if not args.wav:
             parser.error("--wav is required with --measure")
-        measure(exe, os.path.abspath(args.wav))
+        measure(exe, os.path.abspath(args.wav), args.timeout)
         return
     work = tempfile.mkdtemp(prefix="l1.")  # system temp, never the repo root; removed in finally
     proc = None
