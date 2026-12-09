@@ -590,7 +590,7 @@ dependencies = [
 [[package]]
 name = "craft-mp3"
 version = "1.1.0"
-source = "git+https://github.com/iannitram/craft-mp3?rev=456f04906efa02082bbf81eb3e32aaaadf42391b#456f04906efa02082bbf81eb3e32aaaadf42391b"
+source = "git+https://github.com/iannitram/craft-mp3?rev=f7711befe30b71e6b7b08061a0719ac04d800a58#f7711befe30b71e6b7b08061a0719ac04d800a58"
 
 [[package]]
 name = "craft-stage"
@@ -4146,6 +4146,7 @@ dependencies = [
  "log",
  "postcard",
  "proptest",
+ "quick-xml",
  "rayon",
  "rustfft",
  "rustix 1.1.5",

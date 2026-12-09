@@ -50,11 +50,13 @@ fn an_empty_script_has_no_requests() {
 }
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use wavcraft_automation::Backend;
 use wavcraft_automation::headless::Headless;
 use wavcraft_automation::script::run;
-use wavcraft_core::doc::edit::Crossfades;
+use wavcraft_core::doc::edit::{Change, Crossfades};
+use wavcraft_core::transcript::{Transcript, Word};
 
 const RATE: u32 = 48_000;
 const FRAMES: u32 = 20_000;
@@ -198,4 +200,44 @@ fn a_script_that_changes_nothing_adds_no_step() {
 fn run_script_needs_an_open_file() {
     let mut head = Headless::new(std::env::temp_dir().join("wavcraft-script-none"));
     assert_eq!(head.run_script("STATE"), Err("no file is open".to_string()));
+}
+
+#[test]
+fn rollback_restores_samples_selection_and_transcript_under_tiny_cap() {
+    let mut head = open_tone("tiny-cap-rollback");
+    let transcript = Arc::new(Transcript::new(
+        48_000,
+        vec![Word { text: "alpha".into(), start: 0, end: 1_000 }, Word { text: "beta".into(), start: 1_500, end: 2_500 }],
+    ));
+    head.set_transcript(Some(transcript.clone())).unwrap();
+    head.execute(&Request::Select { start: 120, end: 340 }).unwrap();
+
+    let before_state = head.execute(&Request::State).unwrap();
+    let before_ch0 = read(&head, 0, 0, 20_000);
+    let before_ch1 = read(&head, 1, 0, 20_000);
+    let before_id = head.history().unwrap().current_id();
+
+    // Force the disk cap to drop pre-script steps as soon as the script writes new blocks.
+    head.set_history_cap(1).unwrap();
+    let bad_script = "SELECT 0 1000\nACTION edit.delete\nSELECT 200 600\nEFFECT invert\nACTION edit.nope\n";
+    let err = head.run_script(bad_script).unwrap_err();
+    assert!(err.contains("line 5"), "{err}");
+
+    assert_eq!(head.execute(&Request::State).unwrap(), before_state);
+    assert_eq!(head.history().unwrap().current_id(), before_id);
+    assert_eq!(head.document().unwrap().transcript(), Some(&transcript));
+    assert_eq!(read(&head, 0, 0, 20_000), before_ch0);
+    assert_eq!(read(&head, 1, 0, 20_000), before_ch1);
+}
+
+#[test]
+fn same_length_squashed_script_records_range_change() {
+    let mut head = open_tone("same-length-change");
+    let script = "SELECT 100 300\nEFFECT invert\nSELECT 500 700\nEFFECT gain gain_db=-6\n";
+    assert_eq!(head.run_script(script), Ok(()));
+    let step = head.history().unwrap().steps().last().unwrap();
+    match step.change() {
+        Change::SameLength { range, .. } => assert_eq!(range, &(100..700)),
+        other => panic!("expected Change::SameLength, got {other:?}"),
+    }
 }

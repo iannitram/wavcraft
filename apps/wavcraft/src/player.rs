@@ -634,6 +634,11 @@ impl Player {
         self.shared.monitor.lock().is_ok_and(|slot| slot.is_some())
     }
 
+    /// The output device's sample rate in Hz (0 when no output is open).
+    pub fn device_rate(&self) -> u32 {
+        self.out_rate
+    }
+
     /// The conversion state, for the status bar and the control channel's `PLAYBACK`.
     pub fn info(&self) -> PlaybackInfo {
         let doc_rate = self.shared.rate.load(Ordering::Acquire);

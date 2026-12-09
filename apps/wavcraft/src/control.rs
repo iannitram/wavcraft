@@ -17,6 +17,7 @@
 //! - `OPEN_ANSWER save|discard|cancel` → `OK prompt=<0|1>` (answers that prompt: save first, drop the edits, or drop the files; `ERR` when no prompt is up)
 //! - `SELECT <start> <end>` (frames) → `OK selection=<a>-<b>`
 //! - `GESTURE marquee <frame0> <frame1> <hz0> <hz1>` / `GESTURE marquee_move <dframes> <dhz>` → `OK selection=<a>-<b> band=<lo-hi>` (the Marquee tool: a time range and a frequency band; a plain selection change clears the band)
+//! - `GESTURE lasso <frame0>,<hz0> <frame1>,<hz1> <frame2>,<hz2> [...]` → `OK selection=<a>-<b> band=lasso:<lo>-<hi> points=<n>` (the Lasso tool: a closed outline on the spectral display; sets selection to its time extent)
 //! - `GESTURE right_click <frame>` → `OK selection=<a>-<b> moved=<0|1>` (Select tool, `right_click = extend`: the nearest edge moves; the menu setting turns it off)
 //! - `GESTURE shift_click <frame> | double_click | triple_click | edge_drag <from> <to> | shift_left|shift_right [frames] | shift_home | shift_end` → `OK selection=<a>-<b>` (the editor's selection gestures)
 //! - `GESTURE channel_drag <y_fraction> <start> <end>` → `OK selection=<a>-<b> selch=<L|R|LR|…>` (a drag from a height of the waveform area, 0 top to 1 bottom; with context-sensitive channel editing on, a stereo file's top quarter picks L, the bottom quarter R, the middle both)
@@ -43,6 +44,7 @@
 //! - `FRAMETIMES` → `OK n=<n> median_ms=<x> p95_ms=<x> worst_ms=<x> over=<n>` (the work time of the last 20000 frames, from the start of `logic` to the end of `ui`; `over` counts frames above 16.7 ms); `FRAMETIMES reset` → `OK n=0` (B1.3)
 //! - `SPECTRAL [show|hide|toggle | fft <n>|up|down | window <name> | range <db> | split <pct>]` → `OK spectral=<0|1> fft=<n> window=<name> range=<db> split=<pct> edit_to_picture_ms=<none|pending|n>` (`pending` from a document change until the first spectral picture of the new state is drawn; the number is the milliseconds that took; `none` before any edit in this run; opening or closing a file resets it to `none`; `view`, `scale`, `scroll` and `reset` answer with the frequency band alone) (B2.5)
 //! - `NAV <start> <end>` (frames) → `OK view=<a>-<b>` (set the visible range as the zoom navigator does)
+//! - `EPISODEMAP` → `OK cols=<n> silence=<n> speech=<n> loud=<n> markers=<n> ticks=<x,x,…>` (the Episode Map as the navigator last painted it: the columns of the whole-file strip and how many are each class, the markers it drew, and each point marker's tick in thousandths of the strip, comma separated; a range marker draws a span, not a tick)
 //! - `PEAKCACHE info` → `OK files=<n> bytes=<n> cap=<n> last=<hit|miss|stale|corrupt|off|none> last_ms=<ms>` (the cache folder, and how the open file's overviews were made); `PEAKCACHE clear` → `OK removed=<n>`
 //! - `PROPERTIES` → `OK path=… | format=… | sample_rate=… | channels=… | bit_depth=… | duration=… | size=…` (the Properties panel's rows; BWF fields and warnings follow when present)
 //! - `KEYJKL l|j|k|k+l|k+j|up` (task f36) → `OK speed=<n>x level=<n>`: the JKL shuttle (`k+l`/`k+j` crawl until `up`)
@@ -169,7 +171,8 @@
 //!   Loudness on the whole file as one undoable step, default the podcast preset; runs on the window's thread;
 //!   poll `STATE` until `busy=0`, then `LOUDNESS` reads the result back)
 //! - `XMP get [<ns>:<prop>]` / `XMP set <ns>:<prop> <value>` → `OK status=<ok|none|malformed> props=<n> …` / `OK <value>` / `OK changed=<0|1>` (`<ns>` is a namespace URI or a prefix such as `dc`; one undo step "Edit Metadata" per set; an empty value removes the property)
-//! - `PRESET list` | `PRESET save <name> | <settings>` | `PRESET delete <name>` → `OK …` (conversion presets)
+//! - `CONVPRESET list` | `CONVPRESET save <name> | <settings>` | `CONVPRESET delete <name>` → `OK …` (sample-type conversion presets)
+//! - `PRESET save|load|delete|list <effect|rack> [name]` → `OK …` (effect and Effects Rack presets)
 //! - `SETTINGS export <path>` / `SETTINGS import <path>` → `OK …` (the settings as one file; an import is checked whole first, `ERR …` changes nothing)
 //! - `PREF reset` → `OK …` (Restore Preference Defaults; the old settings file stays as `settings.txt.reset-N`, never overwritten; custom shortcuts are kept); `PREF show` → `OK session_folder=… source=… saved_session_folder=…`
 //! - `ABOUT` → `OK notices_bytes=<n>` (opens Help › About)

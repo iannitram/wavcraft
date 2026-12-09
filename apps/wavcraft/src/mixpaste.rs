@@ -128,21 +128,22 @@ impl Dialog {
                 ui.selectable_value(&mut self.mode, MixMode::Overwrite, "Overwrite");
                 ui.selectable_value(&mut self.mode, MixMode::Modulate, "Modulate");
             });
+        let m = crate::theme::metrics();
         for (label, f) in
             [("Copied audio volume (%), left / right", &mut self.copied), ("Existing audio volume (%), left / right", &mut self.existing)]
         {
             ui.horizontal(|ui| {
                 ui.label(label);
-                ui.add(egui::TextEdit::singleline(&mut f[0]).desired_width(48.0));
-                ui.add(egui::TextEdit::singleline(&mut f[1]).desired_width(48.0));
+                ui.add(egui::TextEdit::singleline(&mut f[0]).desired_width(m.text_field_short_width));
+                ui.add(egui::TextEdit::singleline(&mut f[1]).desired_width(m.text_field_short_width));
             });
         }
         ui.checkbox(&mut self.invert, "Invert the pasted audio");
         ui.horizontal(|ui| {
             ui.label("Crossfade at the edges (ms)");
-            ui.add(egui::TextEdit::singleline(&mut self.fade_ms).desired_width(48.0));
+            ui.add(egui::TextEdit::singleline(&mut self.fade_ms).desired_width(m.text_field_short_width));
             ui.label("Loop Paste count");
-            ui.add(egui::TextEdit::singleline(&mut self.loops).desired_width(36.0));
+            ui.add(egui::TextEdit::singleline(&mut self.loops).desired_width(m.text_field_tiny_width));
         });
         ui.horizontal(|ui| {
             ui.radio_value(&mut self.from_file, false, "Clipboard");

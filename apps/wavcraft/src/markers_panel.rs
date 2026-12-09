@@ -217,7 +217,7 @@ impl MarkersUi {
                     let cell = |ui: &mut egui::Ui, text: String| hit(ui.selectable_label(picked, text));
                     match &mut self.renaming {
                         Some((id, text)) if *id == m.id => {
-                            let edit = ui.add(egui::TextEdit::singleline(text).desired_width(120.0));
+                            let edit = ui.add(egui::TextEdit::singleline(text).desired_width(theme::metrics().text_field_standard_width));
                             if self.focus_rename {
                                 edit.request_focus();
                                 self.focus_rename = false;
@@ -369,7 +369,7 @@ impl MarkersUi {
     ) -> Option<bool> {
         match self.typing.take() {
             Some((id, e, mut text)) if id == m.id && e == edge => {
-                let edit = ui.add(egui::TextEdit::singleline(&mut text).hint_text(label).desired_width(90.0));
+                let edit = ui.add(egui::TextEdit::singleline(&mut text).hint_text(label).desired_width(theme::metrics().text_field_mid_width));
                 if self.focus_typing {
                     edit.request_focus();
                     self.focus_typing = false;

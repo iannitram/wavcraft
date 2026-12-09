@@ -117,7 +117,8 @@ impl StatsPanel {
         let mut scan = false;
         let mut nav = None;
         let mut cancel = false;
-        egui::Window::new("Sample Statistics").open(&mut open).default_width(420.0).show(ctx, |ui| {
+        let metrics = theme::metrics();
+        egui::Window::new("Sample Statistics").open(&mut open).default_width(metrics.stats_dialog_width).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 let scope = match (&selection, current) {
                     (Some(r), Some(d)) => {
@@ -129,7 +130,7 @@ impl StatsPanel {
                 ui.label(scope);
                 if self.running() {
                     let p = self.job.as_ref().map_or(0, |j| j.progress.load(Ordering::Relaxed));
-                    ui.add(egui::ProgressBar::new(p as f32 / 1000.0).desired_width(120.0).show_percentage());
+                    ui.add(egui::ProgressBar::new(p as f32 / 1000.0).desired_width(metrics.progress_width).show_percentage());
                     if ui.button("Cancel").clicked() {
                         cancel = true;
                     }
@@ -190,7 +191,7 @@ impl StatsPanel {
                     b => format!("{b} bits"),
                 });
             });
-            ui.add_space(4.0);
+            ui.add_space(metrics.space_s);
             ui.horizontal(|ui| {
                 if ui.add_enabled(!stale, egui::Button::new("Go to Peak")).clicked() {
                     nav = Some(Nav::Peak);

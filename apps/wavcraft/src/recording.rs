@@ -554,7 +554,7 @@ impl Recording {
         let a = self.active.as_mut()?;
         let p = a.ring.take_peak();
         a.peak = p.max(a.peak * 0.9);
-        a.clipped |= p >= 0.999;
+        a.clipped |= sample_clips(p);
         a.top_peak = a.top_peak.max(p);
         let dropped = a.ring.dropped_frames();
         if dropped > a.logged_dropped && a.warn_at.elapsed() >= Duration::from_secs(1) {
@@ -805,6 +805,11 @@ impl Recording {
             None => None,
         }
     }
+}
+
+/// Whether a peak magnitude counts as clipped (unified with `wavcraft_core::stats::CLIP_LEVEL`).
+fn sample_clips(peak: f32) -> bool {
+    peak.is_finite() && peak >= wavcraft_core::stats::CLIP_LEVEL
 }
 
 #[cfg(test)]
@@ -1105,5 +1110,38 @@ mod tests {
         let data = u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
         assert_eq!(u64::from(data), take.frames * u64::from(fmt.channels) * u64::from(fmt.bits / 8));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn b4_9_clip_threshold_agrees_across_levels_input_meter_recording_and_stats() {
+        use wavcraft_core::input_meter::InputTap;
+        use wavcraft_core::levels::Levels;
+        use wavcraft_core::stats::{CLIP_LEVEL, ChannelScan};
+
+        for (sample, want_clip) in [(0.9989_f32, false), (0.9995_f32, false), (0.99995_f32, true), (1.0_f32, true)] {
+            // stats: two consecutive samples at `sample` form a clip run iff >= CLIP_LEVEL.
+            let mut scan = ChannelScan::new(0, 48);
+            scan.add(&[sample, sample, 0.0]);
+            let stats_clipped = scan.finish().clipped_samples > 0;
+
+            // levels: single peak update.
+            let mut levels = Levels::new();
+            levels.update([sample, 0.0], 0.02);
+            let levels_clipped = levels.reading(0).clipped;
+
+            // input_meter: feed sample.
+            let tap = InputTap::default();
+            tap.feed([sample].into_iter(), 1);
+            let input_clipped = tap.stats().clips > 0;
+
+            // recording: peak clip check.
+            let rec_clipped = super::sample_clips(sample);
+
+            assert_eq!(
+                (stats_clipped, levels_clipped, input_clipped, rec_clipped),
+                (want_clip, want_clip, want_clip, want_clip),
+                "disagreement at sample={sample} (CLIP_LEVEL={CLIP_LEVEL})"
+            );
+        }
     }
 }

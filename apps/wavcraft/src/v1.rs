@@ -8,8 +8,8 @@
 use wavcraft_core::actions::{self, Action};
 use wavcraft_core::save::SaveFormat;
 
-/// Whether this is a release build.
-pub const RELEASE: bool = !cfg!(debug_assertions);
+/// Whether this is a release build gated to v1-only features (opt out with `--features full-ui`).
+pub const RELEASE: bool = !cfg!(debug_assertions) && !cfg!(feature = "full-ui");
 
 /// A feature of the window that v1 rules out. Its menu text is the entry a release build does not list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

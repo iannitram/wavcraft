@@ -27,47 +27,111 @@ const CONVERT_USAGE: &str = "usage: wavcraft convert <in> <out>";
 const INSPECT_USAGE: &str = "usage: wavcraft inspect <file>";
 const MCP_USAGE: &str = "usage: wavcraft mcp [--attach]";
 
+fn is_subcommand_name(text: &str) -> bool {
+    matches!(text, "run" | "convert" | "inspect" | "mcp")
+}
+
+fn subcommand_usage(sub: &str) -> &'static str {
+    match sub {
+        "run" => RUN_USAGE,
+        "convert" => CONVERT_USAGE,
+        "inspect" => INSPECT_USAGE,
+        "mcp" => MCP_USAGE,
+        _ => WINDOW_USAGE,
+    }
+}
+
+/// If `text` is one of the window-only flags (`--reset-preferences`, `--record-now`,
+/// `--test-hang`, `--window-size`), returns its canonical flag name.
+fn window_only_flag(text: &str) -> Option<&'static str> {
+    if text == "--reset-preferences" {
+        Some("--reset-preferences")
+    } else if text == "--record-now" {
+        Some("--record-now")
+    } else if text == "--test-hang" {
+        Some("--test-hang")
+    } else if text == "--window-size" || text.starts_with("--window-size=") {
+        Some("--window-size")
+    } else {
+        None
+    }
+}
+
 /// Parses the arguments after the program name. An unknown flag or a wrong number of operands is an error whose
 /// message names the problem and gives the usage line.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
-    let mut args: Vec<OsString> = args.into_iter().collect();
-    let mut session_dir = None;
-    // The subcommand word is first, or after a `--session-dir DIR` or `--session-dir=DIR` at the front.
-    let word_index = if args.first().is_some_and(|a| a == "--session-dir") {
-        2
-    } else if args.first().is_some_and(|a| a.to_string_lossy().starts_with("--session-dir=")) {
-        1
-    } else {
-        0
-    };
-    let is_subcommand = args.get(word_index).is_some_and(|a| a == "convert" || a == "inspect" || a == "run");
-    if is_subcommand {
-        let mut i = 0;
-        while i < args.len() {
-            if args[i] == "--session-dir" {
-                if i + 1 >= args.len() {
-                    return Err("--session-dir needs a directory".to_owned());
-                }
-                session_dir = Some(PathBuf::from(args.remove(i + 1)));
-                args.remove(i);
-            } else if let Some(value) = args[i].to_string_lossy().strip_prefix("--session-dir=") {
-                session_dir = Some(PathBuf::from(value));
-                args.remove(i);
+    let args: Vec<OsString> = args.into_iter().collect();
+    // Scan leading flags before the first positional word to detect a subcommand even when
+    // `--session-dir` or window-only flags appear before it (N2.6).
+    let mut i = 0;
+    let mut first_window_flag: Option<&'static str> = None;
+    let mut first_positional: Option<(usize, String)> = None;
+    while i < args.len() {
+        let text = args[i].to_string_lossy().into_owned();
+        if text == "--session-dir" {
+            i += 2;
+        } else if text.starts_with("--session-dir=") {
+            i += 1;
+        } else if let Some(flag) = window_only_flag(&text) {
+            first_window_flag.get_or_insert(flag);
+            if text == "--window-size"
+                && args.get(i + 1).is_some_and(|next| {
+                    let next = next.to_string_lossy();
+                    !is_flag(&next) && !is_subcommand_name(&next)
+                })
+            {
+                i += 2;
             } else {
                 i += 1;
             }
+        } else if is_flag(&text) {
+            break;
+        } else {
+            first_positional = Some((i, text));
+            break;
         }
     }
-    let Some((first, rest)) = args.split_first() else {
-        return window(&args);
-    };
-    match first.to_str() {
-        Some("run") => run(rest, session_dir),
-        Some("convert") => convert(rest, session_dir),
-        Some("inspect") => inspect(rest, session_dir),
-        Some("mcp") => mcp(rest),
-        _ => window(&args),
+
+    if let Some((sub_idx, sub)) = first_positional
+        && is_subcommand_name(&sub)
+    {
+        if let Some(flag) = first_window_flag {
+            return Err(format!("'{flag}' cannot be used with '{sub}'\n{}", subcommand_usage(&sub)));
+        }
+        if sub == "mcp" {
+            if sub_idx > 0 {
+                return Err(format!("unknown option '--session-dir'\n{MCP_USAGE}"));
+            }
+            return mcp(&args[sub_idx + 1..]);
+        }
+        let mut session_dir = None;
+        let mut rest = Vec::with_capacity(args.len());
+        let mut iter = args.iter().enumerate();
+        while let Some((j, arg)) = iter.next() {
+            if j == sub_idx {
+                continue;
+            }
+            let text = arg.to_string_lossy();
+            if text == "--session-dir" {
+                let Some((_, dir)) = iter.next() else {
+                    return Err("--session-dir needs a directory".to_owned());
+                };
+                session_dir = Some(PathBuf::from(dir));
+            } else if let Some(value) = text.strip_prefix("--session-dir=") {
+                session_dir = Some(PathBuf::from(value));
+            } else {
+                rest.push(arg.clone());
+            }
+        }
+        return match sub.as_str() {
+            "run" => run(&rest, session_dir),
+            "convert" => convert(&rest, session_dir),
+            "inspect" => inspect(&rest, session_dir),
+            _ => window(&args),
+        };
     }
+
+    window(&args)
 }
 
 /// No subcommand: the window's arguments. Only the flags the window knows are accepted; a file name is any other
@@ -86,7 +150,7 @@ fn window(args: &[OsString]) -> Result<Command, String> {
 }
 
 fn run(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, String> {
-    let parsed = scan(args, RUN_USAGE, true)?;
+    let parsed = scan(args, "run", RUN_USAGE, true)?;
     match parsed.operands.as_slice() {
         [script] => Ok(Command::Run { script: script.clone(), file: None, out: parsed.out, session_dir }),
         [script, file] => Ok(Command::Run { script: script.clone(), file: Some(file.clone()), out: parsed.out, session_dir }),
@@ -95,7 +159,7 @@ fn run(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, Strin
 }
 
 fn convert(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, String> {
-    let parsed = scan(args, CONVERT_USAGE, false)?;
+    let parsed = scan(args, "convert", CONVERT_USAGE, false)?;
     match parsed.operands.as_slice() {
         [input, output] => Ok(Command::Convert { input: input.clone(), output: output.clone(), session_dir }),
         _ => Err(operand_error(&parsed.operands, 2, CONVERT_USAGE)),
@@ -103,7 +167,7 @@ fn convert(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, S
 }
 
 fn inspect(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, String> {
-    let parsed = scan(args, INSPECT_USAGE, false)?;
+    let parsed = scan(args, "inspect", INSPECT_USAGE, false)?;
     match parsed.operands.as_slice() {
         [file] => Ok(Command::Inspect { file: file.clone(), session_dir }),
         _ => Err(operand_error(&parsed.operands, 1, INSPECT_USAGE)),
@@ -117,6 +181,8 @@ fn mcp(args: &[OsString]) -> Result<Command, String> {
         let text = arg.to_string_lossy();
         if text == "--attach" {
             attach = true;
+        } else if let Some(flag) = window_only_flag(&text) {
+            return Err(format!("'{flag}' cannot be used with 'mcp'\n{MCP_USAGE}"));
         } else if is_flag(&text) {
             return Err(format!("unknown option '{text}'\n{MCP_USAGE}"));
         } else {
@@ -133,7 +199,7 @@ struct Scanned {
 }
 
 /// Splits a subcommand's arguments. Any flag other than `-o` (when `takes_out`) is an error naming it.
-fn scan(args: &[OsString], usage: &str, takes_out: bool) -> Result<Scanned, String> {
+fn scan(args: &[OsString], subcommand: &str, usage: &str, takes_out: bool) -> Result<Scanned, String> {
     let mut out = Scanned { operands: Vec::new(), out: None };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
@@ -141,6 +207,8 @@ fn scan(args: &[OsString], usage: &str, takes_out: bool) -> Result<Scanned, Stri
         if takes_out && text == "-o" {
             let value = rest.next().ok_or_else(|| format!("-o needs a file name\n{usage}"))?;
             out.out = Some(PathBuf::from(value));
+        } else if let Some(flag) = window_only_flag(&text) {
+            return Err(format!("'{flag}' cannot be used with '{subcommand}'\n{usage}"));
         } else if is_flag(&text) {
             return Err(format!("unknown option '{text}'\n{usage}"));
         } else {
@@ -260,5 +328,35 @@ mod tests {
         assert!(err(&["mcp", "--nope"]).contains("--nope"));
         assert!(err(&["mcp", "--nope"]).contains("usage: wavcraft mcp [--attach]"));
         assert!(err(&["mcp", "x.wav"]).contains("unexpected argument"));
+    }
+
+    #[test]
+    fn subcommands_refuse_window_only_flags_before_and_after() {
+        for flag in ["--reset-preferences", "--record-now", "--test-hang", "--window-size=800x600"] {
+            for cmd in [
+                vec![flag, "convert", "a.wav", "b.flac"],
+                vec!["convert", "a.wav", "b.flac", flag],
+                vec![flag, "inspect", "a.wav"],
+                vec!["inspect", "a.wav", flag],
+                vec![flag, "run", "s.txt", "a.wav"],
+                vec!["run", "s.txt", "a.wav", flag],
+                vec![flag, "mcp"],
+                vec!["mcp", flag],
+            ] {
+                let name = flag.split('=').next().unwrap();
+                let msg = err(&cmd);
+                assert!(msg.contains(name), "{cmd:?} -> {msg:?}");
+            }
+        }
+        // Two-token `--window-size <W>` before and after a subcommand, plus mixed with `--session-dir`.
+        assert!(err(&["--window-size", "800x600", "convert", "a.wav", "b.flac"]).contains("--window-size"));
+        assert!(err(&["inspect", "a.wav", "--window-size", "800x600"]).contains("--window-size"));
+        assert!(err(&["--session-dir", "/x", "--reset-preferences", "convert", "a.wav", "b.flac"]).contains("--reset-preferences"));
+        assert!(err(&["--reset-preferences", "--session-dir=/x", "inspect", "a.wav"]).contains("--reset-preferences"));
+        // Window mode without a subcommand still accepts --reset-preferences.
+        assert_eq!(
+            parse(argv(&["--reset-preferences", "a.wav"])),
+            Ok(Command::Window(Args { file: Some("a.wav".into()), session_dir: None, reset_preferences: true }))
+        );
     }
 }
