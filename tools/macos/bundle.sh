@@ -5,8 +5,8 @@
 #
 # Builds `cargo build --release -p wavcraft` (into $CARGO_TARGET_DIR, default `target`), then writes
 # <target>/release/WavCraft.app: the binary as Contents/MacOS/WavCraft, Info.plist from
-# tools/macos/Info.plist with the workspace version filled in, and an empty Contents/Resources.
-# An existing bundle is replaced. The last line printed is the .app path.
+# tools/macos/Info.plist with the workspace version filled in, and Contents/Resources/AppIcon.icns
+# built from assets/icon-1024.png. An existing bundle is replaced. The last line printed is the .app path.
 set -euo pipefail
 
 if [ "$(uname -s)" != "Darwin" ]; then
@@ -54,6 +54,29 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/$app_name"
 chmod 755 "$app/Contents/MacOS/$app_name"
 sed "s/@VERSION@/$version/g" tools/macos/Info.plist > "$app/Contents/Info.plist"
+
+if [ -f assets/icon-1024.png ] && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+    iconset_tmp="$(mktemp -d)"
+    trap 'rm -rf "$iconset_tmp"' EXIT
+    iconset="$iconset_tmp/AppIcon.iconset"
+    mkdir -p "$iconset"
+    for spec in \
+        "16 icon_16x16.png" \
+        "32 icon_16x16@2x.png" \
+        "32 icon_32x32.png" \
+        "64 icon_32x32@2x.png" \
+        "128 icon_128x128.png" \
+        "256 icon_128x128@2x.png" \
+        "256 icon_256x256.png" \
+        "512 icon_256x256@2x.png" \
+        "512 icon_512x512.png" \
+        "1024 icon_512x512@2x.png"
+    do
+        read -r sz name <<< "$spec"
+        sips -z "$sz" "$sz" assets/icon-1024.png --out "$iconset/$name" >/dev/null
+    done
+    iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+fi
 
 # Ad-hoc signature, so the bundle has one identity for macOS (microphone permission, Gatekeeper).
 if command -v codesign >/dev/null 2>&1; then
