@@ -693,6 +693,11 @@ pub struct WaveApp {
     /// Where each point marker's tick landed on the map the navigator last painted, in thousandths
     /// of the strip (M2.5), for `EPISODEMAP`.
     map_ticks: Vec<u64>,
+    /// How many Episode Check findings the navigator last drew on the map (M2.7), for `EPISODEMAP`.
+    map_pins: usize,
+    /// Where each finding's pin landed on the map the navigator last painted, in thousandths of the
+    /// strip as `(start, end)` (M2.7), for `EPISODEMAP`.
+    map_pin_spans: Vec<(u64, u64)>,
     selection: Selection,
     player: Player,
     /// Play mode and options (loop, skip selection, return on stop, pre/post-roll).
@@ -1149,6 +1154,8 @@ impl WaveApp {
             map_classes: Vec::new(),
             map_markers: 0,
             map_ticks: Vec::new(),
+            map_pins: 0,
+            map_pin_spans: Vec::new(),
             tool: Tool::default(),
             menu_area: Menu::Editor,
             band: None,
@@ -10212,14 +10219,17 @@ impl WaveApp {
                 // class, the markers it drew, and each point marker's tick in thousandths of the strip.
                 let count = |class: Class| self.map_classes.iter().filter(|&&c| c == class).count();
                 let ticks = self.map_ticks.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+                let pin_spans = self.map_pin_spans.iter().map(|&(a, b)| format!("{a}-{b}")).collect::<Vec<_>>().join(",");
                 format!(
-                    "OK cols={} silence={} speech={} loud={} markers={} ticks={}",
+                    "OK cols={} silence={} speech={} loud={} markers={} ticks={} pins={} pin_spans={}",
                     self.map_classes.len(),
                     count(Class::Silence),
                     count(Class::Speech),
                     count(Class::Loud),
                     self.map_markers,
-                    ticks
+                    ticks,
+                    self.map_pins,
+                    pin_spans
                 )
             }
             "STATE" => {
@@ -13674,6 +13684,8 @@ impl WaveApp {
         self.map_classes.clear();
         self.map_markers = 0;
         self.map_ticks.clear();
+        self.map_pins = 0;
+        self.map_pin_spans.clear();
         let Some(doc) = &self.doc else { return };
         let (frames, channels) = (doc.frames(), doc.channels().max(1));
         let (nav_px, view_px) = (rect.width().max(1.0), self.editor_width.max(1.0));
@@ -13736,6 +13748,30 @@ impl WaveApp {
                 }
             }
         }
+
+        // Findings (M2.7): each finding of the finished Episode Check as a span at `span_x`, errors in
+        // the alert colour and warnings in the caution colour. `EPISODEMAP` reports the count and spans.
+        let mut pins = 0;
+        let mut pin_spans = Vec::new();
+        if let Some(report) = self.check_run.report() {
+            pins = report.findings.len();
+            for finding in &report.findings {
+                let colour = match finding.severity {
+                    wavcraft_core::check::Severity::Error => theme::pal().alert,
+                    wavcraft_core::check::Severity::Warning => theme::pal().caution,
+                };
+                let (a, b) = episode_map::span_x(finding.start, finding.end, frames as u64, nav_px);
+                let left = rect.left() + a;
+                let span = Rect::from_min_max(pos2(left, rect.top()), pos2((rect.left() + b).max(left + 1.0), rect.bottom()));
+                painter.rect_filled(span, 0.0, colour.gamma_multiply(0.55));
+                for x in [span.left(), span.right()] {
+                    painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.0, colour));
+                }
+                pin_spans.push((((a / nav_px) * 1000.0).round() as u64, ((b / nav_px) * 1000.0).round() as u64));
+            }
+        }
+        self.map_pins = pins;
+        self.map_pin_spans = pin_spans;
 
         // Presses and drags.
         let frame_at = |x: f32| f64::from((x / nav_px).clamp(0.0, 1.0)) * frames as f64;
