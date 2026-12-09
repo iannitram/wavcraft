@@ -61,7 +61,7 @@ The plan from here to 1.0, rewritten 2026-11-11 from an audit of `main` at `11e4
 
 ### Critical-path risks & blind spots (found 2026-11-26, status on 2026-12-09)
 
-1. **`L1.9` unfiled external dependency (longest pole to 1.0):** `L1.9` (Whisper base on `candle`) blocks `L1.10`, `L1.13`–`L1.17`, `L2.8`–`L2.9`, `L5.7` and `M1.12`, and waits on *"a shared Whisper crate split out of FilmCraft's speech crate (no issue yet)"* (still no issue for `L1.9` or `L1.10` on 2026-12-09, while the steps around them, `L1.18` #1655, `L1.19` #1656 and `L1.20` #1657, have issues). In addition, `apps/wavcraft/Cargo.toml` does not yet forward the `whisper` feature (`L1.18`), hard 30 s window edges split words (`L1.20`), and editing a file mid-transcription currently discards the finished run (`L1.19`; the pure fold of the edits' shifts, `fold_shifts`, is in PR #1752).
+1. **`L1.9` unfiled external dependency (longest pole to 1.0):** `L1.9` (Whisper base on `candle`) blocks `L1.10`, `L1.13`–`L1.17`, `L2.8`–`L2.9`, `L5.7` and `M1.12`, and waits on *"a shared Whisper crate split out of FilmCraft's speech crate (no issue yet)"* (still no issue for `L1.9` or `L1.10` on 2026-12-09, while the steps around them, `L1.18` #1655, `L1.19` #1656 and `L1.20` #1657, have issues). In addition, `apps/wavcraft/Cargo.toml` does not yet forward the `whisper` feature (`L1.18`), hard 30 s window edges split words (`L1.20`), and editing a file mid-transcription currently discards the finished run (`L1.19`; the pure fold of the edits' shifts, `fold_shifts`, is in train b, #1752).
 2. **8 GB Mac spectral refresh (`#1590`, `B2.9`, in progress; `#1581` is its older duplicate and is still open):** running `tools/alpha/b2-refresh.py` (`B2.6`, `#1580`) on the 8 GB M1 Mac mini measured ~4,369 ms on a 1-minute delete inside a 3-hour WAV (limit: `<= 500 ms`) because `LengthFrom` rebuilds all trailing overview columns instead of shifting clean ones (`B2.9`).
 3. **Preview & preset wiring gaps (`E6.8`, `F3.4`): fixed.** `WaveApp::toggle_effect_preview` now starts the preview at the output device rate and `PRESET save|list|delete` reaches effect and rack presets (#1640, #1641, merged in #1738). What is left on `E6` and `F3` is the by-hand checks.
 4. **Windows CLI subsystem & macOS TCC / Gatekeeper (`N2.5`, `S5.2`):** `windows_subsystem = "windows"` silences `wavcraft convert|inspect|run` in PowerShell while naive `AttachConsole` breaks `wavcraft mcp` stdio pipes (`S5.2` solves both cleanly with a console `wavcraft.com` companion). The macOS half is built: `tools/macos/bundle.sh` signs with a stable identifier and the microphone entitlement and checks its own result (`S5.5`, #1723, in train b); the run on the Mac mini is still owed.
@@ -172,7 +172,7 @@ Worked out on 2026-12-09 from the audit of `main` at `928fa0b` against every ste
 
 Train b (the pull request that carries this file) adds `L2.3` (#1658, from #1712), `L5.6` (#1666, from #1713), `M1.1` (#1679, from #1714) and `S5.5` (#1723, from #1750), plus #1751 (macOS CI legs on the self-hosted Mac mini) and the maps audit #1716. Their rows are gone too. `M1` is now *partial*, not *not started*.
 
-Open and not in train b: #1715 (`S5.1`, failed its review), #1752 (`L1.19`'s pure fold, `fold_shifts`) and #1753 (`A3.12`'s browser run), the last two with their reviews posted on the pull requests.
+Also in train b: #1752 (`L1.19`'s pure `fold_shifts`, closes #1739; the app wiring is still to do) and #1753 (`A3.12`'s browser run, closes #1749), each with its own review posted on the pull request. Open and not in train b: #1715 (`S5.1`, failed its review).
 
 AGENTS.md rule 1 takes the lowest-numbered unblocked step of the earliest unfinished stage. **Ready** means every blocker is merged, nothing waits on my ruling, and a script proves it.
 
@@ -183,8 +183,6 @@ Every step these carry stays in its table above until it merges. Each step still
 | Pull request | Steps | Who |
 |---|---|---|
 | #1715 | S5.1 | Colab lane; failed its review (FAIL), waits on a fix |
-| #1752 | L1.19 (the pure `fold_shifts` only; the app wiring is still to do) | Flint lane; closes #1739 |
-| #1753 | A3.12 (the browser run of the ABX page) | Colab lane; closes #1749 |
 
 ### Ready, with an issue filed
 
@@ -297,7 +295,7 @@ These steps are not done, have no open issue and no pull request, and an agent (
   - `M4.4` (easy, hand; no open blocker): Add a Large controls checkbox to Preferences, Appearance using pref_check with the key...
 - **Alongside:**
   - `A3.7` (medium, hand; no open blocker): Left: by eye in a debug build, choosing MP3 shows the list '32 kbps' to '320 kbps' with '192...
-  - `A3.12` (medium, hand; no open blocker): Left: the run in a browser (load a clip as both A and B, answer 16 trials, see the 'n of 16'...
+  - `A3.12` (medium, hand; no open blocker): Left: the by-ear check on a 32 kbps export (the browser run is recorded, #1749)...
 - **Stage 6:**
   - `S6.3` (medium, hand; waits on S6.2): Audit the menus and the toolbar: run the design skill on the S6.1 captures against the shared...
   - `S6.4` (medium, hand; waits on S6.2): Audit the editor: waveform, spectral display, rulers, navigator or Episode Map, selection,...
@@ -322,7 +320,7 @@ These steps are not done, have no open issue and no pull request, and an agent (
 
 **Script runs that need one of my machines:** `D5.1`, `F1.7`, `G2.9`, `B1.5`, `B2.7`, `I4.4`, `J6.4` and `J6.9` Left on the Windows build machine; `N1.7` Left (#1634) and `M2.6` on a Linux handheld / the 64 GB Linux tablet; `B2.9` (#1590) on the M1 Mac mini. (`K1.9` on the 64 GB Linux tablet is done, #1601; `I4.2` (#1703) and `L4.7` (#1702) were done on 2026-12-09.)
 
-**Runs in the app that anyone with that machine can do** (`By` `hand` without `me`): `H1.4`, `H2.4` Left, `H2.8` Left, `H2.9`, `H3.2` (Q12), `N2.5`, `N3.6`, `N4.8`, `J1.3` Left, `E1.4`, `E5.3`, `F3.3`, `B2.8`, `B3.2`, `B4.7`, `C4.8`, `I1.2` Left, `I2.4`, `I4.3`, `A5.2`, `M3.8`, `M5.6`, `K3.8`, `K5.5`, `L1.14`, `L1.15`, `M1.4`, `M4.4`, `A3.7` Left (#1558), `A3.12` Left, and `S6.3` to `S6.8`. `G1.2` still owes its two file-dialog clicks in a real window.
+**Runs in the app that anyone with that machine can do** (`By` `hand` without `me`): `H1.4`, `H2.4` Left, `H2.8` Left, `H2.9`, `H3.2` (Q12), `N2.5`, `N3.6`, `N4.8`, `J1.3` Left, `E1.4`, `E5.3`, `F3.3`, `B2.8`, `B3.2`, `B4.7`, `C4.8`, `I1.2` Left, `I2.4`, `I4.3`, `A5.2`, `M3.8`, `M5.6`, `K3.8`, `K5.5`, `L1.14`, `L1.15`, `M1.4`, `M4.4`, `A3.7` Left (#1558), `A3.12` Left (by ear only), and `S6.3` to `S6.8`. `G1.2` still owes its two file-dialog clicks in a real window.
 
 ## Issues outside the step tables
 
@@ -1127,7 +1125,7 @@ The `craft-mp3` crate (its own repo) is a dependency of wavcraft-core: `v1.1.0` 
 | A3.7 | Code merged (#1558). Left: by eye in a debug build, choosing MP3 shows the list '32 kbps' to '320 kbps' with '192 kbps' selected, a Mono box that is greyed for a mono file, and a greyed sample type row. Save As choices: an 'MP3' filter in the file dialog; in the 'Save As / Export' window an MP3 format button with a bit-rate list (14 rates, 192 preselected) and a Mono box; sample type row disabled. | a3_mp3_tests.rs, test the_dialog_choice_reaches_the_file and the_size_line_follows_the_dialog_choice (merged in #1558). By eye in a debug build: choosing MP3 shows the list '32 kbps' to '320 kbps' with '192 kbps' selected, a Mono box that is greyed for a mono file, and a greyed sample type row. | medium | ui | hand | A3.6, A3.10 | #1534 (closed) |
 | A3.8 | Hand check on the 8 GB Mac: export a real 1-hour episode as 192 kbps stereo and as 128 kbps mono; play both in a browser; run the file through Apple Podcasts' validator. | On the 8 GB Mac I must see: both exports finish with no error; the browser shows about 1:00:00 and seeks to the middle; the validator reports no errors. Export seconds, file sizes, browser name and validator result are written into docs/checklists/A3.md. | easy | docs | hand, me, mac | A3.7 |  |
 | A3.9 | By-ear check: blind ABX of the 128 kbps mono export against the WAV, 16 trials on each of two speech clips, for me and one more listener. | Using the ABX tool from the added step: each listener does 16 trials on each of two speech clips, the 128 kbps mono export against the WAV. Each listener scores 11 of 16 or fewer on both clips (12 or more is a fail, as docs/v1/tasks/mp3-encoder-brief.md says). The four scores from the tool's log, the clips used and the date are written into docs/checklists/A3.md. | easy | docs | hand, me | A3.6, A3.12 |  |
-| A3.12 | Code merged (#1412). Left: the run in a browser (load a clip as both A and B, answer 16 trials, see the 'n of 16' score line and download the log with 16 rows) and the by-ear check on a 32 kbps export, which A3.6 (#1503) now makes possible with 'SAVE <path> bitrate=32'. ABX tool: one local web page that loads a WAV and an MP3, plays A, B and a random X for 16 trials, and shows and saves the score. | By hand in a browser: load a clip as both A and B and answer 16 trials; the page shows 'n of 16' and downloads a log with 16 rows (trial, X was, answer). Load a WAV and a 32 kbps export and answer by ear: the score is 15 or 16 of 16. The page's pure scoring function has a unit test in the page's test file: 12 right answers of 16 give 'fail', 11 give 'pass'. | medium | ui | hand | A3.6 (the by-ear part) | #1359 (closed) |
+| A3.12 | Code merged (#1412). The run in a browser (a clip as both A and B, 16 trials, the '16 of 16' score line, a log with 16 rows) is automated in `tools/abx/browser.test.mjs` and recorded in `docs/checklists/A3.md` (#1749, train b). Left: the by-ear check on a 32 kbps export, which A3.6 (#1503) now makes possible with 'SAVE <path> bitrate=32'. ABX tool: one local web page that loads a WAV and an MP3, plays A, B and a random X for 16 trials, and shows and saves the score. | By hand in a browser: load a clip as both A and B and answer 16 trials; the page shows 'n of 16' and downloads a log with 16 rows (trial, X was, answer). Load a WAV and a 32 kbps export and answer by ear: the score is 15 or 16 of 16. The page's pure scoring function has a unit test in the page's test file: 12 right answers of 16 give 'fail', 11 give 'pass'. | medium | ui | hand | A3.6 (the by-ear part) | #1359 (closed) |
 
 ### Stage 5: Platform checks
 
