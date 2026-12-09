@@ -12,7 +12,7 @@
 //! A second cursor (460000) in case A makes a stub that returns one fixed length or one fixed
 //! channel fail. Crossfades are off so every kept and pasted sample is exact.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use wavcraft_core::doc::edit::{self, Change, ChannelMask, Clip, Crossfades, PasteAt};
 use wavcraft_core::doc::history::History;
@@ -40,7 +40,7 @@ impl Drop for TempDir {
     }
 }
 
-fn store(dir: &PathBuf) -> Store {
+fn store(dir: &Path) -> Store {
     Store::create_with(dir, StoreOptions { pack_bytes: 1 << 20, cache_bytes: 64 << 20, ..StoreOptions::default() }).unwrap()
 }
 
