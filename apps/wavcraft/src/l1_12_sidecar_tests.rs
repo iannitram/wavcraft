@@ -203,3 +203,43 @@ fn l1_12_a_document_with_no_transcript_writes_no_sidecar() {
     assert!(out.is_file(), "the audio was not saved");
     assert!(!dir.join("y.wav.transcript.json").exists(), "a sidecar was written for a document with no transcript");
 }
+
+/// L5.6: `TRANSCRIPT export txt|srt <path>` writes the transcript's plain text and SubRip bytes
+/// exactly, atomically: no temporary file is left in the folder.
+#[test]
+fn l5_6_export_writes_the_exact_text_and_srt() {
+    let dir = scratch("l5-6-export");
+    let wav = dir.join("a.wav");
+    write_wav(&wav);
+    transcript::save_beside(&wav, &three_words()).expect("write the sidecar");
+    let mut app = window(&dir);
+    open(&mut app, &wav);
+    let (txt, srt) = (dir.join("a.txt"), dir.join("a.srt"));
+    assert_eq!(ask(&mut app, &format!("TRANSCRIPT export txt {}", txt.display())), "OK");
+    assert_eq!(ask(&mut app, &format!("TRANSCRIPT export srt {}", srt.display())), "OK");
+    assert_eq!(std::fs::read(&txt).expect("read a.txt"), b"hello big world\n");
+    assert_eq!(std::fs::read(&srt).expect("read a.srt"), b"1\n00:00:01,000 --> 00:00:02,000\nhello big world\n");
+    let temps: Vec<String> = std::fs::read_dir(&dir)
+        .expect("read the folder")
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains("wavcraft-tmp"))
+        .collect();
+    assert!(temps.is_empty(), "a temporary file was left: {}", temps.join(", "));
+}
+
+#[test]
+fn l5_6_export_refuses_a_bad_format_and_a_document_with_no_transcript() {
+    let dir = scratch("l5-6-refuse");
+    let wav = dir.join("a.wav");
+    write_wav(&wav);
+    let mut app = window(&dir);
+    open(&mut app, &wav);
+    let out = dir.join("a.txt");
+    assert_eq!(ask(&mut app, &format!("TRANSCRIPT export wav {}", out.display())), "ERR TRANSCRIPT export txt|srt <path>");
+    assert_eq!(ask(&mut app, "TRANSCRIPT export txt"), "ERR TRANSCRIPT export txt|srt <path>");
+    assert!(!out.exists(), "a refused export wrote a file");
+    // The open file has no sidecar: there is no transcript to export.
+    assert_eq!(ask(&mut app, &format!("TRANSCRIPT export srt {}", out.display())), "ERR the document has no transcript");
+    assert!(!out.exists(), "a refused export wrote a file");
+}

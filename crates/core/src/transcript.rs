@@ -206,6 +206,20 @@ impl Transcript {
     }
 }
 
+/// `t` with every shift in `shifts` folded in, in order. A [`Shift::None`] leaves the
+/// transcript exactly as it was; an empty list returns `t` unchanged. This is the same
+/// result as calling [`Transcript::moved_by`] once per shift.
+pub fn fold_shifts(t: &Transcript, shifts: &[Shift]) -> Transcript {
+    let mut out = t.clone();
+    for shift in shifts {
+        if matches!(shift, Shift::None) {
+            continue;
+        }
+        out = out.moved_by(shift);
+    }
+    out
+}
+
 /// The pixel boxes of the words a transcript lane `width_px` wide shows for the frames
 /// `view_start..view_end`: one `(x0, x1, index)` per word that overlaps the view, in word
 /// order, with the clipped edge at the lane edge. A word wholly outside the view, an empty
