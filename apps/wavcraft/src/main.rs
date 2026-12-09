@@ -1,6 +1,7 @@
 //! WavCraft: a single-file waveform editor on SoundCraft's engine.
 //!
 //! `wavcraft [--session-dir DIR] [--reset-preferences] [FILE]` opens the window, with FILE loaded if given.
+//! `--version` prints the version and the build's commit hash, then exits.
 //! `--session-dir` sets the folder opened files' session stores go in, for this run (over the
 //! `WAVCRAFT_SESSION_DIR` environment variable and the setting made with File › Session Folder…).
 
@@ -76,6 +77,13 @@ fn main() -> eframe::Result {
         Ok(command) => command,
         Err(reason) => exit_error(reason),
     };
+    if let cli::Command::Version = &command {
+        use std::io::Write;
+        let mut out = std::io::stdout();
+        let _ = writeln!(out, "wavcraft {} (commit {})", env!("CARGO_PKG_VERSION"), env!("WAVCRAFT_COMMIT"));
+        let _ = out.flush();
+        std::process::exit(0);
+    }
     if let cli::Command::Convert { input, output, session_dir } = &command {
         match convert(input, output, session_dir.clone().unwrap_or_else(conversion_sessions_dir)) {
             Ok(()) => std::process::exit(0),

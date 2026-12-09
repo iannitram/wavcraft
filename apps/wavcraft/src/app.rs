@@ -4900,7 +4900,7 @@ impl WaveApp {
             .default_size(vec2(theme::metrics().about_dialog_width, theme::metrics().about_dialog_height))
             .show(ctx, |ui| {
                 ui.heading("WavCraft");
-                ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));
+                ui.label(format!("Version {} (commit {})", env!("CARGO_PKG_VERSION"), env!("WAVCRAFT_COMMIT")));
                 ui.label("WavCraft is free software built on the open-source libraries below, each under its own licence.");
                 ui.separator();
                 ui.strong("Third-party notices");
@@ -9464,10 +9464,10 @@ impl WaveApp {
                 }
                 _ => "ERR SETTINGS export|import <path>".to_string(),
             },
-            // Open Help › About; answers with the size of the notices it shows.
+            // Open Help › About; answers with the size of the notices it shows and the build's commit.
             "ABOUT" => {
                 self.show_about = true;
-                format!("OK notices_bytes={}", crate::notices::TEXT.len())
+                format!("OK notices_bytes={} commit={}", crate::notices::TEXT.len(), env!("WAVCRAFT_COMMIT"))
             }
             // Open Help › Keyboard Shortcuts; answers with the number of rows it lists.
             "HELP" => {
