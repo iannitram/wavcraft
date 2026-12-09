@@ -4762,7 +4762,9 @@ impl WaveApp {
                     if workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Editor, &editor_title).clicked() {
                         self.workbench_center_tab = WorkbenchCenterTab::Editor;
                     }
-                    if v1::offered(Feature::Multitrack) && workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Mixer, "Mixer").clicked() {
+                    if v1::offered(Feature::Multitrack)
+                        && workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Mixer, "Mixer").clicked()
+                    {
                         self.mtv.ensure_session();
                         self.workbench_center_tab = WorkbenchCenterTab::Mixer;
                     }
@@ -4877,12 +4879,19 @@ impl WaveApp {
                 if workbench_toggle(ui, self.mtv.tool == MtTool::Move, "Move (V)", "Move Tool: drag clips in time and between tracks").clicked() {
                     self.mtv.tool = MtTool::Move;
                 }
-                if workbench_toggle(ui, self.mtv.tool == MtTool::Razor, "Razor (R)", "Razor Tool: click a clip to split (Shift+click splits all tracks)")
-                    .clicked()
+                if workbench_toggle(
+                    ui,
+                    self.mtv.tool == MtTool::Razor,
+                    "Razor (R)",
+                    "Razor Tool: click a clip to split (Shift+click splits all tracks)",
+                )
+                .clicked()
                 {
                     self.mtv.tool = MtTool::Razor;
                 }
-                if workbench_toggle(ui, self.mtv.tool == MtTool::Slip, "Slip (Y)", "Slip Tool: drag inside a clip to shift its audio offset").clicked() {
+                if workbench_toggle(ui, self.mtv.tool == MtTool::Slip, "Slip (Y)", "Slip Tool: drag inside a clip to shift its audio offset")
+                    .clicked()
+                {
                     self.mtv.tool = MtTool::Slip;
                 }
                 if workbench_toggle(ui, self.mtv.tool == MtTool::TimeSelection, "Time Selection (T)", "Time Selection Tool: drag to select time")
@@ -4890,8 +4899,13 @@ impl WaveApp {
                 {
                     self.mtv.tool = MtTool::TimeSelection;
                 }
-                if workbench_toggle(ui, self.mtv.tool == MtTool::Marquee, "Marquee", "Marquee Tool: drag a box across tracks to select clips and time")
-                    .clicked()
+                if workbench_toggle(
+                    ui,
+                    self.mtv.tool == MtTool::Marquee,
+                    "Marquee",
+                    "Marquee Tool: drag a box across tracks to select clips and time",
+                )
+                .clicked()
                 {
                     self.mtv.tool = MtTool::Marquee;
                 }
@@ -5038,20 +5052,22 @@ impl WaveApp {
             }
         });
         ui.separator();
-        egui::ScrollArea::vertical().id_salt("workbench-left-bottom-scroll").auto_shrink([false, false]).show(ui, |ui| match self.workbench_left_bottom {
-            WorkbenchLeftBottom::Rack => {
-                if self.mtv.show {
-                    self.mtv.rack_ui(ui);
-                } else {
-                    let can_apply = self.editor.is_some() && self.saving.is_none() && self.running.is_none();
-                    let playing = self.player.is_playing();
-                    self.rack.show(ui, playing, can_apply);
+        egui::ScrollArea::vertical().id_salt("workbench-left-bottom-scroll").auto_shrink([false, false]).show(ui, |ui| {
+            match self.workbench_left_bottom {
+                WorkbenchLeftBottom::Rack => {
+                    if self.mtv.show {
+                        self.mtv.rack_ui(ui);
+                    } else {
+                        let can_apply = self.editor.is_some() && self.saving.is_none() && self.running.is_none();
+                        let playing = self.player.is_playing();
+                        self.rack.show(ui, playing, can_apply);
+                    }
                 }
+                WorkbenchLeftBottom::Markers => self.markers_panel(ui),
+                WorkbenchLeftBottom::Properties => self.properties_panel(ui),
+                WorkbenchLeftBottom::Match => self.match_panel(ui),
+                WorkbenchLeftBottom::Findings => self.panel_body("findings", ui),
             }
-            WorkbenchLeftBottom::Markers => self.markers_panel(ui),
-            WorkbenchLeftBottom::Properties => self.properties_panel(ui),
-            WorkbenchLeftBottom::Match => self.match_panel(ui),
-            WorkbenchLeftBottom::Findings => self.panel_body("findings", ui),
         });
     }
 

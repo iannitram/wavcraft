@@ -39,6 +39,41 @@ pub fn clip_loop_len_in(session: &Session, clip: &Clip) -> Option<i64> {
     (v > 0).then_some(v)
 }
 
+/// Returns `true` when [`prepare_render_session`] needs to rewrite any clip in `session`
+/// (an unmuted audio clip needs loop expansion or two unmuted audio clips overlap on a track).
+/// Callers such as [`crate::mtplay::render`] can borrow the session directly when this is `false`.
+pub fn needs_render_prep(session: &Session) -> bool {
+    for track in &session.tracks {
+        if track.kind != TrackKind::Audio {
+            continue;
+        }
+        let Some(pl) = track.playlist() else { continue };
+        let mut prev_start = i64::MIN;
+        let mut max_end = i64::MIN;
+        let mut seen = false;
+        for clip in &pl.clips {
+            if clip.muted || !clip.is_audio() {
+                continue;
+            }
+            if clip.loop_id.is_some() {
+                let cycle = session.edit.values.get(&loop_len_key(clip.id)).copied().map(|x| x.round() as i64).unwrap_or(clip.length);
+                if cycle > 0 && clip.length > cycle {
+                    return true;
+                }
+            }
+            let start = clip.start;
+            let end = clip.end();
+            if seen && (start < prev_start || start < max_end) {
+                return true;
+            }
+            prev_start = start;
+            max_end = max_end.max(end);
+            seen = true;
+        }
+    }
+    false
+}
+
 /// Expand looped audio clips whose length exceeds their loop cycle into contiguous cycle clips,
 /// and apply Audition's "top clip wins" overlap rule on every audio track so only the frontmost
 /// clip plays in any overlapped span. Runs on cloned render/playback snapshots only, leaving the

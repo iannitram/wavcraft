@@ -22,7 +22,7 @@ use soundcraft_model::time::{Range, Samples};
 use soundcraft_model::{AutomationMode, SampleSource, Session, SourceAudio, SourceId, TrackKind};
 
 use crate::multitrack::Multitrack;
-use crate::multitrack::clip_ops::prepare_render_session;
+use crate::multitrack::clip_ops::{needs_render_prep, prepare_render_session};
 
 /// The block the silent transport renders at a time (frames).
 pub const SILENT_BLOCK: usize = 512;
@@ -31,10 +31,20 @@ pub const SILENT_BLOCK: usize = 512;
 /// the calling thread: sources are read directly, not through read-ahead.
 pub fn render(mt: &Multitrack, start: Samples, frames: usize) -> Vec<Vec<f32>> {
     let range = Range::new(start, start + frames as i64);
-    let mut session = mt.session.clone();
-    prepare_render_session(&mut session);
-    apply_master_mute(&mut session);
-    soundcraft_mix::render_range(&session, range, 1024)
+    let master_muted = mt.session.tracks.iter().any(|t| t.kind == TrackKind::Master && t.mixer.mute);
+    let prep = needs_render_prep(&mt.session);
+    if master_muted || prep {
+        let mut session = mt.session.clone();
+        if prep {
+            prepare_render_session(&mut session);
+        }
+        if master_muted {
+            apply_master_mute(&mut session);
+        }
+        soundcraft_mix::render_range(&session, range, 1024)
+    } else {
+        soundcraft_mix::render_range(&mt.session, range, 1024)
+    }
 }
 
 // The engine's master block reads only volume_db_at. Disable automation so it cannot
@@ -64,7 +74,9 @@ impl PlaybackSession {
     /// unchanged audio buffers so live playback hot-swaps spawn zero new threads during edits.
     pub fn new_reusing(mt: &Multitrack, prev: Option<&PlaybackSession>) -> PlaybackSession {
         let mut session = mt.session.clone();
-        prepare_render_session(&mut session);
+        if needs_render_prep(&session) {
+            prepare_render_session(&mut session);
+        }
         apply_master_mute(&mut session);
         let mut readers = HashMap::new();
         let ids: Vec<_> = session.pool.ids().collect();
@@ -304,5 +316,23 @@ mod tests {
         let held = p.position();
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(p.position(), held);
+    }
+
+    #[test]
+    fn render_skips_prep_for_disjoint_sessions_and_resolves_overlaps_when_present() {
+        let mut mt = two_tone_session();
+        assert!(!needs_render_prep(&mt.session), "plain non-overlapping session borrows directly");
+        let a = mt.find_track("1").unwrap();
+        // Add a second clip on track 1 overlapping [0.25s, 0.75s) with higher z-order.
+        let dc = AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.5; 24_000], vec![0.5; 24_000]] };
+        mt.add_clip_buffer(a, "top", "top.wav", dc, 0.25).unwrap();
+        assert!(needs_render_prep(&mt.session), "overlapping clips trigger render prep");
+        let out = render(&mt, 12_000, 1024);
+        let tb = tone(48_000, 1.0, 1000.0, 0.125);
+        // On track 1 the top clip (0.5 DC) occludes track 1's 440 Hz tone; track 2 still sums in.
+        for (i, &got) in out[0].iter().enumerate().take(1024) {
+            let want = 0.5 + tb.channels[0][12_000 + i];
+            assert!((got - want).abs() < 1e-4, "frame {i}: got {got}, want {want}");
+        }
     }
 }

@@ -140,7 +140,9 @@ fn prepare(session: &Session, opts: &MixdownOptions) -> Result<(Session, Range),
             return fail("none of the selected clips is in the session");
         }
     }
-    crate::multitrack::clip_ops::prepare_render_session(&mut s);
+    if crate::multitrack::clip_ops::needs_render_prep(&s) {
+        crate::multitrack::clip_ops::prepare_render_session(&mut s);
+    }
     if let Some(db) = opts.normalize_db
         && !(db.is_finite() && db <= 0.0)
     {
