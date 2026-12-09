@@ -172,7 +172,7 @@ Worked out on 2026-12-09 from the audit of `main` at `928fa0b` against every ste
 
 Train b (the pull request that carries this file) adds `L2.3` (#1658, from #1712), `L5.6` (#1666, from #1713), `M1.1` (#1679, from #1714) and `S5.5` (#1723, from #1750), plus #1751 (macOS CI legs on the self-hosted Mac mini) and the maps audit #1716. Their rows are gone too. `M1` is now *partial*, not *not started*.
 
-Also in train b: #1752 (`L1.19`'s pure `fold_shifts`, closes #1739; the app wiring is still to do) and #1753 (`A3.12`'s browser run, closes #1749), each with its own review posted on the pull request. Open and not in train b: #1715 (`S5.1`, failed its review).
+Also in train b: #1752 (`L1.19`'s pure `fold_shifts`, closes #1739; the app wiring is still to do) and #1753 (`A3.12`'s browser run, closes #1749), each with its own review posted on the pull request. Open and not in train b: #1715 (`S5.1`, failed its review) and #1754 (`A3.7`'s headless dialog test, failed its review: the checklist records the wrong commit).
 
 AGENTS.md rule 1 takes the lowest-numbered unblocked step of the earliest unfinished stage. **Ready** means every blocker is merged, nothing waits on my ruling, and a script proves it.
 
@@ -183,6 +183,7 @@ Every step these carry stays in its table above until it merges. Each step still
 | Pull request | Steps | Who |
 |---|---|---|
 | #1715 | S5.1 | Colab lane; failed its review (FAIL), waits on a fix |
+| #1754 | A3.7 (the headless Save As dialog test, closes #1748) | Colab lane; failed its review (FAIL), waits on a fix |
 
 ### Ready, with an issue filed
 
