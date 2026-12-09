@@ -15,6 +15,12 @@ use std::time::{Duration, SystemTime};
 
 use crate::store::{StaleSession, has_journal, stale_candidates};
 
+/// How many background worker threads to use with `num_cpus` logical CPUs: two fewer, but
+/// never less than one, so audio playback keeps a core.
+pub fn worker_threads(num_cpus: usize) -> usize {
+    num_cpus.saturating_sub(2).max(1)
+}
+
 /// What lies in a session folder root.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Usage {
