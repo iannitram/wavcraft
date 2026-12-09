@@ -95,6 +95,7 @@ const KEY_ZOOM_FACTOR: &str = "zoom_factor";
 const KEY_EXTEND_SELECTION: &str = "extend_selection";
 const KEY_CONTEXT_CHANNELS: &str = "context_channel_editing";
 const KEY_THEME: &str = "theme";
+const KEY_FACE: &str = "face";
 const KEY_WAVE_COLOUR: &str = "waveform_colour";
 const KEY_BRIGHTNESS: &str = "ui_brightness";
 const KEY_LARGE_CONTROLS: &str = "large_controls";
@@ -121,7 +122,7 @@ pub const CACHE_MB_RANGE: std::ops::RangeInclusive<u64> = 64..=65_536;
 
 /// Every preference key, in the order the file lists them (`hidden_panels` belongs to the Window
 /// menu and is not one of them; `show_levels`, also a Window-menu switch, is kept here).
-pub const KEYS: [&str; 47] = [
+pub const KEYS: [&str; 48] = [
     KEY_SESSION_FOLDER,
     KEY_CUT_JOIN,
     KEY_EDGE,
@@ -149,6 +150,7 @@ pub const KEYS: [&str; 47] = [
     KEY_EXTEND_SELECTION,
     KEY_CONTEXT_CHANNELS,
     KEY_THEME,
+    KEY_FACE,
     KEY_WAVE_COLOUR,
     KEY_BRIGHTNESS,
     "color.waveform",
@@ -287,6 +289,15 @@ choice! {
         System = "system",
         Light = "light",
         Dark = "dark",
+    }
+}
+
+choice! {
+    /// The interface's face: the studio or the podcast.
+    Face {
+        /// The studio's look (the default).
+        Studio = "studio",
+        Podcast = "podcast",
     }
 }
 
@@ -563,6 +574,8 @@ pub struct Settings {
     pub context_channel_editing: bool,
     /// Appearance page.
     pub theme: Theme,
+    /// The interface's face, studio or podcast (M1).
+    pub face: Face,
     pub waveform_colour: WaveColour,
     pub ui_brightness: f32,
     /// Large controls (M4): every button and handle grab at least 44 px, for touch. Off by default.
@@ -652,6 +665,7 @@ impl Default for Settings {
             extend_selection: ExtendSelection::Nearest,
             context_channel_editing: false,
             theme: Theme::Dark,
+            face: Face::Studio,
             waveform_colour: WaveColour::Green,
             ui_brightness: DEFAULT_BRIGHTNESS,
             large_controls: false,
@@ -893,6 +907,7 @@ impl Settings {
             KEY_LARGE_CONTROLS => self.large_controls.to_string(),
             KEY_SHOW_LEVELS => (if self.show_levels { "on" } else { "off" }).to_string(),
             KEY_THEME => self.theme.name().to_string(),
+            KEY_FACE => self.face.name().to_string(),
             KEY_WAVE_COLOUR => self.waveform_colour.name().to_string(),
             KEY_BRIGHTNESS => self.ui_brightness.to_string(),
             KEY_SPEC_PALETTE => self.spec_palette.name().to_string(),
@@ -1030,6 +1045,7 @@ impl Settings {
             KEY_LARGE_CONTROLS => self.large_controls = parse_bool(key, value)?,
             KEY_SHOW_LEVELS => self.show_levels = parse_on_off(key, value)?,
             KEY_THEME => self.theme = choose(key, value, Theme::from_name, Theme::NAMES)?,
+            KEY_FACE => self.face = choose(key, value, Face::from_name, Face::NAMES)?,
             KEY_WAVE_COLOUR => self.waveform_colour = choose(key, value, WaveColour::from_name, WaveColour::NAMES)?,
             KEY_BRIGHTNESS => self.ui_brightness = parse_range(key, value, MIN_BRIGHTNESS, MAX_BRIGHTNESS, "(1 is normal)")?,
             KEY_SPEC_PALETTE => self.spec_palette = choose(key, value, SpecPalette::from_name, SpecPalette::NAMES)?,

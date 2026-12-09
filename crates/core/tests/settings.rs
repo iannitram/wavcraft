@@ -743,6 +743,23 @@ fn large_controls_is_saved_and_defaults_to_off() {
 }
 
 #[test]
+fn the_face_is_saved_and_a_bad_value_is_the_default() {
+    let mut s = Settings::default();
+    assert_eq!(s.get("face").unwrap(), "studio", "studio by default");
+    assert!(wavcraft_core::settings::KEYS.contains(&"face"), "face is in KEYS");
+    let dir = TempDir::new("face");
+    let file = dir.0.join("settings.txt");
+    s.set("face", "podcast").unwrap();
+    s.save(&file).unwrap();
+    let back = Settings::load(&file);
+    assert_eq!(back.get("face").unwrap(), "podcast", "survives save and load");
+    assert_eq!(back.face, wavcraft_core::settings::Face::Podcast);
+    let mut fresh = Settings::default();
+    assert!(fresh.set("face", "banana").is_err(), "banana is refused");
+    assert_eq!(fresh.get("face").unwrap(), "studio", "the value stays studio");
+}
+
+#[test]
 fn hiding_the_levels_strip_survives_a_settings_save_and_load() {
     // I2.1: show_levels is on by default; off is saved, and every other key comes back unchanged.
     let default = Settings::default();
