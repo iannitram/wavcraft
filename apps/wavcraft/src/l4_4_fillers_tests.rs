@@ -18,7 +18,14 @@ const FRAMES: u32 = 1_440_000;
 /// The one long gap between words: 2.0 s at 48 kHz.
 const PAUSE: u64 = 96_000;
 
-/// A 16-bit, 48000 Hz, mono WAV, `FRAMES` long, of a quiet ramp.
+/// Near-silence reaches this far either side of a filler word: word times are only good to tens
+/// of milliseconds, so a real pause around a filler is a little wider than its timestamps.
+const SILENCE_PAD: u64 = 480;
+
+/// A 16-bit, 48000 Hz, mono WAV, `FRAMES` long: a quiet ramp for speech, and near-silence (zeros)
+/// around each filler word and through the long pause. Every filler is bounded by louder speech,
+/// like a real filler pause, so `delete_fillers`' quiet-edge snapping leaves its edges on the word
+/// times and removes the word whole (on a plain ramp the snapped cuts miss the words).
 fn write_wav(path: &Path) {
     let data_len = FRAMES * 2;
     let mut out = Vec::with_capacity(44 + data_len as usize);
@@ -34,8 +41,15 @@ fn write_wav(path: &Path) {
     out.extend_from_slice(&16u16.to_le_bytes());
     out.extend_from_slice(b"data");
     out.extend_from_slice(&data_len.to_le_bytes());
+    let t = words();
+    let mut quiet: Vec<std::ops::Range<u64>> = transcript::filler::fillers(&t, &transcript::filler::DEFAULT_FILLERS)
+        .into_iter()
+        .map(|w| t.words[w].start.saturating_sub(SILENCE_PAD)..t.words[w].end + SILENCE_PAD)
+        .collect();
+    quiet.push(132_000..132_000 + PAUSE);
     for i in 0..FRAMES {
-        let v = (100 * ((i % 100) + 1)) as i16;
+        let silent = quiet.iter().any(|r| r.contains(&u64::from(i)));
+        let v = if silent { 0 } else { (100 * ((i % 100) + 1)) as i16 };
         out.extend_from_slice(&v.to_le_bytes());
     }
     std::fs::write(path, out).expect("write the test WAV");
