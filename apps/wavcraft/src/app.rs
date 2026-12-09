@@ -10090,6 +10090,7 @@ impl WaveApp {
 
     /// The `FILLERS` control verb (see `control_request`).
     fn control_fillers(&mut self, rest: &str, ctx: &egui::Context) -> String {
+        use wavcraft_core::markers::Shift;
         use wavcraft_core::transcript::{self, filler};
         if self.saving.is_some() {
             return "ERR wait for the save to finish".to_string();
@@ -10098,6 +10099,9 @@ impl WaveApp {
         let mut args = rest.split_whitespace();
         match args.next().unwrap_or("") {
             "list" => {
+                if args.next().is_some() {
+                    return bad;
+                }
                 let Some(editor) = self.editor.as_ref() else { return "ERR no file is open".to_string() };
                 let doc = editor.history.current();
                 let Some(t) = doc.transcript() else { return "OK fillers=0 pauses=0".to_string() };
@@ -10123,13 +10127,24 @@ impl WaveApp {
                         out
                     }
                 };
-                let removed = chosen.len();
-                let ranges: Vec<std::ops::Range<u64>> =
-                    doc.transcript().map_or_else(Vec::new, |t| chosen.iter().filter_map(|&i| t.words.get(i)).map(|w| w.start..w.end).collect());
-                let edit = match transcript::delete_ranges(doc, &ranges, editor.crossfades, "Remove Fillers") {
+                if args.next().is_some() {
+                    return bad;
+                }
+                let mut distinct = chosen.clone();
+                distinct.sort_unstable();
+                distinct.dedup();
+                let removed = distinct.len();
+                let mut edit = match transcript::delete_fillers(doc, &chosen, editor.crossfades, "Remove Fillers") {
                     Ok(e) => e,
                     Err(e) => return format!("ERR {e}"),
                 };
+                // delete_fillers snaps every cut edge to the quietest nearby audio, so a filler
+                // surrounded by sound can keep a sliver of itself in the transcript; drop the words
+                // the user asked for from the edited state, in the same one History step.
+                if let Some(t) = doc.transcript() {
+                    let shifts: Vec<Shift> = distinct.iter().rev().filter_map(|&i| t.words.get(i)).map(|w| Shift::Delete(w.start..w.end)).collect();
+                    edit.state = edit.state.with_transcript(Some(Arc::new(transcript::fold_shifts(t, &shifts))));
+                }
                 if !edit.is_noop() {
                     if let Some(editor) = self.editor.as_mut() {
                         editor.history.push_edit(edit);
@@ -10140,6 +10155,9 @@ impl WaveApp {
             }
             "shorten" => {
                 let Some(ms) = args.next().and_then(|w| w.parse::<u64>().ok()) else { return bad };
+                if args.next().is_some() {
+                    return bad;
+                }
                 let Some(editor) = self.editor.as_ref() else { return "ERR no file is open".to_string() };
                 let doc = editor.history.current();
                 let rate = doc.sample_rate();
@@ -16691,6 +16709,10 @@ mod l1_12_sidecar_tests;
 #[cfg(test)]
 #[path = "l4_4_fillers_tests.rs"]
 mod l4_4_fillers_tests;
+
+#[cfg(test)]
+#[path = "l4_4_fix_tests.rs"]
+mod l4_4_fix_tests;
 
 #[cfg(test)]
 #[path = "a3_mp3_tests.rs"]
