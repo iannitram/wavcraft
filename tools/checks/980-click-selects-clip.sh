@@ -31,8 +31,9 @@ elif "self.sel_clip = Some((id, c.id));" not in clip_click:
     bad.append("`if cresp.clicked()` must set `self.sel_clip = Some((id, c.id));`")
 elif "self.selected = Some(id);" not in clip_click:
     bad.append("`if cresp.clicked()` must still set `self.selected = Some(id);`")
-if "self.sel_clip = None;" not in src:
-    bad.append("an empty-lane click must still clear sel_clip (`self.sel_clip = None;`)")
+lane = block(src, "if (lane_resp.clicked() || lane_resp.drag_started()")
+if lane is None or "self.sel_clip = None;" not in lane:
+    bad.append("an empty-lane click (Move tool) must still clear sel_clip inside the lane click handler")
 if src.count("self.sel_clip = Some((id, c.id));") < 1:
     bad.append("a click on a clip must set `self.sel_clip = Some((id, c.id));`")
 dbl = block(src, "if cresp.double_clicked()")
