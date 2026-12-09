@@ -27,6 +27,7 @@ pub mod mel;
 pub mod models;
 mod run;
 pub mod search;
+pub mod windows;
 
 pub use run::{FakeEngine, SpeechEngine, transcribe};
 
