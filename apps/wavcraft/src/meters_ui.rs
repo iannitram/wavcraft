@@ -87,7 +87,7 @@ impl MetersUi {
         let width = ui.available_width();
         let (response, painter) = ui.allocate_painter(vec2(width, 54.0), Sense::click());
         let rect = response.rect;
-        let (label_w, clip_w, num_w) = (16.0, 18.0, 48.0);
+        let (label_w, clip_w, num_w) = (16.0, 18.0, 96.0);
         let bar = Rect::from_min_max(pos2(rect.left() + label_w, rect.top() + 2.0), pos2(rect.right() - clip_w - num_w - 8.0, rect.bottom() - 16.0));
         let font = FontId::proportional(11.0);
         let dim = theme::pal().text_dim;
@@ -98,9 +98,13 @@ impl MetersUi {
             let top = bar.top() + ch as f32 * (lane_h + 3.0);
             let lane = Rect::from_min_size(pos2(bar.left(), top), vec2(bar.width(), lane_h));
             let r = self.levels.reading(ch);
+            let rms_db = self.rms.reading(ch).rms_db;
             painter.text(pos2(rect.left() + 2.0, lane.center().y), Align2::LEFT_CENTER, if ch == 0 { "L" } else { "R" }, font.clone(), dim);
             painter.rect_filled(lane, 1.0, theme::pal().meter_track);
             paint_bar(&painter, lane, r.level_db);
+            if let Some(rms_rect) = rms_bar_rect(lane, rms_db) {
+                painter.rect_filled(rms_rect, 0.0, theme::pal().accent);
+            }
             if r.hold_db > FLOOR_DB {
                 let x = x_of(r.hold_db);
                 painter.line_segment([pos2(x, lane.top()), pos2(x, lane.bottom())], Stroke::new(2.0, theme::pal().text_strong));
@@ -110,7 +114,9 @@ impl MetersUi {
             if r.clipped {
                 painter.text(clip.center(), Align2::CENTER_CENTER, "!", font.clone(), theme::pal().white);
             }
-            let text = if r.hold_db > FLOOR_DB { format!("{:.1}", r.hold_db) } else { "-inf".to_string() };
+            let peak_txt = if r.hold_db > FLOOR_DB { format!("{:.1}", r.hold_db) } else { "-inf".to_string() };
+            let rms_txt = if rms_db > FLOOR_DB { format!("{rms_db:.1}") } else { "-inf".to_string() };
+            let text = format!("{peak_txt} / {rms_txt}");
             painter.text(pos2(rect.right() - 2.0, lane.center().y), Align2::RIGHT_CENTER, text, font.clone(), dim);
             if response.clicked()
                 && response.interact_pointer_pos().is_some_and(|p| p.x >= clip.left() - 2.0 && clip.expand2(vec2(2.0, 4.0)).contains(p))
@@ -133,7 +139,7 @@ impl MetersUi {
         if reset {
             self.levels.reset_clip();
         }
-        response.on_hover_text("Peak level, dBFS. Click to clear the clip lights.");
+        response.on_hover_text("Peak and RMS levels, dBFS (peak / RMS). Click to clear the clip lights.");
     }
 
     /// The statistics window. `measure` is the state and range a click on Measure would use.
@@ -210,6 +216,22 @@ fn bar_x(lane: Rect, db: f32) -> f32 {
     lane.left() + lane.width() * bar_fraction(db)
 }
 
+/// Inner bar rectangle for the RMS reading inside a peak `lane`. Returns `None` at or below the
+/// meter floor (or for non-finite values).
+fn rms_bar_rect(lane: Rect, rms_db: f32) -> Option<Rect> {
+    if !rms_db.is_finite() || rms_db <= FLOOR_DB {
+        return None;
+    }
+    let right = bar_x(lane, rms_db);
+    if right <= lane.left() {
+        return None;
+    }
+    let inset = (lane.height() * 0.25).clamp(1.0, (lane.height() * 0.45).max(1.0));
+    let top = lane.top() + inset;
+    let bottom = lane.bottom() - inset;
+    (bottom > top).then(|| Rect::from_min_max(pos2(lane.left(), top), pos2(right, bottom)))
+}
+
 fn paint_bar(painter: &egui::Painter, lane: Rect, level_db: f32) {
     if level_db <= FLOOR_DB {
         return;
@@ -271,5 +293,18 @@ mod tests {
         assert!(close(bar_x(lane, -6.0), 540.0));
         assert!(close(bar_x(lane, -60.0), 0.0));
         assert!(close(bar_x(lane, 0.0), 600.0));
+    }
+
+    #[test]
+    fn the_rms_bar_sits_inside_the_peak_bar() {
+        let lane = Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 20.0));
+        let bar = rms_bar_rect(lane, -30.0).expect("rms -30 dB gives a bar");
+        assert!((bar.left() - 0.0).abs() < 0.01, "{bar:?}");
+        assert!((bar.right() - 300.0).abs() < 0.01, "{bar:?}");
+        assert!(bar.height() > 0.0 && bar.height() < 20.0, "inner bar height must be under 20: {bar:?}");
+        assert!(bar.top() > lane.top() && bar.bottom() < lane.bottom(), "inner bar must sit inside lane: {bar:?}");
+        assert!(rms_bar_rect(lane, -60.0).is_none(), "rms at floor gives no bar");
+        assert!(rms_bar_rect(lane, f32::NEG_INFINITY).is_none());
+        assert!(rms_bar_rect(lane, f32::NAN).is_none());
     }
 }

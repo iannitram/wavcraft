@@ -79,12 +79,10 @@ fn field(state: &str, key: &str) -> String {
     state.split_whitespace().find_map(|w| w.strip_prefix(&format!("{key}=")).map(str::to_string)).unwrap_or_default()
 }
 
-const FRAMES: usize = 48_000;
-
-/// Load a 48 kHz mono file of 0.5 and let its rebuild finish.
-fn a_loaded_window(app: &mut WaveApp) {
+/// Load a mono file of 0.5 at `rate` Hz and let its rebuild finish.
+fn a_loaded_window_at(app: &mut WaveApp, rate: u32) {
     let ctx = app.ctx.clone();
-    let state = Document::from_buffer(AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.5; FRAMES]] }).expect("a document").state;
+    let state = Document::from_buffer(AudioBuffer { sample_rate: rate, channels: vec![vec![0.5; rate as usize]] }).expect("a document").state;
     app.add_document(state, &ctx);
     let deadline = Instant::now() + Duration::from_secs(5);
     while app.rebuilding.is_some() && Instant::now() < deadline {
@@ -92,6 +90,11 @@ fn a_loaded_window(app: &mut WaveApp) {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert!(app.rebuilding.is_none(), "the file finished rebuilding");
+}
+
+/// Load a 48 kHz mono file of 0.5 and let its rebuild finish.
+fn a_loaded_window(app: &mut WaveApp) {
+    a_loaded_window_at(app, 48_000);
 }
 
 #[test]
@@ -195,4 +198,25 @@ fn e6_closing_a_dialog_keeps_a_recordings_monitor() {
     assert!(ask(&mut app, "EFFECT_DIALOG CANCEL").starts_with("OK"));
     assert!(app.effect_preview.is_none());
     assert!(app.player.has_monitor(), "no preview ran, so the recording's monitor stays");
+}
+
+#[test]
+fn e6_8_effect_preview_resamples_44100_document_to_48000_sink() {
+    if silent_child("app::e6_effect_preview_tests::e6_8_effect_preview_resamples_44100_document_to_48000_sink") {
+        return;
+    }
+    let scratch = Scratch::new("resample-44100");
+    let mut app = a_window(&scratch);
+    assert_eq!(app.player.device_rate(), 48_000, "silent sink defaults to 48 kHz");
+    a_loaded_window_at(&mut app, 44_100);
+    assert_eq!(ask(&mut app, "EFFECT_DIALOG amplify left_db=-6"), "OK");
+    assert_eq!(ask(&mut app, "EFFECT_DIALOG PREVIEW"), "OK preview=1");
+    let preview = app.effect_preview.as_ref().expect("preview worker running");
+    assert!(preview.is_running());
+    assert_eq!(preview.out_rate(), 48_000, "preview worker resamples to the device rate");
+    assert_eq!(preview.error(), None);
+    assert!(app.player.has_monitor(), "resampled monitor ring attached");
+    assert!(ask(&mut app, "EFFECT_DIALOG CANCEL").starts_with("OK"));
+    assert!(app.effect_preview.is_none());
+    assert!(!app.player.has_monitor(), "monitor cleared when dialog closes");
 }

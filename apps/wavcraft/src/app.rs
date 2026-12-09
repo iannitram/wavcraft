@@ -53,7 +53,7 @@ use wavcraft_core::spectrogram::Columns;
 use wavcraft_core::statusbar::{self, StatusField};
 use wavcraft_core::store::default_sessions_root;
 use wavcraft_core::transport::{self, Follow, Mode, Scrub as DragTracker, Transport};
-use wavcraft_core::view::{self, Band, SpectralSelection, nav_hit};
+use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit};
 
 mod spectral;
 use wavcraft_core::workspaces::{self, Snapshot, Workspaces};
@@ -101,6 +101,12 @@ const FREE_SPACE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
 enum MarqueeDrag {
     Draw { frame0: usize, hz0: f32, ch: usize },
     Move { from: SpectralSelection, frame0: usize, hz0: f32, ch: usize },
+}
+
+/// A Lasso drag in progress on the spectral display (C4.7): collecting `(frame, Hz)` outline points.
+struct LassoDrag {
+    ch: usize,
+    points: Vec<(usize, f32)>,
 }
 
 /// Longest silence Insert Silence accepts, in seconds (24 hours).
@@ -572,11 +578,15 @@ pub struct WaveApp {
     /// The spectral selection's band, with the time range it was made on: it is live only while
     /// the selection is still that range (any other change of the selection drops it).
     band: Option<(Band, Selection)>,
-    /// The Marquee tool's feather (Hz, ms): a new or changed band takes it.
+    /// The spectral Lasso outline, live only while the selection is still its time extent (C4.7).
+    lasso: Option<(LassoSelection, Selection)>,
+    /// The Marquee / Lasso tool's feather (Hz, ms): a new or changed spectral selection takes it.
     feather_hz: f32,
     feather_ms: f32,
     /// The Marquee drag in progress.
     marquee: Option<MarqueeDrag>,
+    /// The Lasso drag in progress (C4.7).
+    lasso_drag: Option<LassoDrag>,
     /// Where the current drag began (set when a drag starts, for the Zoom tool and the ruler).
     drag_origin: Option<Pos2>,
     /// The fade handle being dragged (E1.2); `None` when no fade drag is on.
@@ -1025,9 +1035,11 @@ impl WaveApp {
             tool: Tool::default(),
             menu_area: Menu::Editor,
             band: None,
+            lasso: None,
             feather_hz: view::DEFAULT_FEATHER_HZ,
             feather_ms: view::DEFAULT_FEATHER_MS,
             marquee: None,
+            lasso_drag: None,
             drag_origin: None,
             selection: Selection::default(),
             fade_drag: None,
@@ -1392,10 +1404,14 @@ impl WaveApp {
         }
         match key {
             "crossfade_cut_join_ms" | "crossfade_edge_ms" => self.apply_crossfades(),
-            "output_device" | "buffer_frames" => self.player.set_output(output_choice(&self.settings)),
+            "output_device" | "buffer_frames" => {
+                self.player.set_output(output_choice(&self.settings));
+                self.restart_effect_preview_if_rate_changed();
+            }
             "audio_host" => {
                 // The devices belong to the host: ask again, and reopen on it.
                 self.player.set_output(output_choice(&self.settings));
+                self.restart_effect_preview_if_rate_changed();
                 self.devices_rx = Some(crate::player::list_devices_in_background(self.settings.audio_host.clone()));
             }
             // sync_input reopens the monitor on the new device on the next frame.
@@ -1452,6 +1468,7 @@ impl WaveApp {
         if outcome != Outcome::Unchanged {
             hw.apply(&mut self.settings);
             self.player.set_output(output_choice(&self.settings));
+            self.restart_effect_preview_if_rate_changed();
             self.player.set_map(self.settings.output_map.clone());
             if let Err(e) = self.save_settings() {
                 log::warn!("{e}");
@@ -4849,6 +4866,7 @@ impl WaveApp {
         self.apply_crossfades();
         self.apply_snap();
         self.player.set_output(output_choice(&self.settings));
+        self.restart_effect_preview_if_rate_changed();
         self.player.set_map(self.settings.output_map.clone());
         self.player.set_quality(self.settings.playback_quality);
         self.settings.apply_to_spectrogram(&mut self.params);
@@ -5607,6 +5625,14 @@ impl WaveApp {
         }
         if id == ActionId::Paste {
             self.take_system_clipboard();
+        }
+        // C4.4 & C4.7: parameterless Effects menu / ACTION effect.* runs also respect a live spectral selection.
+        if let ActionId::Effect(i) = id
+            && (self.live_lasso().is_some() || self.spectral().is_some())
+            && let Some(effect) = wavcraft_core::effects::all().get(usize::from(i))
+        {
+            let defaults: Vec<f64> = effect.parameters().iter().map(|p| p.default).collect();
+            return self.run_effect(i, defaults, ctx);
         }
         let Some(editor) = self.editor.as_mut() else { return Err("no file is open".to_string()) };
         let began = Instant::now();
@@ -7028,14 +7054,35 @@ impl WaveApp {
         let effect = dialog.effect();
         wavcraft_core::effects::validate(effect, &dialog.values)?;
         let channels = self.editor.as_ref().map_or(wavcraft_core::ChannelMask::ALL, |e| e.channels);
-        let preview = crate::effect_preview::EffectPreview::start(doc.state.clone(), effect, dialog.values.clone(), self.selection_range(), channels)
-            .map_err(|e| e.to_string())?;
-        if let Err(why) = self.player.set_monitor(Some((preview.ring(), doc.sample_rate()))) {
+        let preview = crate::effect_preview::EffectPreview::start_at_rate(
+            doc.state.clone(),
+            effect,
+            dialog.values.clone(),
+            self.selection_range(),
+            channels,
+            self.player.device_rate(),
+        )
+        .map_err(|e| e.to_string())?;
+        if let Err(why) = self.player.set_monitor(Some((preview.ring(), preview.out_rate()))) {
             preview.stop();
             return Err(why);
         }
         self.effect_preview = Some(preview);
         Ok(true)
+    }
+
+    /// If an effect preview is running and the output device's sample rate changed underneath it,
+    /// restart the preview at the new device rate so the monitor ring stays in step (E6.8).
+    fn restart_effect_preview_if_rate_changed(&mut self) {
+        let device_rate = self.player.device_rate();
+        let needs_restart = self.effect_preview.as_ref().is_some_and(|p| device_rate != 0 && p.out_rate() != device_rate);
+        if !needs_restart {
+            return;
+        }
+        self.stop_effect_preview();
+        if let Err(why) = self.toggle_effect_preview() {
+            log::warn!(target: "wavcraft", "effect preview stopped after output device rate changed to {device_rate} Hz: {why}");
+        }
     }
 
     /// Stop a preview and give the player the open file back.
@@ -7119,12 +7166,21 @@ impl WaveApp {
             return Err("wait for the background job to finish, or cancel it".to_string());
         }
         let sel = self.selection_range();
+        let lasso = self.live_lasso().cloned();
+        let spectral = self.spectral();
         let Some(editor) = self.editor.as_mut() else { return Err("no file is open".to_string()) };
         let name = wavcraft_core::effects::all().get(usize::from(index)).map_or("Effect", |e| e.name());
         if !editor.enabled(ActionId::Effect(index), &sel) {
             return Err(format!("{name} is not available now"));
         }
-        match editor.run_effect(index, params, sel) {
+        let result = if let Some(lasso) = lasso.as_ref() {
+            editor.run_effect_in_lasso(index, params, lasso)
+        } else if let Some(spectral) = spectral.as_ref() {
+            editor.run_effect_in_band(index, params, spectral)
+        } else {
+            editor.run_effect(index, params, sel)
+        };
+        match result {
             Ok(out) => {
                 self.selection = Selection { anchor: out.selection.start as usize, head: out.selection.end as usize };
                 self.error = None;
@@ -9690,10 +9746,8 @@ impl WaveApp {
             "RACK" => self.rack.command(rest),
             // VST3 hosting (f128): `VST3 scan` (background), `VST3 list`.
             "VST3" => self.rack.vst3_command(rest),
-            // `PRESET save|load|delete|list <effect|rack> [name]`.
-            // PRESET list|save|delete: the conversion presets (A161); any other PRESET line is the
-            // Effects Rack's (f31).
-            "PRESET" if matches!(rest.split_whitespace().next(), Some("list" | "save" | "delete")) => {
+            // `CONVPRESET list|save|delete`: sample-type conversion presets (A161 / F3.4).
+            "CONVPRESET" => {
                 let (verb, arg) = rest.split_once(' ').unwrap_or((rest, ""));
                 match verb {
                     "list" => format!(
@@ -9705,14 +9759,16 @@ impl WaveApp {
                             Ok(()) => "OK".to_string(),
                             Err(e) => format!("ERR {e}"),
                         },
-                        None => "ERR PRESET save <name> | <settings>".to_string(),
+                        None => "ERR CONVPRESET save <name> | <settings>".to_string(),
                     },
-                    _ => match self.convert_presets.delete(arg) {
+                    "delete" => match self.convert_presets.delete(arg) {
                         Ok(()) => "OK".to_string(),
                         Err(e) => format!("ERR {e}"),
                     },
+                    _ => "ERR CONVPRESET list | save <name> | <settings> | delete <name>".to_string(),
                 }
             }
+            // `PRESET save|load|delete|list <effect|rack> [name]` (F3.4).
             "PRESET" => self.rack.preset(rest, &mut self.effect_dialog),
             // Convert Sample Type with `key=value` settings (`rate=44100 channels=1 bits=16`), or
             // `preset=<name>`; it runs as a background job: poll STATE until busy=0.
@@ -11797,6 +11853,11 @@ impl WaveApp {
         self.band.filter(|(_, at)| *at == self.selection).map(|(band, _)| band)
     }
 
+    /// The Lasso outline, while its time extent is still the selection (C4.7).
+    fn live_lasso(&self) -> Option<&LassoSelection> {
+        self.lasso.as_ref().filter(|(_, at)| *at == self.selection).map(|(lasso, _)| lasso)
+    }
+
     /// The spectral selection now: the time selection with the band, if there is a live one.
     fn spectral(&self) -> Option<SpectralSelection> {
         let rate = self.doc.as_ref()?.sample_rate();
@@ -11805,16 +11866,36 @@ impl WaveApp {
 
     /// Set the band on the current time range, or clear it.
     fn set_band(&mut self, band: Option<Band>) {
+        if band.is_some() {
+            self.lasso = None;
+        }
         self.band = band.map(|b| (b, self.selection));
     }
 
-    /// `lo-hi` in Hz, or `none`, for STATE and the control channel.
+    /// Set the Lasso outline on the current time selection, or clear it (C4.7).
+    fn set_lasso(&mut self, lasso: Option<LassoSelection>) {
+        if lasso.is_some() {
+            self.band = None;
+        }
+        self.lasso = lasso.map(|l| (l, self.selection));
+    }
+
+    /// `lo-hi` in Hz, `lasso:<lo>-<hi>`, or `none`, for STATE and the control channel.
     fn band_text(&self) -> String {
-        self.live_band().map_or_else(|| "none".to_string(), |b| b.to_string())
+        if let Some(b) = self.live_band() {
+            return b.to_string();
+        }
+        if let Some(l) = self.live_lasso()
+            && let Some((lo, hi)) = l.freq_bounds()
+        {
+            return format!("lasso:{}-{}", lo.round() as u32, hi.round() as u32);
+        }
+        "none".to_string()
     }
 
     /// The control channel's pointer gestures without a pointer: `marquee <frame0> <frame1> <hz0>
-    /// <hz1>`, `marquee_move <dframes> <dhz>` and `right_click <frame>`. `None` for any other gesture.
+    /// <hz1>`, `marquee_move <dframes> <dhz>`, `lasso <f0>,<h0> <f1>,<h1> <f2>,<h2> [...]` and
+    /// `right_click <frame>`. `None` for any other gesture.
     fn pointer_gesture(&mut self, rest: &str) -> Option<String> {
         let words: Vec<&str> = rest.split_whitespace().collect();
         let (total, rate) = self.doc.as_ref().map_or((0, 0), |d| (d.frames(), d.sample_rate()));
@@ -11850,6 +11931,24 @@ impl WaveApp {
                 self.set_band(Some(moved.band));
                 Some(answer(self))
             }
+            ["lasso", rest @ ..] => {
+                let usage = "ERR GESTURE lasso <frame0>,<hz0> <frame1>,<hz1> <frame2>,<hz2> [...]".to_string();
+                if self.editor.is_none() {
+                    return Some("ERR no file is open".to_string());
+                }
+                let Some(points) = parse_lasso_points(rest, total) else {
+                    return Some(usage);
+                };
+                let lasso = LassoSelection::new(&points, nyquist, self.feather_hz, self.feather_ms, rate);
+                let Some(extent) = lasso.time_range() else {
+                    return Some(usage);
+                };
+                self.tool = Tool::Lasso;
+                self.selection = extent;
+                let count = lasso.points.len();
+                self.set_lasso(Some(lasso));
+                Some(format!("{} points={count}", answer(self)))
+            }
             ["right_click", frame] => {
                 let Ok(frame) = frame.parse::<usize>() else {
                     return Some("ERR GESTURE right_click <frame>".to_string());
@@ -11861,14 +11960,14 @@ impl WaveApp {
                 Some(format!("{} moved={}", answer(self), u8::from(moved)))
             }
             ["marquee" | "marquee_move" | "right_click", ..] => {
-                Some("ERR GESTURE right_click <frame> | marquee <frame0> <frame1> <hz0> <hz1> | marquee_move <dframes> <dhz>".to_string())
+                Some("ERR GESTURE right_click <frame> | marquee <frame0> <frame1> <hz0> <hz1> | marquee_move <dframes> <dhz> | lasso <f0>,<h0> <f1>,<h1> <f2>,<h2> [...]".to_string())
             }
             _ => None,
         }
     }
 
     /// The tools bar above the editor: the pointer's tools with the current one marked, and the
-    /// current tool's options (the Marquee's feather; the Select tool's right-click setting).
+    /// current tool's options (the Marquee/Lasso feather; the Select tool's right-click setting).
     fn tools_bar(&mut self, ui: &mut egui::Ui) {
         let labels = tool_labels(&self.keymap, cfg!(target_os = "macos"));
         ui.horizontal(|ui| {
@@ -11878,7 +11977,7 @@ impl WaveApp {
                 }
             }
             ui.separator();
-            if self.tool == Tool::Marquee {
+            if matches!(self.tool, Tool::Marquee | Tool::Lasso) {
                 let (mut hz, mut ms) = (self.feather_hz, self.feather_ms);
                 let a = ui
                     .add(egui::DragValue::new(&mut hz).range(0.0..=12_000.0).suffix(" Hz"))
@@ -11890,6 +11989,9 @@ impl WaveApp {
                     (self.feather_hz, self.feather_ms) = (hz, ms);
                     if let Some((band, _)) = self.band.as_mut() {
                         (band.feather_hz, band.feather_ms) = (hz, ms);
+                    }
+                    if let Some((lasso, _)) = self.lasso.as_mut() {
+                        (lasso.feather_hz, lasso.feather_ms) = (hz, ms);
                     }
                 }
             }
@@ -12282,11 +12384,12 @@ impl WaveApp {
             self.view.zoom_click(self.view.frame_at(pos.x - rect.left()), out, width, frames);
         }
 
-        // The Marquee tool (B135) takes a drag that starts on the spectral display; every other
-        // gesture is the Select tool's, as before.
+        // The Marquee (B135) and Lasso (C4.7) tools take drags that start on the spectral display;
+        // every other gesture is the Select tool's, as before.
         let body = Rect::from_min_max(pos2(rect.left(), ruler_rect.bottom()), rect.max);
+        let split_frac = self.settings.spec_split_pct as f32 / 100.0;
         let spectrum_hit = match (self.editor_shows("waveform"), self.editor_shows("spectral")) {
-            (true, true) => Some(Rect::from_min_max(pos2(body.left(), body.top() + body.height() * 0.5), body.max)),
+            (true, true) => Some(Rect::from_min_max(pos2(body.left(), body.top() + body.height() * split_frac), body.max)),
             (false, true) => Some(body),
             _ => None,
         };
@@ -12294,6 +12397,12 @@ impl WaveApp {
         let marquee_hit = spectrum_hit.filter(|_| marquee_tool);
         let marquee_starts = !freq_busy
             && marquee_hit.is_some_and(|a| {
+                response.drag_started_by(egui::PointerButton::Primary) && ui.input(|i| i.pointer.press_origin()).is_some_and(|o| a.contains(o))
+            });
+        let lasso_tool = self.tool == Tool::Lasso;
+        let lasso_hit = spectrum_hit.filter(|_| lasso_tool);
+        let lasso_starts = !freq_busy
+            && lasso_hit.is_some_and(|a| {
                 response.drag_started_by(egui::PointerButton::Primary) && ui.input(|i| i.pointer.press_origin()).is_some_and(|o| a.contains(o))
             });
         // The fade handles (E1.2): at the waveform's top corners, with the Select tool. A press on one
@@ -12334,8 +12443,10 @@ impl WaveApp {
                 }
             }
         }
-        // Selection gestures: the Select tool's, and the Marquee tool's outside a marquee drag.
+        // Selection gestures: the Select tool's, and the Marquee/Lasso tools' outside a spectral drag.
         let select = (self.tool.selects_time() || (marquee_tool && self.marquee.is_none() && !marquee_starts))
+            && self.lasso_drag.is_none()
+            && !lasso_starts
             && !freq_busy
             && !on_freq_click
             && self.fade_drag.is_none();
@@ -12480,10 +12591,52 @@ impl WaveApp {
                 }
             }
         }
-        // Escape drops the band and any marquee in progress (not while a text field has focus).
+        // The Lasso tool (C4.7): a drag on the spectral display collects a closed (frame, Hz) outline.
+        if let Some(area) = lasso_hit {
+            let axis = self.freq_axis();
+            let nyquist = rate as f32 / 2.0;
+            let lane_of = |pos: Pos2| -> usize {
+                let h = area.height() / channels as f32;
+                (((pos.y - area.top()) / h.max(1.0)).floor().max(0.0) as usize).min(channels - 1)
+            };
+            let hz_at = |pos: Pos2, ch: usize| -> f32 {
+                let l = lane(area, ch, channels).shrink2(vec2(0.0, theme::metrics().line_width));
+                axis.hz_at_fraction((1.0 - (pos.y - l.top()) / l.height().max(1.0)).clamp(0.0, 1.0))
+            };
+            if lasso_starts && let Some(origin) = ui.input(|i| i.pointer.press_origin()) {
+                let (ch, frame0) = (lane_of(origin), frame_at(&self.view, origin));
+                let hz0 = hz_at(origin, ch);
+                self.band = None;
+                self.lasso_drag = Some(LassoDrag { ch, points: vec![(frame0, hz0)] });
+            }
+            if let Some(drag) = self.lasso_drag.as_mut() {
+                if response.dragged_by(egui::PointerButton::Primary)
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    let pt = (frame_at(&self.view, pos), hz_at(pos, drag.ch));
+                    if drag.points.last().is_none_or(|&(f, h)| f != pt.0 || (h - pt.1).abs() > 0.5) {
+                        drag.points.push(pt);
+                    }
+                }
+                if response.drag_stopped()
+                    && let Some(done) = self.lasso_drag.take()
+                {
+                    let lasso = LassoSelection::new(&done.points, nyquist, self.feather_hz, self.feather_ms, rate);
+                    if let Some(extent) = lasso.time_range() {
+                        self.selection = extent;
+                        self.set_lasso(Some(lasso));
+                    } else {
+                        self.set_lasso(None);
+                    }
+                }
+            }
+        }
+        // Escape drops the spectral selection and any marquee or lasso drag in progress.
         if ui.input(|i| i.key_pressed(Key::Escape)) && !ui.ctx().text_edit_focused() {
             self.set_band(None);
+            self.set_lasso(None);
             self.marquee = None;
+            self.lasso_drag = None;
         }
         // Right-click: with the menu setting off, the nearest edge moves to the click (the Select
         // tool, off the ruler); with it on, the context menu opens.
@@ -12783,6 +12936,34 @@ impl WaveApp {
                 clipped.rect_stroke(r, 0.0, Stroke::new(1.0, theme::pal().band_outline), egui::StrokeKind::Inside);
             }
         }
+        // The Lasso outline (finished or in progress), on each lane of the spectral display (C4.7).
+        let lasso_pts: Option<(&[(usize, f32)], bool)> = if let Some(drag) = self.lasso_drag.as_ref() {
+            Some((&drag.points, false))
+        } else {
+            self.live_lasso().map(|l| (l.points.as_slice(), true))
+        };
+        if let (Some((pts, closed)), Some(area)) = (lasso_pts, spectrum_area)
+            && pts.len() >= 2
+        {
+            let axis = self.freq_axis();
+            for ch in 0..channels {
+                let l = lane(area, ch, channels).shrink2(vec2(0.0, theme::metrics().line_width));
+                let to_pos = |&(frame, hz): &(usize, f32)| -> Pos2 {
+                    let x = rect.left() + self.view.x_of(frame as f64);
+                    let f = axis.fraction_of_hz(hz);
+                    let y = l.bottom() - if f.is_finite() { f.clamp(0.0, 1.0) } else { 0.0 } * l.height();
+                    pos2(x, y)
+                };
+                let screen_pts: Vec<Pos2> = pts.iter().map(to_pos).collect();
+                let clipped = painter.with_clip_rect(l.intersect(rect));
+                let stroke = Stroke::new(theme::metrics().line_width, theme::pal().band_outline);
+                if closed && screen_pts.len() >= 3 {
+                    clipped.add(egui::Shape::closed_line(screen_pts, stroke));
+                } else {
+                    clipped.add(egui::Shape::line(screen_pts, stroke));
+                }
+            }
+        }
         divider.draw(&painter, body, self.editor_shows("waveform"));
 
         // Selection, cursor and playhead over everything.
@@ -12943,7 +13124,9 @@ impl eframe::App for WaveApp {
         self.poll_transport();
         self.run_scrub();
         // Follow a change of the system's default output device (f48): reopen at the same place.
-        self.player.maintain();
+        if self.player.maintain() {
+            self.restart_effect_preview_if_rate_changed();
+        }
         // A VST3 plugin whose tail could not be cleared on a seek or restart (#931): say so.
         if let Some(why) = wavcraft_core::vst3::take_flush_errors().into_iter().next() {
             self.error = Some(why);
@@ -14633,6 +14816,44 @@ mod e6_effect_preview_tests;
 #[path = "issue1594_tests.rs"]
 mod issue1594_tests;
 
+/// Parse `GESTURE lasso` vertex arguments into at least 3 `(frame, hz)` points clamped to `total`.
+/// Accepts either `frame,hz` tokens or alternating `frame hz` token pairs.
+fn parse_lasso_points(tokens: &[&str], total: usize) -> Option<Vec<(usize, f32)>> {
+    if tokens.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    if tokens.iter().all(|t| t.contains(',')) {
+        for t in tokens {
+            let (f, h) = t.split_once(',')?;
+            let frame = f.parse::<usize>().ok()?.min(total);
+            let hz = h.parse::<f32>().ok()?;
+            if !hz.is_finite() {
+                return None;
+            }
+            out.push((frame, hz));
+        }
+    } else {
+        let (pairs, rem) = tokens.as_chunks::<2>();
+        if !rem.is_empty() {
+            return None;
+        }
+        for &[f, h] in pairs {
+            let frame = f.parse::<usize>().ok()?.min(total);
+            let hz = h.parse::<f32>().ok()?;
+            if !hz.is_finite() {
+                return None;
+            }
+            out.push((frame, hz));
+        }
+    }
+    (out.len() >= 3).then_some(out)
+}
+
 #[cfg(test)]
 #[path = "k3_4_check_nav_tests.rs"]
 mod k3_4_check_nav_tests;
+
+#[cfg(test)]
+#[path = "c4_spectral_app_tests.rs"]
+mod c4_spectral_app_tests;

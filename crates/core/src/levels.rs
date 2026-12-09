@@ -112,6 +112,7 @@ pub const MAX_HOLD_SECS: f32 = 60.0;
 /// The window's side: two channel meters.
 pub struct Levels {
     meters: [PeakMeter; 2],
+    clipped: [bool; 2],
     mode: PeakMode,
     hold_secs: f32,
     static_db: [f32; 2],
@@ -130,7 +131,7 @@ impl Levels {
         for m in &mut meters {
             m.set_hold_secs(HOLD_SECS);
         }
-        Levels { meters, mode: PeakMode::Dynamic, hold_secs: HOLD_SECS, static_db: [SILENT_DB; 2], valley_db: [None; 2] }
+        Levels { meters, clipped: [false; 2], mode: PeakMode::Dynamic, hold_secs: HOLD_SECS, static_db: [SILENT_DB; 2], valley_db: [None; 2] }
     }
 
     /// Feed the peaks taken from the tap (linear) covering `dt_secs` since the previous call.
@@ -139,11 +140,14 @@ impl Levels {
         for (m, p) in self.meters.iter_mut().zip(peaks) {
             m.feed(p, frames);
         }
-        // Process peaks for static tracking and valleys
+        // Process peaks for clip latch (unified with stats::CLIP_LEVEL), static tracking and valleys
         for (i, &p) in peaks.iter().enumerate() {
             let mut p = p;
             if !p.is_finite() || p < 0.0 {
                 p = 0.0;
+            }
+            if p >= crate::stats::CLIP_LEVEL {
+                self.clipped[i] = true;
             }
             let d = if p > 0.0 { 20.0 * p.log10() } else { SILENT_DB };
 
@@ -160,8 +164,9 @@ impl Levels {
     }
 
     pub fn reading(&self, ch: usize) -> Reading {
-        let m = &self.meters[ch.min(1)];
-        Reading { level_db: m.level_db(), hold_db: m.peak_hold_db(), clipped: m.clipped() }
+        let i = ch.min(1);
+        let m = &self.meters[i];
+        Reading { level_db: m.level_db(), hold_db: m.peak_hold_db(), clipped: self.clipped[i] || m.clipped() }
     }
 
     /// Whether any bar or hold tick is still above the floor (the window keeps repainting while so).
@@ -171,11 +176,13 @@ impl Levels {
 
     /// Put the clip lights out (a click on one).
     pub fn reset_clip(&mut self) {
+        self.clipped = [false; 2];
         self.meters.iter_mut().for_each(PeakMeter::reset_clip);
     }
 
     /// Drop everything (a new file).
     pub fn reset(&mut self) {
+        self.clipped = [false; 2];
         self.meters.iter_mut().for_each(PeakMeter::reset);
         self.reset_valleys();
         self.reset_static_peaks();

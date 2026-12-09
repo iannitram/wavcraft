@@ -108,3 +108,49 @@ fn the_dialog_draws_a_presets_menu() {
     });
     output.textures_delta.clear();
 }
+
+#[test]
+fn f3_4_preset_and_convpreset_round_trip_over_control_request() {
+    let scratch = Scratch::new("f3-4-control");
+    let mut app = a_window(&scratch);
+    app.convert_presets = PresetFile::load(Some(scratch.0.join("convert-presets.txt")));
+    let ctx = app.ctx.clone();
+
+    // Load a small document so EFFECT_DIALOG can open.
+    let state = wavcraft_core::Document::from_buffer(wavcraft_core::AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.25; 4_800]] })
+        .expect("a document")
+        .state;
+    app.add_document(state, &ctx);
+
+    // Effect preset round-trip through PRESET.
+    assert_eq!(app.control_request("EFFECT_DIALOG amplify left_db=4 right_db=4", &ctx), "OK");
+    assert!(app.control_request("PRESET save amplify Boost4", &ctx).starts_with("OK"));
+    let listed = app.control_request("PRESET list amplify", &ctx);
+    assert!(listed.starts_with("OK") && listed.contains("Boost4"), "{listed}");
+    assert_eq!(app.control_request("EFFECT_DIALOG amplify left_db=-6 right_db=-6", &ctx), "OK");
+    assert!(app.control_request("PRESET load amplify Boost4", &ctx).starts_with("OK"));
+    assert_eq!(app.effect_dialog.as_ref().expect("dialog open").values, vec![4.0, 4.0, 1.0]);
+    assert!(app.control_request("PRESET delete amplify Boost4", &ctx).starts_with("OK"));
+    let after_del = app.control_request("PRESET list amplify", &ctx);
+    assert!(after_del.starts_with("OK") && !after_del.contains("Boost4"), "{after_del}");
+
+    // Rack preset round-trip through PRESET.
+    assert!(app.control_request("RACK set 1 gain gain_db=-3", &ctx).starts_with("OK"));
+    assert!(app.control_request("PRESET save rack VocalChain", &ctx).starts_with("OK"));
+    let rack_list = app.control_request("PRESET list rack", &ctx);
+    assert!(rack_list.starts_with("OK") && rack_list.contains("VocalChain"), "{rack_list}");
+    assert!(app.control_request("RACK set 1 none", &ctx).starts_with("OK"));
+    assert!(app.control_request("PRESET load rack VocalChain", &ctx).starts_with("OK"));
+    assert!(app.control_request("RACK", &ctx).contains("gain"));
+    assert!(app.control_request("PRESET delete rack VocalChain", &ctx).starts_with("OK"));
+    let rack_after = app.control_request("PRESET list rack", &ctx);
+    assert!(rack_after.starts_with("OK") && !rack_after.contains("VocalChain"), "{rack_after}");
+
+    // Conversion presets round-trip through CONVPRESET.
+    let conv_list = app.control_request("CONVPRESET list", &ctx);
+    assert!(conv_list.starts_with("OK ") && conv_list.contains("Voice Mono 22.05 kHz 16-bit"), "{conv_list}");
+    assert_eq!(app.control_request("CONVPRESET save Phone | rate=16000 channels=1 bits=16 quality=normal", &ctx), "OK");
+    assert!(app.control_request("CONVPRESET list", &ctx).contains("Phone | rate=16000 channels=1 bits=16 quality=normal"));
+    assert_eq!(app.control_request("CONVPRESET delete Phone", &ctx), "OK");
+    assert!(!app.control_request("CONVPRESET list", &ctx).contains("Phone |"));
+}

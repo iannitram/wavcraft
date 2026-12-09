@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::levels::LevelTap;
 
-/// A sample at or above this magnitude counts as clipped.
-pub const CLIP_LEVEL: f32 = 0.999;
+/// A sample at or above this magnitude counts as clipped (shared with `stats::CLIP_LEVEL`).
+pub use crate::stats::CLIP_LEVEL;
 /// A peak under this, dBFS, is too quiet to record from.
 pub const QUIET_BELOW_DB: f32 = -30.0;
 /// The rate the fake input runs at.
