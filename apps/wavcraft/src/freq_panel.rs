@@ -194,7 +194,13 @@ impl FreqPanel {
         painter.rect_filled(rect, 0.0, theme::pal().background);
         let m = theme::metrics();
         let Some(sp) = shown else {
-            painter.text(rect.center(), Align2::CENTER_CENTER, "Select a channel to analyse", FontId::proportional(m.text_14), theme::pal().text_dim);
+            painter.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "Select a channel to analyse",
+                FontId::proportional(m.text_14),
+                theme::pal().canvas_text,
+            );
             return;
         };
         let plot = Rect::from_min_max(pos2(rect.left() + 38.0, rect.top() + 6.0), pos2(rect.right() - 8.0, rect.bottom() - 18.0));
@@ -236,7 +242,7 @@ impl FreqPanel {
             Align2::LEFT_BOTTOM,
             readout,
             FontId::monospace(m.text_small),
-            theme::pal().text_dim,
+            theme::pal().canvas_text,
         );
     }
 
@@ -341,7 +347,7 @@ fn draw_grid(painter: &egui::Painter, axis: &Axis) {
     while db >= BOTTOM_DB {
         let y = axis.y_of(db);
         painter.line_segment([pos2(axis.plot.left(), y), pos2(axis.plot.right(), y)], Stroke::new(1.0, theme::pal().grid));
-        painter.text(pos2(axis.plot.left() - 3.0, y), Align2::RIGHT_CENTER, format!("{db:.0}"), font.clone(), theme::pal().text_dim);
+        painter.text(pos2(axis.plot.left() - 3.0, y), Align2::RIGHT_CENTER, format!("{db:.0}"), font.clone(), theme::pal().canvas_text);
         db -= 20.0;
     }
     let ticks: Vec<f32> = if axis.log {

@@ -12,10 +12,10 @@
 //! Sizes are named here too, in [`Metrics`]: panels read [`metrics`], which gives the defaults or,
 //! with Large controls on ([`set_large`], M4), 44 px controls and handle grabs.
 
-use egui::Color32;
+use egui::{Color32, CornerRadius, Stroke};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// One set of design values. Field docs say what the role is for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,6 +51,9 @@ pub struct Palette {
     pub text_dim: Color32,
     /// Faint text and zero labels.
     pub text_faint: Color32,
+    /// Labels drawn directly on dark plot/graph canvases (`background` or `well`), so light-chrome
+    /// themes with dark canvases (such as `Classic`) keep high contrast on both surfaces.
+    pub canvas_text: Color32,
     /// Pure white, for text and marks on a coloured fill.
     pub white: Color32,
     /// Pure black, for text on a bright fill.
@@ -75,6 +78,8 @@ pub struct Palette {
     pub selection: Color32,
     /// The playhead line.
     pub playhead: Color32,
+    /// Large transport timecode readout (cyan in dark/charcoal, LED green in classic).
+    pub timecode: Color32,
     /// The spectral band's fill and outline.
     pub band_fill: Color32,
     pub band_outline: Color32,
@@ -109,6 +114,7 @@ pub static DARK: Palette = Palette {
     text_strong: Color32::from_gray(235),
     text_dim: Color32::from_gray(170),
     text_faint: Color32::from_gray(110),
+    canvas_text: Color32::from_gray(170),
     white: Color32::WHITE,
     black: Color32::BLACK,
     alert: Color32::from_rgb(235, 70, 60),
@@ -121,6 +127,7 @@ pub static DARK: Palette = Palette {
     range_fill: Color32::from_rgba_premultiplied(24, 31, 50, 50),
     selection: Color32::from_rgba_premultiplied(70, 90, 130, 90),
     playhead: Color32::from_rgb(250, 250, 250),
+    timecode: Color32::from_rgb(76, 198, 224),
     band_fill: Color32::from_rgba_premultiplied(60, 70, 20, 60),
     band_outline: Color32::from_rgb(240, 220, 90),
     marker: Color32::from_rgb(240, 190, 70),
@@ -147,6 +154,7 @@ pub static LIGHT: Palette = Palette {
     text_strong: Color32::from_rgb(10, 10, 12),
     text_dim: Color32::from_gray(100),
     text_faint: Color32::from_gray(140),
+    canvas_text: Color32::from_gray(100),
     white: Color32::WHITE,
     black: Color32::BLACK,
     alert: Color32::from_rgb(190, 40, 34),
@@ -159,6 +167,7 @@ pub static LIGHT: Palette = Palette {
     range_fill: Color32::from_rgba_premultiplied(6, 16, 33, 40),
     selection: Color32::from_rgba_premultiplied(40, 70, 140, 70),
     playhead: Color32::from_rgb(20, 20, 20),
+    timecode: Color32::from_rgb(16, 118, 152),
     band_fill: Color32::from_rgba_premultiplied(40, 60, 20, 50),
     band_outline: Color32::from_rgb(150, 120, 0),
     marker: Color32::from_rgb(170, 110, 0),
@@ -167,21 +176,298 @@ pub static LIGHT: Palette = Palette {
     map_loud: Color32::from_rgb(222, 132, 72),
 };
 
-/// The four channel colours of the frequency display (same in both sets).
+/// Neutral dark charcoal palette (blue accent): pure matte `#232323` chrome, `#1D1D1D`
+/// multitrack lanes, pure black waveform canvas with deep green gridlines, and `#439D74` FX/mute LEDs.
+pub static CHARCOAL: Palette = Palette {
+    background: Color32::from_rgb(0, 0, 0),
+    well: Color32::from_rgb(22, 22, 22),
+    ruler: Color32::from_rgb(35, 35, 35),
+    button_off: Color32::from_rgb(44, 44, 44),
+    meter_track: Color32::from_rgb(20, 20, 20),
+    track_header: Color32::from_rgb(35, 35, 35),
+    track_header_selected: Color32::from_rgb(46, 48, 52),
+    track_header_idle: Color32::from_rgb(32, 32, 32),
+    track_lane: Color32::from_rgb(29, 29, 29),
+    grid: Color32::from_rgb(0, 44, 14),
+    hairline: Color32::from_rgb(44, 44, 44),
+    divider: Color32::from_rgb(60, 60, 60),
+    text: Color32::from_rgb(218, 218, 218),
+    text_strong: Color32::from_rgb(242, 242, 242),
+    text_dim: Color32::from_rgb(142, 142, 142),
+    text_faint: Color32::from_rgb(96, 96, 96),
+    canvas_text: Color32::from_rgb(156, 156, 156),
+    white: Color32::WHITE,
+    black: Color32::BLACK,
+    alert: Color32::from_rgb(232, 56, 52),
+    cursor: Color32::from_rgb(232, 64, 58),
+    caution: Color32::from_rgb(228, 182, 48),
+    ok: Color32::from_rgb(67, 157, 116),
+    ok_dim: Color32::from_rgb(42, 102, 74),
+    accent: Color32::from_rgb(56, 156, 240),
+    accent_fill: Color32::from_rgba_premultiplied(56, 156, 240, 44),
+    range_fill: Color32::from_rgba_premultiplied(46, 118, 196, 52),
+    selection: Color32::from_rgba_premultiplied(210, 224, 240, 72),
+    playhead: Color32::from_rgb(232, 56, 52),
+    timecode: Color32::from_rgb(56, 156, 240),
+    band_fill: Color32::from_rgba_premultiplied(48, 74, 24, 64),
+    band_outline: Color32::from_rgb(244, 218, 78),
+    marker: Color32::from_rgb(244, 194, 66),
+    map_silence: Color32::from_rgb(29, 29, 29),
+    map_speech: Color32::from_rgb(42, 126, 108),
+    map_loud: Color32::from_rgb(212, 108, 46),
+};
+
+/// Neutral dark charcoal palette with green UI accents: identical matte `#232323` chrome
+/// and `#1D1D1D` multitrack lanes with crisp emerald green accents, timecode, and highlights.
+pub static CHARCOAL_GREEN: Palette = Palette {
+    background: Color32::from_rgb(0, 0, 0),
+    well: Color32::from_rgb(22, 22, 22),
+    ruler: Color32::from_rgb(35, 35, 35),
+    button_off: Color32::from_rgb(44, 44, 44),
+    meter_track: Color32::from_rgb(20, 20, 20),
+    track_header: Color32::from_rgb(35, 35, 35),
+    track_header_selected: Color32::from_rgb(38, 48, 43),
+    track_header_idle: Color32::from_rgb(32, 32, 32),
+    track_lane: Color32::from_rgb(29, 29, 29),
+    grid: Color32::from_rgb(0, 44, 14),
+    hairline: Color32::from_rgb(44, 44, 44),
+    divider: Color32::from_rgb(60, 60, 60),
+    text: Color32::from_rgb(218, 220, 219),
+    text_strong: Color32::from_rgb(242, 245, 243),
+    text_dim: Color32::from_rgb(142, 146, 144),
+    text_faint: Color32::from_rgb(96, 100, 98),
+    canvas_text: Color32::from_rgb(156, 162, 158),
+    white: Color32::WHITE,
+    black: Color32::BLACK,
+    alert: Color32::from_rgb(232, 56, 52),
+    cursor: Color32::from_rgb(232, 64, 58),
+    caution: Color32::from_rgb(228, 182, 48),
+    ok: Color32::from_rgb(67, 157, 116),
+    ok_dim: Color32::from_rgb(42, 102, 74),
+    accent: Color32::from_rgb(66, 214, 140),
+    accent_fill: Color32::from_rgba_premultiplied(54, 186, 118, 44),
+    range_fill: Color32::from_rgba_premultiplied(40, 148, 92, 52),
+    selection: Color32::from_rgba_premultiplied(190, 240, 214, 72),
+    playhead: Color32::from_rgb(232, 56, 52),
+    timecode: Color32::from_rgb(66, 214, 140),
+    band_fill: Color32::from_rgba_premultiplied(48, 74, 24, 64),
+    band_outline: Color32::from_rgb(244, 218, 78),
+    marker: Color32::from_rgb(244, 194, 66),
+    map_silence: Color32::from_rgb(29, 29, 29),
+    map_speech: Color32::from_rgb(48, 142, 98),
+    map_loud: Color32::from_rgb(212, 108, 46),
+};
+
+/// Classic retro audio-editor palette: neutral desktop-gray chrome and rulers paired with a pure
+/// black waveform canvas, deep phosphor-green gridlines, and bright LED meters.
+pub static CLASSIC: Palette = Palette {
+    background: Color32::from_rgb(0, 0, 0),
+    well: Color32::from_rgb(16, 18, 16),
+    ruler: Color32::from_rgb(200, 196, 188),
+    button_off: Color32::from_rgb(192, 188, 180),
+    meter_track: Color32::from_rgb(12, 16, 12),
+    track_header: Color32::from_rgb(212, 208, 200),
+    track_header_selected: Color32::from_rgb(174, 194, 224),
+    track_header_idle: Color32::from_rgb(196, 192, 184),
+    track_lane: Color32::from_rgb(8, 12, 8),
+    grid: Color32::from_rgb(0, 64, 0),
+    hairline: Color32::from_rgb(0, 104, 0),
+    divider: Color32::from_rgb(128, 128, 128),
+    text: Color32::from_rgb(16, 16, 16),
+    text_strong: Color32::from_rgb(255, 255, 160),
+    text_dim: Color32::from_rgb(32, 32, 32),
+    text_faint: Color32::from_rgb(96, 96, 96),
+    canvas_text: Color32::from_rgb(144, 232, 144),
+    white: Color32::WHITE,
+    black: Color32::BLACK,
+    alert: Color32::from_rgb(232, 24, 24),
+    cursor: Color32::from_rgb(255, 255, 64),
+    caution: Color32::from_rgb(220, 184, 0),
+    ok: Color32::from_rgb(0, 216, 48),
+    ok_dim: Color32::from_rgb(0, 112, 32),
+    accent: Color32::from_rgb(10, 36, 106),
+    accent_fill: Color32::from_rgba_premultiplied(32, 96, 56, 90),
+    range_fill: Color32::from_rgba_premultiplied(24, 80, 48, 80),
+    selection: Color32::from_rgba_premultiplied(185, 215, 200, 110),
+    playhead: Color32::from_rgb(255, 255, 96),
+    timecode: Color32::from_rgb(0, 232, 64),
+    band_fill: Color32::from_rgba_premultiplied(50, 90, 20, 72),
+    band_outline: Color32::from_rgb(255, 240, 64),
+    marker: Color32::from_rgb(255, 204, 0),
+    map_silence: Color32::from_rgb(16, 24, 16),
+    map_speech: Color32::from_rgb(0, 156, 48),
+    map_loud: Color32::from_rgb(232, 144, 24),
+};
+
+/// Which concrete palette set is active (`System` resolves to `Dark` or `Light`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ThemeSet {
+    Dark = 0,
+    Light = 1,
+    Charcoal = 2,
+    Classic = 3,
+}
+
+impl ThemeSet {
+    /// Whether the surrounding chrome (`egui::Visuals` base) is dark.
+    pub fn is_dark_chrome(self) -> bool {
+        matches!(self, ThemeSet::Dark | ThemeSet::Charcoal)
+    }
+
+    fn from_u8(v: u8) -> ThemeSet {
+        match v {
+            1 => ThemeSet::Light,
+            2 => ThemeSet::Charcoal,
+            3 => ThemeSet::Classic,
+            _ => ThemeSet::Dark,
+        }
+    }
+}
+
+/// The four channel colours of the frequency display (same across all sets).
 pub const CHANNEL: [Color32; 4] =
     [Color32::from_rgb(64, 200, 140), Color32::from_rgb(90, 160, 235), Color32::from_rgb(235, 190, 80), Color32::from_rgb(220, 110, 200)];
 
-/// Whether the dark set is showing. The app sets it every frame.
-static DARK_SHOWING: AtomicBool = AtomicBool::new(true);
+/// Which palette set is showing. The app sets it every frame.
+static ACTIVE_SET: AtomicU8 = AtomicU8::new(ThemeSet::Dark as u8);
+/// Whether the UI uses green accents instead of blue.
+static GREEN_ACCENT: AtomicBool = AtomicBool::new(false);
+
+/// Show the chosen palette set (`Dark`, `Light`, `Charcoal`, or `Classic`).
+pub fn set_theme(set: ThemeSet) {
+    ACTIVE_SET.store(set as u8, Ordering::Relaxed);
+}
+
+/// Switch the UI accent between green (`true`) and blue (`false`).
+pub fn set_green_accent(green: bool) {
+    GREEN_ACCENT.store(green, Ordering::Relaxed);
+}
+
+/// Whether the green UI accent is active.
+pub fn green_accent() -> bool {
+    GREEN_ACCENT.load(Ordering::Relaxed)
+}
 
 /// Show the dark set (`true`) or the light set (`false`).
+#[cfg(test)]
 pub fn set_dark(dark: bool) {
-    DARK_SHOWING.store(dark, Ordering::Relaxed);
+    set_theme(if dark { ThemeSet::Dark } else { ThemeSet::Light });
+}
+
+/// The palette set currently active.
+pub fn active_set() -> ThemeSet {
+    ThemeSet::from_u8(ACTIVE_SET.load(Ordering::Relaxed))
 }
 
 /// The set that is showing now. Panels call this when they paint.
 pub fn pal() -> &'static Palette {
-    if DARK_SHOWING.load(Ordering::Relaxed) { &DARK } else { &LIGHT }
+    match active_set() {
+        ThemeSet::Dark => &DARK,
+        ThemeSet::Light => &LIGHT,
+        ThemeSet::Charcoal if green_accent() => &CHARCOAL_GREEN,
+        ThemeSet::Charcoal => &CHARCOAL,
+        ThemeSet::Classic => &CLASSIC,
+    }
+}
+
+/// Base egui visuals for `set`, before user brightness and contrast adjustments.
+#[cfg(test)]
+pub fn visuals_for(set: ThemeSet) -> egui::Visuals {
+    visuals_for_accent(set, green_accent())
+}
+
+/// Base egui visuals for `set` with optional green UI accent (`green = true`).
+pub fn visuals_for_accent(set: ThemeSet, green: bool) -> egui::Visuals {
+    match set {
+        ThemeSet::Dark => {
+            let mut v = egui::Visuals::dark();
+            if green {
+                v.widgets.active.bg_fill = Color32::from_rgb(34, 142, 88);
+                v.selection.bg_fill = Color32::from_rgb(28, 124, 76);
+                v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(236, 255, 244));
+            }
+            v
+        }
+        ThemeSet::Light => egui::Visuals::light(),
+        ThemeSet::Charcoal => {
+            let mut v = egui::Visuals::dark();
+            v.panel_fill = Color32::from_rgb(35, 35, 35);
+            v.window_fill = Color32::from_rgb(30, 30, 30);
+            v.extreme_bg_color = Color32::from_rgb(22, 22, 22);
+            v.faint_bg_color = Color32::from_rgb(40, 40, 40);
+            v.code_bg_color = Color32::from_rgb(24, 24, 24);
+            v.window_corner_radius = CornerRadius::same(2);
+            v.window_stroke = Stroke::new(1.0, Color32::from_rgb(54, 54, 54));
+            v.widgets.noninteractive.bg_fill = Color32::from_rgb(35, 35, 35);
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(52, 52, 52));
+            v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(206, 206, 206));
+            v.widgets.inactive.bg_fill = Color32::from_rgb(42, 42, 42);
+            v.widgets.inactive.weak_bg_fill = Color32::from_rgb(35, 35, 35);
+            v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 56, 56));
+            v.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(206, 206, 206));
+            v.widgets.inactive.corner_radius = CornerRadius::same(2);
+            v.widgets.hovered.bg_fill = Color32::from_rgb(54, 54, 54);
+            v.widgets.hovered.weak_bg_fill = Color32::from_rgb(46, 46, 46);
+            v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(82, 82, 82));
+            v.widgets.hovered.corner_radius = CornerRadius::same(2);
+            v.widgets.open.bg_fill = Color32::from_rgb(46, 46, 46);
+            v.widgets.open.bg_stroke = Stroke::new(1.0, Color32::from_rgb(76, 76, 76));
+            v.widgets.open.corner_radius = CornerRadius::same(2);
+            if green {
+                v.widgets.active.bg_fill = Color32::from_rgb(36, 98, 68);
+                v.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(66, 214, 140));
+                v.widgets.active.corner_radius = CornerRadius::same(2);
+                v.selection.bg_fill = Color32::from_rgb(34, 86, 62);
+                v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(132, 240, 184));
+            } else {
+                v.widgets.active.bg_fill = Color32::from_rgb(34, 78, 126);
+                v.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 156, 240));
+                v.widgets.active.corner_radius = CornerRadius::same(2);
+                v.selection.bg_fill = Color32::from_rgb(34, 72, 114);
+                v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(138, 204, 255));
+            }
+            v
+        }
+        ThemeSet::Classic => {
+            let mut v = egui::Visuals::light();
+            let chrome = Color32::from_rgb(212, 208, 200);
+            let face = Color32::from_rgb(200, 196, 188);
+            let hover = Color32::from_rgb(220, 216, 208);
+            let pressed = Color32::from_rgb(180, 176, 168);
+            let border = Color32::from_rgb(128, 128, 128);
+            let highlight = if green { Color32::from_rgb(0, 104, 52) } else { Color32::from_rgb(10, 36, 106) };
+            v.panel_fill = chrome;
+            v.window_fill = chrome;
+            v.extreme_bg_color = Color32::from_rgb(255, 255, 255);
+            v.faint_bg_color = face;
+            v.code_bg_color = Color32::from_rgb(232, 228, 220);
+            v.window_corner_radius = CornerRadius::ZERO;
+            v.window_stroke = Stroke::new(1.0, border);
+            let ink = Color32::from_rgb(16, 16, 16);
+            for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+                w.corner_radius = CornerRadius::ZERO;
+                w.fg_stroke = Stroke::new(1.0, ink);
+            }
+            v.widgets.noninteractive.bg_fill = chrome;
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
+            v.widgets.inactive.bg_fill = face;
+            v.widgets.inactive.weak_bg_fill = chrome;
+            v.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
+            v.widgets.hovered.bg_fill = hover;
+            v.widgets.hovered.weak_bg_fill = hover;
+            v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(64, 64, 64));
+            v.widgets.active.bg_fill = pressed;
+            v.widgets.active.weak_bg_fill = pressed;
+            v.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(32, 32, 32));
+            v.widgets.open.bg_fill = face;
+            v.widgets.open.weak_bg_fill = face;
+            v.widgets.open.bg_stroke = Stroke::new(1.0, border);
+            v.selection.bg_fill = highlight;
+            v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+            v
+        }
+    }
 }
 
 /// The named sizes the UI lays out with (M3), in points.
@@ -280,6 +566,13 @@ pub struct Metrics {
     pub multitrack_row_height: f32,
     pub multitrack_ruler_height: f32,
     pub multitrack_clip_tag_height: f32,
+    /// Two-pane workbench layout dimensions.
+    pub workbench_left_width: f32,
+    pub workbench_bottom_height: f32,
+    pub workbench_selection_width: f32,
+    pub workbench_transport_height: f32,
+    pub workbench_timecode_size: f32,
+    pub workbench_mt_nav_height: f32,
 }
 
 /// The sizes as drawn with Large controls off.
@@ -353,6 +646,12 @@ pub const DEFAULT_METRICS: Metrics = Metrics {
     multitrack_row_height: 64.0,
     multitrack_ruler_height: 20.0,
     multitrack_clip_tag_height: 14.0,
+    workbench_left_width: 268.0,
+    workbench_bottom_height: 92.0,
+    workbench_selection_width: 290.0,
+    workbench_transport_height: 32.0,
+    workbench_timecode_size: 20.0,
+    workbench_mt_nav_height: 28.0,
 };
 
 /// The least size of a touch target with Large controls on (M4).
@@ -525,6 +824,7 @@ mod tests {
             ("text_strong", p.text_strong),
             ("text_dim", p.text_dim),
             ("text_faint", p.text_faint),
+            ("canvas_text", p.canvas_text),
             ("alert", p.alert),
             ("cursor", p.cursor),
             ("caution", p.caution),
@@ -535,6 +835,7 @@ mod tests {
             ("range_fill", p.range_fill),
             ("selection", p.selection),
             ("playhead", p.playhead),
+            ("timecode", p.timecode),
             ("band_fill", p.band_fill),
             ("band_outline", p.band_outline),
             ("marker", p.marker),
@@ -700,6 +1001,26 @@ mod tests {
         set_dark(false);
         assert_eq!(pal(), &LIGHT);
         assert_ne!(pal().text, DARK.text);
+        set_theme(ThemeSet::Charcoal);
+        assert_eq!(pal(), &CHARCOAL);
+        assert!(active_set().is_dark_chrome());
+        assert_ne!(CHARCOAL.background, DARK.background);
+        set_theme(ThemeSet::Classic);
+        assert_eq!(pal(), &CLASSIC);
+        assert!(!active_set().is_dark_chrome());
+        assert_eq!(CLASSIC.background, Color32::BLACK);
+        assert_ne!(CLASSIC.ruler, DARK.ruler);
+        assert_ne!(CLASSIC.canvas_text, CLASSIC.background);
+        let classic_v = visuals_for(ThemeSet::Classic);
+        assert_eq!(classic_v.window_corner_radius, CornerRadius::ZERO);
+        let charcoal_v = visuals_for(ThemeSet::Charcoal);
+        assert_ne!(charcoal_v.panel_fill, egui::Visuals::dark().panel_fill);
+        set_green_accent(true);
+        set_theme(ThemeSet::Charcoal);
+        assert_eq!(pal(), &CHARCOAL_GREEN);
+        let green_v = visuals_for(ThemeSet::Charcoal);
+        assert!(green_v.selection.bg_fill.g() > green_v.selection.bg_fill.b(), "green accent uses green selection fill");
+        set_green_accent(false);
         set_dark(true);
     }
 

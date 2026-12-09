@@ -111,9 +111,20 @@ fn main() -> eframe::Result {
         exit_error("command is not implemented yet".to_owned());
     };
     selflog::install();
-    let mut options = eframe::NativeOptions { viewport: viewport_builder(), ..Default::default() };
+    let mut options = eframe::NativeOptions { viewport: viewport_builder().with_drag_and_drop(true), ..Default::default() };
     configure_graphics(&mut options);
-    eframe::run_native("WavCraft", options, Box::new(move |cc| Ok(Box::new(app::WaveApp::new(cc, file, session_dir, reset_preferences)))))
+    eframe::run_native(
+        "WavCraft",
+        options,
+        Box::new(move |cc| {
+            let open_empty = file.is_none();
+            let mut app = app::WaveApp::new(cc, file, session_dir, reset_preferences);
+            if open_empty {
+                app.apply_startup_view();
+            }
+            Ok(Box::new(app))
+        }),
+    )
 }
 
 fn viewport_builder() -> egui::ViewportBuilder {

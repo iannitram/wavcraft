@@ -7,6 +7,11 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+# Expose Multitrack, Mixer, Batch Process, Video, and full workbench UI in release builds.
+full-ui = []
+
 [dependencies]
 wavcraft-core.workspace = true
 wavcraft-automation.workspace = true

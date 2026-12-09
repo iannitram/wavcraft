@@ -174,6 +174,7 @@ impl PrefPage {
 /// What a click in the Preferences dialog asks for (carried out after the dialog is drawn).
 enum PrefAction {
     Set(&'static str, String),
+    LookPreset(settings::Theme, settings::LayoutStyle, settings::UiAccent, settings::SpecPalette),
     ChooseSessionFolder,
     ChooseRecordingsFolder,
     Preset(&'static str, String),
@@ -184,6 +185,35 @@ enum PrefAction {
     CleanUp(u32),
     RefreshUsage,
     ClearMaps,
+}
+
+/// Active internal drag from the Files panel onto a Multitrack track.
+struct FileDrag {
+    name: String,
+    path: Option<PathBuf>,
+    doc_idx: Option<usize>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkbenchLeftTop {
+    Files,
+    History,
+    Favorites,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkbenchLeftBottom {
+    Markers,
+    Properties,
+    Rack,
+    Match,
+    Findings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WorkbenchCenterTab {
+    Editor,
+    Mixer,
 }
 
 /// The output choice the preferences describe.
@@ -873,9 +903,9 @@ pub struct WaveApp {
     prefs_usage: Option<wavcraft_core::sessions::Usage>,
     /// "Clean up old sessions" asked for and waiting for a yes.
     prefs_confirm_cleanup: bool,
-    /// The look last given to egui: (dark, brightness, contrast in thousandths, large controls);
-    /// `None` until the first frame.
-    applied_look: Option<(bool, i32, i32, bool)>,
+    /// The look last given to egui: (theme set, green accent, brightness and contrast in
+    /// thousandths, large controls); `None` until the first frame.
+    applied_look: Option<(theme::ThemeSet, bool, i32, i32, bool)>,
     /// The spectrogram palette in use (name, brightness, contrast, as thousandths).
     applied_palette: Option<(settings::SpecPalette, i32, i32)>,
     /// Whether the dark theme is in force (from the Theme preference, or the system's), and the
@@ -885,6 +915,14 @@ pub struct WaveApp {
     contrast: f32,
     /// The Appearance page's preset name box.
     preset_name: String,
+    /// Active tabs in the two-pane workbench layout (two-pane left column + Editor/Mixer center).
+    workbench_left_top: WorkbenchLeftTop,
+    workbench_left_bottom: WorkbenchLeftBottom,
+    workbench_center_tab: WorkbenchCenterTab,
+    /// Active file drag started from the Files panel (for dragging clips directly onto Multitrack).
+    drag_file: Option<FileDrag>,
+    /// Last screen rect of the Files panel, so OS files dropped over it import into Files.
+    workbench_files_rect: Option<Rect>,
     /// The devices the Audio Hardware page lists (read when the dialog opens or on Refresh).
     devices: Devices,
     /// The device list being read (the system can be slow to answer).
@@ -1219,6 +1257,11 @@ impl WaveApp {
             brightness: 1.0,
             contrast: 1.0,
             preset_name: String::new(),
+            workbench_left_top: WorkbenchLeftTop::Files,
+            workbench_left_bottom: WorkbenchLeftBottom::Rack,
+            workbench_center_tab: WorkbenchCenterTab::Editor,
+            drag_file: None,
+            workbench_files_rect: None,
             devices: Devices::default(),
             devices_rx: None,
             profiles: profiles_path.as_deref().map(ProfileStore::load).unwrap_or_default(),
@@ -1252,17 +1295,31 @@ impl WaveApp {
         app
     }
 
-    /// Give egui the theme, brightness and control scale from the preferences (only when they
-    /// changed, or when the system theme changed while the preference is "system").
+    /// Apply the configured `startup_view` when the interactive window launches with no file argument.
+    pub fn apply_startup_view(&mut self) {
+        if self.doc.is_none()
+            && self.opening.is_none()
+            && self.settings.startup_view == settings::StartupView::Multitrack
+            && v1::offered(Feature::Multitrack)
+        {
+            self.mtv.ensure_session();
+            self.mtv.show = true;
+        }
+    }
+
+    /// Give egui the theme, accent, brightness and control scale from the preferences (only when
+    /// they changed, or when the system theme changed while the preference is "system").
     fn apply_look(&mut self, ctx: &egui::Context) {
-        let dark = show_theme_set(self.settings.theme, ctx);
+        let green = self.settings.ui_accent == settings::UiAccent::Green;
+        theme::set_green_accent(green);
+        let set = show_theme_set(self.settings.theme, ctx);
         let large = self.settings.large_controls;
         theme::set_large(large);
-        let key = (dark, milli(self.settings.ui_brightness), milli(self.settings.ui_contrast), large);
-        self.dark = dark;
+        let key = (set, green, milli(self.settings.ui_brightness), milli(self.settings.ui_contrast), large);
+        self.dark = set.is_dark_chrome();
         self.brightness = self.settings.ui_brightness;
         self.contrast = self.settings.ui_contrast;
-        let pal = (self.settings.spec_palette, key.1, key.2);
+        let pal = (self.settings.spec_palette, key.2, key.3);
         if self.applied_palette != Some(pal) {
             self.applied_palette = Some(pal);
             self.renderer = Renderer::new(ctx, palette(pal.0, self.brightness, self.contrast));
@@ -1274,8 +1331,8 @@ impl WaveApp {
         self.applied_look = Some(key);
         let (b, k) = (self.brightness, self.contrast);
         let tint = |c: Color32| contrast(brighten(c, b), k);
-        ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
-        let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+        ctx.set_theme(if set.is_dark_chrome() { egui::Theme::Dark } else { egui::Theme::Light });
+        let mut v = theme::visuals_for_accent(set, green);
         for c in [&mut v.panel_fill, &mut v.window_fill, &mut v.extreme_bg_color, &mut v.faint_bg_color, &mut v.code_bg_color] {
             *c = tint(*c);
         }
@@ -1945,6 +2002,32 @@ impl WaveApp {
                         PrefPage::Appearance => {
                             pref_choice(ui, "Theme", "theme", self.settings.theme.name(), settings::Theme::ALL.iter().map(|c| c.name()), &mut action);
                             pref_check(ui, "Large controls (44 px touch targets)", "large_controls", self.settings.large_controls, &mut action);
+                            pref_choice(ui, "UI accent", "ui_accent", self.settings.ui_accent.name(), settings::UiAccent::ALL.iter().map(|c| c.name()), &mut action);
+                            pref_choice(ui, "Window layout", "layout_style", self.settings.layout_style.name(), settings::LayoutStyle::ALL.iter().map(|c| c.name()), &mut action);
+                            pref_choice(ui, "Startup view", "startup_view", self.settings.startup_view.name(), settings::StartupView::ALL.iter().map(|c| c.name()), &mut action);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Quick look:");
+                                for (label, t, lay, acc, sp) in [
+                                    ("Charcoal Green", settings::Theme::Charcoal, settings::LayoutStyle::Workbench, settings::UiAccent::Green, settings::SpecPalette::Forest),
+                                    ("Charcoal Blue", settings::Theme::Charcoal, settings::LayoutStyle::Workbench, settings::UiAccent::Blue, settings::SpecPalette::Ember),
+                                    ("Classic Retro", settings::Theme::Classic, settings::LayoutStyle::Workbench, settings::UiAccent::Green, settings::SpecPalette::Forest),
+                                    ("Default Dark", settings::Theme::Dark, settings::LayoutStyle::Standard, settings::UiAccent::Blue, settings::SpecPalette::Ember),
+                                    ("Default Light", settings::Theme::Light, settings::LayoutStyle::Standard, settings::UiAccent::Blue, settings::SpecPalette::Ember),
+                                ] {
+                                    if ui
+                                        .selectable_label(
+                                            self.settings.theme == t
+                                                && self.settings.layout_style == lay
+                                                && self.settings.ui_accent == acc
+                                                && self.settings.colors == appearance::Colors::default(),
+                                            label,
+                                        )
+                                        .clicked()
+                                    {
+                                        action = Some(PrefAction::LookPreset(t, lay, acc, sp));
+                                    }
+                                }
+                            });
                             pref_choice(ui, "Waveform colour", "waveform_colour", self.settings.waveform_colour.name(), settings::WaveColour::ALL.iter().map(|c| c.name()), &mut action);
                             pref_number(ui, "UI brightness", "ui_brightness", self.settings.ui_brightness, settings::MIN_BRIGHTNESS..=settings::MAX_BRIGHTNESS, "x", &mut action);
                             pref_number(ui, "UI contrast", "ui_contrast", self.settings.ui_contrast, settings::MIN_CONTRAST..=settings::MAX_CONTRAST, "x", &mut action);
@@ -2154,6 +2237,17 @@ impl WaveApp {
                 self.prefs_usage = None;
                 r
             }
+            Some(PrefAction::LookPreset(t, lay, acc, sp)) => {
+                self.settings.theme = t;
+                self.settings.layout_style = lay;
+                self.settings.ui_accent = acc;
+                self.settings.waveform_colour = settings::WaveColour::Green;
+                self.settings.colors = appearance::Colors::default();
+                self.settings.spec_palette = sp;
+                self.settings.ui_brightness = settings::DEFAULT_BRIGHTNESS;
+                self.settings.ui_contrast = settings::DEFAULT_CONTRAST;
+                self.save_settings()
+            }
             Some(PrefAction::ChooseSessionFolder) => rfd::FileDialog::new()
                 .set_directory(&self.sessions.path)
                 .pick_folder()
@@ -2198,8 +2292,52 @@ impl WaveApp {
         }
     }
 
+    /// Open a multitrack session file (`.sesx` or `.wcsession`), switch to Multitrack view,
+    /// populate the Files panel with the session's resolved media, and update Recent Files.
+    fn open_multitrack_session(&mut self, path: &Path) {
+        match self.mtv.open_session(path) {
+            Ok(offline) => {
+                self.mtv.show = true;
+                self.cdv.show = false;
+                self.workbench_center_tab = WorkbenchCenterTab::Editor;
+                self.note_recent(path);
+                self.populate_files_from_session();
+                self.error = None;
+                self.notice = if offline > 0 { self.mtv.message.clone() } else { Some(format!("Opened session {}", path_name(path))) };
+            }
+            Err(e) => {
+                self.error = Some(format!("Could not open {}: {e}", path.display()));
+            }
+        }
+    }
+
+    /// Add the current multitrack session's backing audio files into the Files panel (deduplicated).
+    fn populate_files_from_session(&mut self) {
+        let Some(mt) = &self.mtv.mt else { return };
+        let paths: Vec<PathBuf> = mt
+            .session
+            .sources
+            .iter()
+            .filter_map(|s| {
+                let p = PathBuf::from(&s.path);
+                p.is_file().then_some(p)
+            })
+            .collect();
+        for p in paths {
+            let abs = std::path::absolute(&p).unwrap_or(p);
+            let open_here = std::iter::once(&self.doc_path).chain(self.docs.parked().iter().map(|s| &s.doc_path));
+            if open_here.chain(self.imports.iter().map(|i| &i.path)).any(|x| same_file(x, &abs)) {
+                continue;
+            }
+            if let Ok(info) = probe::probe(&abs) {
+                self.imports.push(Import { path: abs, info });
+            }
+        }
+    }
+
     /// Stream `path` into a session store on a worker thread; the window stays responsive for
-    /// long files. A file still opening is cancelled first.
+    /// long files. A file still opening is cancelled first. Session files (`.sesx`, `.wcsession`)
+    /// open directly in the Multitrack editor.
     fn open(&mut self, path: PathBuf, ctx: &egui::Context) {
         if self.rec.is_active() {
             self.error = Some("Stop recording before opening a file".to_string());
@@ -2207,6 +2345,10 @@ impl WaveApp {
         }
         if self.integrating.is_some() {
             self.error = Some("Wait for the recording to be brought into the file".to_string());
+            return;
+        }
+        if wavcraft_core::sesx::is_session_path(&path) && v1::offered(Feature::Multitrack) {
+            self.open_multitrack_session(&path);
             return;
         }
         self.open_as(path, None, ctx);
@@ -3288,6 +3430,7 @@ impl WaveApp {
 
     /// Window › Files: the open documents as a table.
     fn files_panel(&mut self, ui: &mut egui::Ui) {
+        self.workbench_files_rect = Some(ui.max_rect());
         ui.heading("Files");
         ui.horizontal(|ui| {
             ui.label("Filter");
@@ -3308,6 +3451,7 @@ impl WaveApp {
         let cur = self.docs.current();
         let busy = self.saving.is_some() || self.making.is_some() || self.save_all.is_some();
         let (mut go, mut open, mut close, mut reveal, mut import, mut unlist) = (None, false, false, false, false, None);
+        let mut insert_mt: Option<PathBuf> = None;
         let columns = self.files.columns.clone();
         egui::ScrollArea::both().max_height((ui.available_height() - 40.0).max(60.0)).show(ui, |ui| {
             egui::Grid::new("files_grid").striped(true).show(ui, |ui| {
@@ -3353,7 +3497,16 @@ impl WaveApp {
                     for &col in &columns {
                         // An imported row is dimmed: it is listed, not open.
                         let text = egui::RichText::new(r.cell(col));
-                        let resp = ui.selectable_label(on, if r.imported { text.weak() } else { text });
+                        let resp = ui
+                            .add(egui::Button::selectable(on, if r.imported { text.weak() } else { text }).sense(Sense::click_and_drag()))
+                            .on_hover_text("Click to open; drag onto Multitrack to place as clip");
+                        if resp.drag_started() {
+                            self.drag_file = Some(FileDrag {
+                                name: r.name.clone(),
+                                path: (!r.path.is_empty()).then(|| PathBuf::from(&r.path)),
+                                doc_idx: (!r.imported).then_some(r.doc),
+                            });
+                        }
                         if resp.clicked() || resp.double_clicked() {
                             go = Some(r.doc);
                         }
@@ -3361,6 +3514,10 @@ impl WaveApp {
                             resp.context_menu(|ui| {
                                 if ui.button("Open this file").clicked() {
                                     go = Some(r.doc);
+                                    ui.close();
+                                }
+                                if v1::offered(Feature::Multitrack) && !r.path.is_empty() && ui.button("Insert into Multitrack").clicked() {
+                                    insert_mt = Some(PathBuf::from(&r.path));
                                     ui.close();
                                 }
                                 if ui.button("Remove from the list").clicked() {
@@ -3372,6 +3529,10 @@ impl WaveApp {
                         }
                         resp.context_menu(|ui| {
                             go = Some(r.doc);
+                            if v1::offered(Feature::Multitrack) && !r.path.is_empty() && ui.button("Insert into Multitrack").clicked() {
+                                insert_mt = Some(PathBuf::from(&r.path));
+                                ui.close();
+                            }
                             if ui.button("Open…").clicked() {
                                 open = true;
                                 ui.close();
@@ -3389,6 +3550,16 @@ impl WaveApp {
                     ui.end_row();
                 }
             });
+            if shown.is_empty() {
+                ui.add_space(theme::metrics().space_m);
+                ui.weak("Double-click here to import files…");
+            }
+            let fill_w = ui.available_width().max(theme::metrics().control_height);
+            let fill_h = ui.available_height().max(theme::metrics().float_min_height);
+            let empty_resp = ui.allocate_response(vec2(fill_w, fill_h), Sense::click()).on_hover_text("Double-click to import audio files");
+            if empty_resp.double_clicked() {
+                import = true;
+            }
         });
         ui.horizontal(|ui| {
             open |= ui.button("Open…").clicked();
@@ -3445,6 +3616,13 @@ impl WaveApp {
         }
         if reveal && let Err(e) = self.reveal_file(self.docs.current()) {
             self.error = Some(e);
+        }
+        if let Some(path) = insert_mt {
+            self.mtv.show = true;
+            self.workbench_center_tab = WorkbenchCenterTab::Editor;
+            if let Err(e) = self.mtv.insert_files_on_tracks(&[path]) {
+                self.error = Some(e);
+            }
         }
     }
 
@@ -3644,8 +3822,16 @@ impl WaveApp {
     }
 
     fn audio_dialog() -> rfd::FileDialog {
-        rfd::FileDialog::new()
-            .add_filter("Audio", &["wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "mp4", "mov", "caf", "w64", "au", "snd"])
+        let mut dlg = rfd::FileDialog::new();
+        if v1::offered(Feature::Multitrack) {
+            dlg = dlg
+                .add_filter(
+                    "Audio & Sessions",
+                    &["wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "mp4", "mov", "caf", "w64", "au", "snd", "sesx", "wcsession"],
+                )
+                .add_filter("Multitrack Sessions", &["sesx", "wcsession"]);
+        }
+        dlg.add_filter("Audio", &["wav", "wave", "bwf", "aif", "aiff", "flac", "mp3", "ogg", "m4a", "mp4", "mov", "caf", "w64", "au", "snd"])
     }
 
     /// File › Open: one or several files; several open one after the other, each as its own document.
@@ -4048,6 +4234,498 @@ impl WaveApp {
         self.zone_rects.push((zone, rect));
         if shown.response.contains_pointer() {
             self.hover_next = Some(front);
+        }
+    }
+
+    /// Two-pane workbench layout: menu bar, single compact toolbar (Waveform / Multitrack switcher,
+    /// tools, quick theme & layout toggle), full-height two-pane left column (Files/History/Favorites
+    /// over Markers/Properties/Effects Rack, no right dock), and full-width center column with
+    /// Editor/Mixer tabs, integrated Timecode/Transport/Zoom bar, and side-by-side Levels +
+    /// Selection/View bottom strip.
+    fn ui_workbench(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let m = theme::metrics();
+        egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+        self.editor_screen_rect = None;
+        self.toolbar_rect = None;
+        let toolbar = egui::Panel::top("workbench-toolbar").show(ui, |ui| self.workbench_toolbar(ui));
+        self.toolbar_rect = Some(toolbar.response.rect);
+        egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
+
+        if self.meters.show_stats {
+            let target = self.editor.as_ref().map(|e| {
+                let state = e.history.current().clone();
+                let (range, scope) = if self.selection.is_empty() {
+                    (0..state.len_frames(), "the whole file")
+                } else {
+                    (self.selection.start() as u64..self.selection.end() as u64, "the selection")
+                };
+                (state, range, scope.to_string())
+            });
+            self.meters.stats_window(&ctx, target);
+        }
+        let session_shot = if self.mtv.show {
+            self.mtv.mt.as_ref().and_then(|mt| {
+                let secs =
+                    if self.mtv.transport.is_playing() { self.mtv.transport.position() as f64 / f64::from(mt.rate()) } else { mt.playhead_seconds() };
+                mt.video_at(secs)
+            })
+        } else {
+            None
+        };
+        if let Some(shot) = &session_shot {
+            self.sync_session_video(&shot.path, &ctx);
+        }
+        if self.show_video && self.video.is_some() {
+            let secs = if session_shot.is_some() { session_shot.as_ref().map(|s| s.movie_secs) } else { self.playhead_secs() };
+            if let Some(v) = self.video.as_mut() {
+                if let Some(secs) = secs {
+                    v.follow(secs);
+                }
+                egui::Panel::right("video").default_size(m.video_panel_width).show(ui, |ui| v.ui(ui));
+            }
+        }
+        if self.show_metadata {
+            egui::Panel::right("metadata").default_size(m.metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
+        }
+        self.mtv.dialog_ui(&ctx);
+        self.mtv.props_ui(&ctx);
+        if let Some((track, i)) = self.mtv.edit_request.take() {
+            let r = self.edit_clip_source(track, i, &ctx);
+            self.report(r);
+        }
+        if self.clip_edit.is_some() && !self.mtv.show {
+            egui::Panel::top("clip_edit_bar").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let name = self.clip_edit.as_ref().map(|c| c.name.clone()).unwrap_or_default();
+                    ui.label(format!("Editing the source of clip \u{201c}{name}\u{201d}: its clips change when you return."));
+                    if ui.button("Return to session").clicked() {
+                        let r = self.return_to_session(&ctx).map(|_| ());
+                        self.report(r);
+                    }
+                });
+            });
+        }
+
+        self.tab_rects.clear();
+        self.zone_rects.clear();
+        self.hover_next = None;
+
+        // Left column: stacked two-pane sidebar (no right dock) separated by dark panel gutter.
+        let gutter_stroke = Stroke::new(m.space_xs, theme::pal().well);
+        let left_frame = egui::Frame::NONE.fill(ui.visuals().panel_fill).stroke(gutter_stroke).inner_margin(egui::Margin::symmetric(6, 4));
+        egui::Panel::left("workbench-left").frame(left_frame).resizable(true).default_size(m.workbench_left_width).show(ui, |ui| {
+            self.workbench_left_panel(ui);
+        });
+
+        // Main center-right area: Editor/Mixer tabs at top, Transport + Levels/Selection at bottom.
+        let panel_bg = egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::same(1));
+        egui::CentralPanel::default().frame(panel_bg).show(ui, |ui| {
+            let tab_frame = egui::Frame::NONE.fill(ui.visuals().panel_fill).inner_margin(egui::Margin::symmetric(8, 3));
+            egui::Panel::top("workbench-editor-tabs").frame(tab_frame).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let editor_title = if self.mtv.show {
+                        self.mtv.session_summary().map_or_else(|| "Editor: Multitrack".to_string(), |(name, _, _)| format!("Editor: {name}"))
+                    } else {
+                        self.doc.as_ref().map_or_else(|| "Editor".to_string(), |d| format!("Editor: {}", d.name()))
+                    };
+                    if workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Editor, &editor_title).clicked() {
+                        self.workbench_center_tab = WorkbenchCenterTab::Editor;
+                    }
+                    if v1::offered(Feature::Multitrack)
+                        && workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Mixer, "Mixer").clicked()
+                    {
+                        self.mtv.ensure_session();
+                        self.workbench_center_tab = WorkbenchCenterTab::Mixer;
+                    }
+                    if !self.mtv.show && self.docs.len(self.editor.is_some()) > 1 {
+                        ui.separator();
+                        self.doc_tabs(ui);
+                    }
+                });
+            });
+
+            if self.meters.show_levels {
+                let outer_bottom = egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::same(0));
+                let pane_frame = egui::Frame::NONE
+                    .fill(ui.visuals().panel_fill)
+                    .stroke(Stroke::new(m.line_width, theme::pal().well))
+                    .inner_margin(egui::Margin::symmetric(8, 4));
+                egui::Panel::bottom("workbench-bottom").frame(outer_bottom).exact_size(m.workbench_bottom_height).show(ui, |ui| {
+                    egui::Panel::right("workbench-selview").frame(pane_frame).exact_size(m.workbench_selection_width).show(ui, |ui| {
+                        self.workbench_selection_view(ui);
+                    });
+                    egui::CentralPanel::default().frame(pane_frame).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Levels").strong().color(theme::pal().text));
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                self.input_strip(ui);
+                            });
+                        });
+                        self.meters.panel(ui);
+                    });
+                });
+            }
+
+            let transport_frame = egui::Frame::NONE
+                .fill(ui.visuals().panel_fill)
+                .stroke(Stroke::new(m.line_width, theme::pal().well))
+                .inner_margin(egui::Margin::symmetric(8, 2));
+            egui::Panel::bottom("workbench-transport").frame(transport_frame).exact_size(m.workbench_transport_height).show(ui, |ui| {
+                self.workbench_transport_bar(ui);
+            });
+
+            egui::CentralPanel::default().frame(egui::Frame::NONE.fill(ui.visuals().panel_fill)).show(ui, |ui| {
+                if self.workbench_center_tab == WorkbenchCenterTab::Mixer && v1::offered(Feature::Multitrack) {
+                    self.mixer.show(ui, self.mtv.mt.as_mut().map(|mt| &mut mt.session));
+                } else if self.cdv.show {
+                    let current = self.editor.as_ref().map(|e| e.history.current().clone());
+                    let (name, sessions) = (self.doc.as_ref().map(|d| d.name()).unwrap_or_default(), self.sessions.path.clone());
+                    self.cdv.ui(ui, current, &name, &sessions);
+                } else if self.mtv.show {
+                    self.mtv.ui(ui, self.doc.as_ref());
+                } else {
+                    egui::Panel::top("workbench-wave-nav").show(ui, |ui| self.navigator(ui));
+                    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                        self.editor(ui);
+                    });
+                    if self.spectral_dirty && !ui.ctx().input(|i| i.pointer.any_down()) {
+                        self.save_spectral_now();
+                    }
+                }
+            });
+        });
+    }
+
+    fn workbench_toolbar(&mut self, ui: &mut egui::Ui) {
+        let labels = tool_labels(&self.keymap, cfg!(target_os = "macos"));
+        let mut chosen_action: Option<ActionId> = None;
+        let mut run_save = false;
+        let mut toggle_spectral = false;
+        ui.horizontal(|ui| {
+            let wave_on = !self.mtv.show && !self.cdv.show;
+            if workbench_toggle(ui, wave_on, "Waveform", "Single-file Waveform Editor").clicked() {
+                self.mtv.show = false;
+                self.cdv.show = false;
+                self.workbench_center_tab = WorkbenchCenterTab::Editor;
+            }
+            if v1::offered(Feature::Multitrack) && workbench_toggle(ui, self.mtv.show, "Multitrack", "Multitrack Session Editor").clicked() {
+                self.mtv.ensure_session();
+                self.mtv.show = true;
+                self.cdv.show = false;
+                self.workbench_center_tab = WorkbenchCenterTab::Editor;
+            }
+            ui.separator();
+            for (tool, label) in labels {
+                if workbench_toggle(ui, self.tool == tool, &label, "Select editor tool").clicked() {
+                    self.tool = tool;
+                }
+            }
+            if self.tool == Tool::Marquee {
+                let (mut hz, mut ms) = (self.feather_hz, self.feather_ms);
+                let a = ui.add(egui::DragValue::new(&mut hz).range(0.0..=12_000.0).suffix(" Hz"));
+                let b = ui.add(egui::DragValue::new(&mut ms).range(0.0..=5_000.0).suffix(" ms"));
+                if a.changed() || b.changed() {
+                    (self.feather_hz, self.feather_ms) = (hz, ms);
+                    if let Some((band, _)) = self.band.as_mut() {
+                        (band.feather_hz, band.feather_ms) = (hz, ms);
+                    }
+                }
+            }
+            ui.separator();
+            let snap_on = self.settings.snap.enabled;
+            if workbench_toggle(ui, snap_on, "Snap", "Toggle snapping (S)").clicked() {
+                self.settings.snap.enabled = !snap_on;
+                let _ = self.save_settings();
+            }
+            let spec_on = self.panels.is_shown("spectral");
+            if workbench_toggle(ui, spec_on, "Spectral", "Toggle Spectral Frequency Display (Shift+D)").clicked() {
+                toggle_spectral = true;
+            }
+            let mut metro = self.player.metronome();
+            if workbench_toggle(ui, metro.on, "Metronome", "Toggle metronome click during playback").clicked() {
+                metro.on = !metro.on;
+                self.set_metronome(metro);
+            }
+            ui.separator();
+            if ui.add_enabled(self.editor.is_some(), egui::Button::new("Undo").small()).on_hover_text("Undo (Ctrl+Z)").clicked() {
+                chosen_action = Some(ActionId::Undo);
+            }
+            if ui.add_enabled(self.editor.is_some(), egui::Button::new("Redo").small()).on_hover_text("Redo (Ctrl+Shift+Z)").clicked() {
+                chosen_action = Some(ActionId::Redo);
+            }
+            let can_save = self.editor.is_some() || (self.mtv.show && self.mtv.mt.is_some());
+            if ui.add_enabled(can_save, egui::Button::new("Save").small()).on_hover_text("Save (Ctrl+S)").clicked() {
+                run_save = true;
+            }
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Standard Layout").on_hover_text("Switch back to 3-zone dock layout").clicked() {
+                    self.settings.layout_style = settings::LayoutStyle::Standard;
+                    let _ = self.save_settings();
+                }
+                ui.separator();
+                let is_blue = self.settings.ui_accent == settings::UiAccent::Blue;
+                if workbench_toggle(ui, is_blue, "Blue", "Use blue UI accents").clicked() {
+                    self.settings.ui_accent = settings::UiAccent::Blue;
+                    let _ = self.save_settings();
+                }
+                let is_green = self.settings.ui_accent == settings::UiAccent::Green;
+                if workbench_toggle(ui, is_green, "Green", "Use green UI accents").clicked() {
+                    self.settings.ui_accent = settings::UiAccent::Green;
+                    let _ = self.save_settings();
+                }
+                ui.separator();
+                let is_classic = self.settings.theme == settings::Theme::Classic;
+                if workbench_toggle(ui, is_classic, "Classic", "Retro gray chrome + black canvas + green waveform").clicked() {
+                    self.settings.theme = settings::Theme::Classic;
+                    let _ = self.save_settings();
+                }
+                let is_charcoal = self.settings.theme == settings::Theme::Charcoal;
+                if workbench_toggle(ui, is_charcoal, "Charcoal", "Modern dark charcoal look").clicked() {
+                    self.settings.theme = settings::Theme::Charcoal;
+                    let _ = self.save_settings();
+                }
+            });
+        });
+        if toggle_spectral {
+            let next = !self.panels.is_shown("spectral");
+            self.set_panel("spectral", next);
+        }
+        if let Some(id) = chosen_action {
+            let _ = self.run_action(id, ui.ctx());
+        }
+        if run_save {
+            if self.mtv.show && self.mtv.mt.is_some() {
+                self.mtv.save_session_dialog(false);
+            } else {
+                let r = self.save(ui.ctx(), false, None, false);
+                self.report(r);
+            }
+        }
+    }
+
+    fn workbench_left_panel(&mut self, ui: &mut egui::Ui) {
+        let total_h = ui.available_height();
+        let top_h = (total_h * 0.42).max(theme::metrics().float_min_height);
+        // Top-left pane: Files | History | Favorites
+        ui.allocate_ui(vec2(ui.available_width(), top_h), |ui| {
+            ui.horizontal(|ui| {
+                if workbench_tab(ui, self.workbench_left_top == WorkbenchLeftTop::Files, "Files").clicked() {
+                    self.workbench_left_top = WorkbenchLeftTop::Files;
+                }
+                if workbench_tab(ui, self.workbench_left_top == WorkbenchLeftTop::History, "History").clicked() {
+                    self.workbench_left_top = WorkbenchLeftTop::History;
+                }
+                if workbench_tab(ui, self.workbench_left_top == WorkbenchLeftTop::Favorites, "Favorites").clicked() {
+                    self.workbench_left_top = WorkbenchLeftTop::Favorites;
+                }
+            });
+            ui.separator();
+            egui::ScrollArea::vertical().id_salt("workbench-left-top-scroll").auto_shrink([false, false]).show(ui, |ui| {
+                match self.workbench_left_top {
+                    WorkbenchLeftTop::Files => self.files_panel(ui),
+                    WorkbenchLeftTop::History => self.history_panel(ui),
+                    WorkbenchLeftTop::Favorites => self.workbench_favorites_panel(ui),
+                }
+            });
+        });
+        ui.separator();
+        // Bottom-left pane: Effects Rack (first/default) | Markers | Properties | Match | Check
+        ui.horizontal_wrapped(|ui| {
+            for (tab, label) in [
+                (WorkbenchLeftBottom::Rack, "Effects Rack"),
+                (WorkbenchLeftBottom::Markers, "Markers"),
+                (WorkbenchLeftBottom::Properties, "Properties"),
+                (WorkbenchLeftBottom::Match, "Match"),
+                (WorkbenchLeftBottom::Findings, "Check"),
+            ] {
+                if workbench_tab(ui, self.workbench_left_bottom == tab, label).clicked() {
+                    self.workbench_left_bottom = tab;
+                }
+            }
+        });
+        ui.separator();
+        egui::ScrollArea::vertical().id_salt("workbench-left-bottom-scroll").auto_shrink([false, false]).show(ui, |ui| {
+            match self.workbench_left_bottom {
+                WorkbenchLeftBottom::Rack => {
+                    let can_apply = self.editor.is_some() && self.saving.is_none() && self.running.is_none();
+                    let playing = self.player.is_playing();
+                    self.rack.show(ui, playing, can_apply);
+                }
+                WorkbenchLeftBottom::Markers => self.markers_panel(ui),
+                WorkbenchLeftBottom::Properties => self.properties_panel(ui),
+                WorkbenchLeftBottom::Match => self.match_panel(ui),
+                WorkbenchLeftBottom::Findings => self.panel_body("findings", ui),
+            }
+        });
+    }
+
+    fn workbench_favorites_panel(&mut self, ui: &mut egui::Ui) {
+        let sel = self.selection_range();
+        let mut chosen = None;
+        for f in menus::FAVORITES {
+            let Some(a) = menus::favorite_action(f) else { continue };
+            let enabled = self.editor.as_ref().is_some_and(|e| e.enabled(a.id, &sel)) && self.saving.is_none() && self.running.is_none();
+            if ui.add_enabled(enabled, egui::Button::new(f.label).min_size(vec2(ui.available_width(), 0.0))).clicked() {
+                chosen = Some(a.id);
+            }
+        }
+        if let Some(id) = chosen {
+            if let ActionId::Effect(i) = id {
+                self.open_effect_dialog(i);
+            } else {
+                let _ = self.run_action(id, ui.ctx());
+            }
+        }
+    }
+
+    fn workbench_transport_bar(&mut self, ui: &mut egui::Ui) {
+        let m = theme::metrics();
+        let total_w = ui.available_width();
+        let mut chosen: Option<ActionId> = None;
+        ui.horizontal_centered(|ui| {
+            // Left: crisp monospace timecode readout in accent color.
+            let tc = if self.mtv.show {
+                self.mtv.timecode_text()
+            } else {
+                let frame = if self.playhead_live() { self.player.position() } else { self.selection.start() };
+                let rate = self.doc.as_ref().map_or(0, Document::sample_rate);
+                self.time_format.format_with(frame, rate, &self.tempo)
+            };
+            let tc_resp = ui.label(egui::RichText::new(tc).monospace().size(m.workbench_timecode_size).color(theme::pal().timecode));
+            let center_w = if self.mtv.show { m.workbench_left_width * 0.72 } else { m.workbench_left_width };
+            let left_gap = ((total_w - center_w) * 0.5 - tc_resp.rect.width()).max(m.space_m);
+            ui.add_space(left_gap);
+
+            // Center: flat borderless transport controls + solid red circle record button.
+            if self.mtv.show {
+                if ui.add(egui::Button::new("■").frame(false)).on_hover_text("Stop").clicked() {
+                    self.mtv.stop();
+                }
+                let playing = self.mtv.is_playing();
+                if workbench_toggle(ui, playing, if playing { "||" } else { "▶" }, "Play / Pause (Space)").clicked() {
+                    self.mtv.toggle_play();
+                }
+                if ui.add(egui::Button::new("|◀").frame(false)).on_hover_text("Move playhead to start").clicked() {
+                    self.mtv.go_start();
+                }
+                if ui.add(egui::Button::new("▶|").frame(false)).on_hover_text("Move playhead to end").clicked() {
+                    self.mtv.go_end();
+                }
+                if workbench_record_button(ui, self.mtv.is_recording(), "Record armed tracks").clicked() {
+                    self.mtv.toggle_record();
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(egui::Button::new("Fit").small().frame(false)).on_hover_text("Zoom out full").clicked() {
+                        self.mtv.zoom_fit();
+                    }
+                    if ui.add(egui::Button::new("T+").small().frame(false)).on_hover_text("Zoom in time").clicked() {
+                        self.mtv.zoom_in();
+                    }
+                    if ui.add(egui::Button::new("T-").small().frame(false)).on_hover_text("Zoom out time").clicked() {
+                        self.mtv.zoom_out();
+                    }
+                });
+            } else {
+                let enabled = self.doc.is_some() && self.saving.is_none();
+                let t = self.transport;
+                ui.add_enabled_ui(enabled, |ui| {
+                    if ui.add(egui::Button::new("■").frame(false)).on_hover_text("Stop").clicked() {
+                        chosen = Some(ActionId::Stop);
+                    }
+                    if workbench_toggle(ui, t.mode == Mode::Playing, "▶", "Play (Space)").clicked() {
+                        chosen = Some(ActionId::Play);
+                    }
+                    if workbench_toggle(ui, t.mode == Mode::Paused, "||", "Pause").clicked() {
+                        chosen = Some(ActionId::Pause);
+                    }
+                    if ui.add(egui::Button::new("|◀").frame(false)).on_hover_text("Go to start (Home)").clicked() {
+                        chosen = Some(ActionId::CursorToStart);
+                    }
+                    if ui.add(egui::Button::new("▶|").frame(false)).on_hover_text("Go to end (End)").clicked() {
+                        chosen = Some(ActionId::CursorToEnd);
+                    }
+                });
+                let rec = self.rec.is_active();
+                if workbench_record_button(ui, rec, "Record (Shift+Space)").clicked() {
+                    if rec {
+                        self.finish_recording(true, ui.ctx());
+                    } else {
+                        let _ = self.quick_record();
+                    }
+                }
+                ui.add_enabled_ui(enabled, |ui| {
+                    if workbench_toggle(ui, t.looping, "Loop", "Toggle Loop (Ctrl+L)").clicked() {
+                        chosen = Some(ActionId::ToggleLoop);
+                    }
+                    if workbench_toggle(ui, t.skip_selection, "Skip", "Skip Selection").clicked() {
+                        chosen = Some(ActionId::ToggleSkipSelection);
+                    }
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_enabled_ui(enabled, |ui| {
+                        if ui.add(egui::Button::new("Fit").small().frame(false)).on_hover_text("Zoom Out Full").clicked() {
+                            chosen = Some(ActionId::ZoomOutFull);
+                        }
+                        if ui
+                            .add_enabled(!self.selection.is_empty(), egui::Button::new("Sel").small().frame(false))
+                            .on_hover_text("Zoom to Selection (Shift+S)")
+                            .clicked()
+                        {
+                            chosen = Some(ActionId::ZoomToSelection);
+                        }
+                        if ui.add(egui::Button::new("T+").small().frame(false)).on_hover_text("Zoom In Time (=)").clicked() {
+                            chosen = Some(ActionId::ZoomIn);
+                        }
+                        if ui.add(egui::Button::new("T-").small().frame(false)).on_hover_text("Zoom Out Time (-)").clicked() {
+                            chosen = Some(ActionId::ZoomOut);
+                        }
+                        if ui.add(egui::Button::new("A+").small().frame(false)).on_hover_text("Zoom In Amplitude (Alt+=)").clicked() {
+                            chosen = Some(ActionId::ZoomAmpIn);
+                        }
+                        if ui.add(egui::Button::new("A-").small().frame(false)).on_hover_text("Zoom Out Amplitude (Alt+-)").clicked() {
+                            chosen = Some(ActionId::ZoomAmpOut);
+                        }
+                    });
+                });
+            }
+        });
+        if let Some(id) = chosen {
+            let _ = self.run_action(id, ui.ctx());
+        }
+    }
+
+    fn workbench_selection_view(&mut self, ui: &mut egui::Ui) {
+        ui.label(egui::RichText::new("Selection/View").strong().color(theme::pal().text));
+        if self.mtv.show {
+            let (sel, (v0, v1)) = self.mtv.selection_and_view_secs();
+            let (s0, s1) = sel.unwrap_or((self.mtv.playhead_secs(), self.mtv.playhead_secs()));
+            let fmt = |secs: f64| {
+                let s = secs.max(0.0);
+                let mins = (s / 60.0).floor() as u64;
+                format!("{mins}:{:06.3}", s - (mins as f64) * 60.0)
+            };
+            let accent = theme::pal().accent;
+            egui::Grid::new("workbench-mt-selview").num_columns(4).show(ui, |ui| {
+                ui.label("");
+                ui.weak("Start");
+                ui.weak("End");
+                ui.weak("Duration");
+                ui.end_row();
+                ui.weak("Selection");
+                ui.label(egui::RichText::new(fmt(s0)).monospace().color(accent));
+                ui.label(egui::RichText::new(fmt(s1)).monospace().color(accent));
+                ui.label(egui::RichText::new(fmt((s1 - s0).max(0.0))).monospace().color(accent));
+                ui.end_row();
+                ui.weak("View");
+                ui.label(egui::RichText::new(fmt(v0)).monospace().color(accent));
+                ui.label(egui::RichText::new(fmt(v1)).monospace().color(accent));
+                ui.label(egui::RichText::new(fmt((v1 - v0).max(0.0))).monospace().color(accent));
+                ui.end_row();
+            });
+        } else {
+            self.selection_view_panel(ui);
         }
     }
 
@@ -5401,14 +6079,25 @@ impl WaveApp {
     fn run_command(&mut self, command: Command, ctx: &egui::Context) -> Result<bool, String> {
         match command {
             Command::Action(id) => self.run_action(id, ctx),
-            Command::Save => self.save(ctx, false, None, false).map(|()| false),
+            Command::Save => {
+                if self.mtv.show && self.mtv.mt.is_some() {
+                    self.mtv.save_session_dialog(false);
+                    Ok(false)
+                } else {
+                    self.save(ctx, false, None, false).map(|()| false)
+                }
+            }
             // Save As opens the export dialog (format, sample type, AIFF kind, size, presets).
             Command::SaveAs => {
                 self.open_export_dialog();
                 Ok(false)
             }
             Command::PlayStop => {
-                self.toggle_play();
+                if self.mtv.show {
+                    self.mtv.toggle_play();
+                } else {
+                    self.toggle_play();
+                }
                 Ok(false)
             }
             Command::Open => {
@@ -6487,6 +7176,12 @@ impl WaveApp {
                     }
                 }
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Workbench Layout").on_hover_text("Switch to two-pane left column + full-width editor layout").clicked() {
+                    self.settings.layout_style = settings::LayoutStyle::Workbench;
+                    let _ = self.save_settings();
+                }
+            });
         });
         if let Some(item) = chosen
             && let Err(e) = self.run_item(item, ui.ctx(), false)
@@ -10188,6 +10883,7 @@ impl WaveApp {
             }
             "MIXER" if matches!(rest.trim(), "show" | "hide") => {
                 self.show_mixer = rest.trim() == "show";
+                self.workbench_center_tab = if self.show_mixer { WorkbenchCenterTab::Mixer } else { WorkbenchCenterTab::Editor };
                 "OK".to_string()
             }
             "MIXER" => self.mixer.control(rest, self.mtv.mt.as_mut().map(|m| &mut m.session)),
@@ -11301,7 +11997,13 @@ impl WaveApp {
                         ui.close();
                     }
                     if ui.button(menus::bar::OPEN_SESSION.label()).clicked() {
-                        self.mtv.open_session_dialog();
+                        if let Some(p) = self.mtv.open_session_dialog() {
+                            self.mtv.show = true;
+                            self.cdv.show = false;
+                            self.workbench_center_tab = WorkbenchCenterTab::Editor;
+                            self.note_recent(&p);
+                            self.populate_files_from_session();
+                        }
                         ui.close();
                     }
                 }
@@ -11580,54 +12282,57 @@ impl WaveApp {
                     self.show_about = true;
                 }
             });
-            let label = if self.player.is_playing() {
-                menus::bar::STOP.label()
-            } else if self.transport.mode == Mode::Paused {
-                menus::bar::RESUME.label()
-            } else {
-                menus::bar::PLAY.label()
-            };
-            if ui.add_enabled(!self.rec.is_active(), egui::Button::new(label)).on_hover_text("Space").clicked() {
-                self.toggle_play();
-            }
-            let mut m = self.player.metronome();
-            let mut changed = ui
-                .checkbox(&mut m.on, menus::bar::METRONOME.label())
-                .on_hover_text("A click on each beat of the document's tempo, in the playback only")
-                .changed();
-            if m.on {
-                changed |= ui
-                    .add(
-                        egui::DragValue::new(&mut m.volume)
-                            .range(0.0..=1.0)
-                            .speed(0.01)
-                            .fixed_decimals(2)
-                            .prefix(menus::bar::METRONOME_VOLUME.label()),
-                    )
+            if self.settings.layout_style != settings::LayoutStyle::Workbench {
+                let label = if self.player.is_playing() {
+                    menus::bar::STOP.label()
+                } else if self.transport.mode == Mode::Paused {
+                    menus::bar::RESUME.label()
+                } else {
+                    menus::bar::PLAY.label()
+                };
+                if ui.add_enabled(!self.rec.is_active(), egui::Button::new(label)).on_hover_text("Space").clicked() {
+                    self.toggle_play();
+                }
+                let mut m = self.player.metronome();
+                let mut changed = ui
+                    .checkbox(&mut m.on, menus::bar::METRONOME.label())
+                    .on_hover_text("A click on each beat of the document's tempo, in the playback only")
                     .changed();
-                changed |= ui.add(egui::DragValue::new(&mut m.count_in_bars).range(0..=16).suffix(menus::bar::METRONOME_COUNT_IN.label())).changed();
-            }
-            if changed {
-                self.set_metronome(m);
-            }
-            if self.rec.is_active() {
-                if ui.button(menus::bar::STOP_RECORDING.label()).clicked() {
-                    self.finish_recording(true, ui.ctx());
+                if m.on {
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut m.volume)
+                                .range(0.0..=1.0)
+                                .speed(0.01)
+                                .fixed_decimals(2)
+                                .prefix(menus::bar::METRONOME_VOLUME.label()),
+                        )
+                        .changed();
+                    changed |=
+                        ui.add(egui::DragValue::new(&mut m.count_in_bars).range(0..=16).suffix(menus::bar::METRONOME_COUNT_IN.label())).changed();
                 }
-                let label = if self.rec.is_paused() { menus::bar::RESUME_RECORDING.label() } else { menus::bar::PAUSE_RECORDING.label() };
-                if ui.button(label).on_hover_text("Space").clicked() {
-                    self.rec.set_paused(!self.rec.is_paused());
+                if changed {
+                    self.set_metronome(m);
                 }
-            } else if self.rec.is_armed() {
-                if ui.button(menus::bar::CANCEL_TIMED_RECORDING.label()).clicked() {
-                    self.rec.disarm();
+                if self.rec.is_active() {
+                    if ui.button(menus::bar::STOP_RECORDING.label()).clicked() {
+                        self.finish_recording(true, ui.ctx());
+                    }
+                    let label = if self.rec.is_paused() { menus::bar::RESUME_RECORDING.label() } else { menus::bar::PAUSE_RECORDING.label() };
+                    if ui.button(label).on_hover_text("Space").clicked() {
+                        self.rec.set_paused(!self.rec.is_paused());
+                    }
+                } else if self.rec.is_armed() {
+                    if ui.button(menus::bar::CANCEL_TIMED_RECORDING.label()).clicked() {
+                        self.rec.disarm();
+                    }
+                } else if ui
+                    .add_enabled(self.opening.is_none() && self.saving.is_none(), egui::Button::new(menus::bar::RECORD.label()))
+                    .on_hover_text("New Recording (Shift+Space records at once with the last settings)")
+                    .clicked()
+                {
+                    self.rec.dialog = Some(self.rec.start_format(self.rec.device_channels()));
                 }
-            } else if ui
-                .add_enabled(self.opening.is_none() && self.saving.is_none(), egui::Button::new(menus::bar::RECORD.label()))
-                .on_hover_text("New Recording (Shift+Space records at once with the last settings)")
-                .clicked()
-            {
-                self.rec.dialog = Some(self.rec.start_format(self.rec.device_channels()));
             }
         });
     }
@@ -11782,7 +12487,7 @@ impl WaveApp {
                                     let i = self.player.info();
                                     if i.resampling {
                                         ui.label(format!(
-                                            "Out: {} ({} → {} Hz, {})",
+                                            "Out: {} ({} -> {} Hz, {})",
                                             self.player.device,
                                             i.doc_rate,
                                             i.device_rate,
@@ -12023,38 +12728,77 @@ impl WaveApp {
     }
 
     fn draw_hud(&mut self, ctx: &egui::Context) {
+        if self.doc.is_none()
+            || self.mtv.show
+            || self.cdv.show
+            || (self.settings.layout_style == settings::LayoutStyle::Workbench && self.workbench_center_tab == WorkbenchCenterTab::Mixer)
+        {
+            return;
+        }
         if !actions::hud_visible(self.hud.hidden, self.hud.only_for_selection, !self.selection.is_empty()) {
             return;
         }
-        let default_pos = self.editor_screen_rect.map_or_else(
+        let mut default_pos = self.editor_screen_rect.map_or_else(
             || ctx.content_rect().min + vec2(theme::metrics().amplitude_hud_inset, theme::metrics().amplitude_hud_inset),
             |editor| amplitude_hud_default_rect(editor, self.toolbar_rect, amplitude_hud_size()).min,
         );
+        if self.settings.layout_style == settings::LayoutStyle::Workbench {
+            default_pos.x += theme::metrics().amp_ruler_width + theme::metrics().space_m;
+        }
         egui::Area::new(egui::Id::new("amplitude-hud")).default_pos(default_pos).movable(!self.hud.pinned).order(egui::Order::Foreground).show(
             ctx,
             |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(format!("Gain {:.1} dB", self.hud.gain_db));
-                        if ui.button(if self.hud.pinned { "Unpin" } else { "Pin" }).clicked() {
-                            self.hud.pinned = !self.hud.pinned;
+                    if self.settings.layout_style == settings::LayoutStyle::Workbench {
+                        ui.horizontal(|ui| {
+                            let drag = ui
+                                .add(
+                                    egui::Label::new(
+                                        egui::RichText::new(format!("{:+.1} dB", self.hud.gain_db)).monospace().color(theme::pal().accent),
+                                    )
+                                    .sense(Sense::drag()),
+                                )
+                                .on_hover_text("Drag vertically to adjust clip gain");
+                            if drag.drag_started() {
+                                self.hud.drag_start_db = Some(self.hud.gain_db);
+                            }
+                            if drag.dragged() {
+                                let start = self.hud.drag_start_db.unwrap_or(self.hud.gain_db);
+                                self.hud.gain_db = actions::hud_drag_gain_db(start, -f64::from(drag.drag_delta().y));
+                            }
+                            if drag.drag_stopped() {
+                                self.hud.drag_start_db = None;
+                            }
+                            if ui.small_button(if self.hud.pinned { "Unpin" } else { "Pin" }).clicked() {
+                                self.hud.pinned = !self.hud.pinned;
+                            }
+                            if ui.small_button("x").on_hover_text("Hide gain pill").clicked() {
+                                self.hud.hidden = true;
+                            }
+                        });
+                    } else {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("Gain {:.1} dB", self.hud.gain_db));
+                            if ui.button(if self.hud.pinned { "Unpin" } else { "Pin" }).clicked() {
+                                self.hud.pinned = !self.hud.pinned;
+                            }
+                            if ui.button("Hide").clicked() {
+                                self.hud.hidden = true;
+                            }
+                        });
+                        let drag = ui.add(egui::Label::new("Drag vertically to change").sense(Sense::drag()));
+                        if drag.drag_started() {
+                            self.hud.drag_start_db = Some(self.hud.gain_db);
                         }
-                        if ui.button("Hide").clicked() {
-                            self.hud.hidden = true;
+                        if drag.dragged() {
+                            let start = self.hud.drag_start_db.unwrap_or(self.hud.gain_db);
+                            self.hud.gain_db = actions::hud_drag_gain_db(start, -f64::from(drag.drag_delta().y));
                         }
-                    });
-                    let drag = ui.add(egui::Label::new("Drag vertically to change").sense(Sense::drag()));
-                    if drag.drag_started() {
-                        self.hud.drag_start_db = Some(self.hud.gain_db);
+                        if drag.drag_stopped() {
+                            self.hud.drag_start_db = None;
+                        }
+                        ui.checkbox(&mut self.hud.only_for_selection, "Show only for selections");
                     }
-                    if drag.dragged() {
-                        let start = self.hud.drag_start_db.unwrap_or(self.hud.gain_db);
-                        self.hud.gain_db = actions::hud_drag_gain_db(start, -f64::from(drag.drag_delta().y));
-                    }
-                    if drag.drag_stopped() {
-                        self.hud.drag_start_db = None;
-                    }
-                    ui.checkbox(&mut self.hud.only_for_selection, "Show only for selections");
                 });
             },
         );
@@ -12213,7 +12957,66 @@ impl WaveApp {
             rgb(c.cursor, theme::pal().cursor),
             rgb(c.playhead, theme::pal().playhead),
         );
-        let Some((frames, rate, channels)) = self.doc.as_ref().map(|d| (d.frames(), d.sample_rate(), d.channels().max(1))) else { return };
+        let Some((frames, rate, channels)) = self.doc.as_ref().map(|d| (d.frames(), d.sample_rate(), d.channels().max(1))) else {
+            // Paint a visible stereo empty Waveform workspace with green dB gridlines and centerlines.
+            let m = theme::metrics();
+            let ruler_r = Rect::from_min_max(full.min, pos2(full.right(), (full.top() + m.ruler_height).min(full.bottom())));
+            painter.rect_filled(ruler_r, 0.0, theme::pal().ruler);
+            painter.line_segment(
+                [pos2(full.left(), ruler_r.bottom()), pos2(full.right(), ruler_r.bottom())],
+                Stroke::new(m.line_width, theme::pal().divider),
+            );
+            let body_top = ruler_r.bottom();
+            let body_h = (full.bottom() - body_top).max(m.control_height);
+            let split_y = body_top + body_h * 0.5;
+            for ch in 0..2 {
+                let top = body_top + ch as f32 * (body_h * 0.5);
+                let lane_h = body_h * 0.5;
+                for frac in [0.15_f32, 0.30, 0.70, 0.85] {
+                    let y = top + lane_h * frac;
+                    painter.line_segment([pos2(full.left(), y), pos2(full.right(), y)], Stroke::new(m.line_width, theme::pal().grid));
+                }
+                let zero_y = top + lane_h * 0.5;
+                painter.line_segment(
+                    [pos2(full.left(), zero_y), pos2(full.right(), zero_y)],
+                    Stroke::new(m.line_width, theme::with_alpha(theme::pal().alert, 90)),
+                );
+            }
+            painter.line_segment([pos2(full.left(), split_y), pos2(full.right(), split_y)], Stroke::new(m.line_width, theme::pal().divider));
+            let mut open_clicked = false;
+            let mut new_clicked = false;
+            let mut mt_clicked = false;
+            let mut child =
+                ui.new_child(egui::UiBuilder::new().max_rect(full).layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)));
+            let top_pad = (full.height() * 0.34).max(m.space_l);
+            child.vertical_centered(|ui| {
+                ui.add_space(top_pad);
+                ui.heading("Waveform Editor");
+                ui.add_space(m.space_s);
+                ui.weak("Open or drop an audio file here, or double-click the Files panel to import.");
+                ui.add_space(m.space_m);
+                ui.horizontal(|ui| {
+                    let row_pad = (ui.available_width() * 0.3).max(m.space_m);
+                    ui.add_space(row_pad);
+                    open_clicked = ui.button("Open Audio File…").clicked();
+                    new_clicked = ui.button("New Audio File…").clicked();
+                    if v1::offered(Feature::Multitrack) {
+                        mt_clicked = ui.button("Switch to Multitrack").clicked();
+                    }
+                });
+            });
+            if open_clicked {
+                self.pick_file(ui.ctx());
+            } else if new_clicked {
+                self.new_audio = Some(NewAudio::default());
+            } else if mt_clicked {
+                self.mtv.ensure_session();
+                self.mtv.show = true;
+                self.cdv.show = false;
+                self.workbench_center_tab = WorkbenchCenterTab::Editor;
+            }
+            return;
+        };
         // The amplitude ruler takes a column on the left; the time axis starts right of it.
         let amp_col = Rect::from_min_max(full.min, pos2(full.left() + theme::metrics().amp_ruler_width, full.bottom()));
         let rect = Rect::from_min_max(pos2(amp_col.right(), full.top()), full.max);
@@ -12803,10 +13606,11 @@ impl WaveApp {
                         );
                     }
                 }
+                let uniform_wave = !layered && matches!(self.settings.theme, settings::Theme::Charcoal | settings::Theme::Classic);
                 for ch in first..last {
-                    // Multichannel files draw each channel in its palette colour; a channel turned
-                    // off for edits is faint, and layered channels are see-through.
-                    let [br, bg, bb] = if channels > 1 { channel_color(ch) } else { [wave.r(), wave.g(), wave.b()] };
+                    // Multichannel files draw each channel in its palette colour in Standard Dark/Light
+                    // (or layered view), while Charcoal/Classic keeps the unified emerald/green waveform look.
+                    let [br, bg, bb] = if channels > 1 && !uniform_wave { channel_color(ch) } else { [wave.r(), wave.g(), wave.b()] };
                     let lit = editing.covers_all(channels) || editing.contains(ch);
                     let wave_color = match (lit, layered) {
                         (true, true) => theme::rgba(br, bg, bb, 190),
@@ -12847,7 +13651,7 @@ impl WaveApp {
                     let on = editing.contains(ch);
                     let label = chnames.get(ch).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| (ch + 1).to_string());
                     let resp = ui.interact(button, ui.id().with(("channel-button", ch)), Sense::click());
-                    let [r, g, b] = channel_color(ch);
+                    let [r, g, b] = if uniform_wave { [wave.r(), wave.g(), wave.b()] } else { channel_color(ch) };
                     painter.rect_filled(button, 3.0, if on { theme::rgb(r, g, b) } else { theme::pal().button_off });
                     painter.text(
                         button.center(),
@@ -13320,148 +14124,223 @@ impl eframe::App for WaveApp {
                 }
             }
         }
-        let (dropped, hovering, dropped_without_path) = ctx.input(|i| {
+        let (dropped, dropped_all, hovering, dropped_without_path, pointer_pos, pointer_released) = ctx.input(|i| {
             (
                 dropped_path(&i.raw.dropped_files),
+                dropped_paths(&i.raw.dropped_files),
                 !i.raw.hovered_files.is_empty(),
                 !i.raw.dropped_files.is_empty() && dropped_path(&i.raw.dropped_files).is_none(),
+                i.pointer.hover_pos().or_else(|| i.pointer.latest_pos()),
+                i.pointer.any_released(),
             )
         });
-        if let Some(path) = dropped {
+        let dragging_internal = self.drag_file.is_some();
+        self.mtv.drop_hover_pos = if self.mtv.show && (hovering || dragging_internal) { pointer_pos } else { None };
+        if let Some(drag) = &self.drag_file
+            && let Some(pos) = pointer_pos
+        {
+            let m = theme::metrics();
+            egui::Area::new(egui::Id::new("file-drag-ghost"))
+                .interactable(false)
+                .order(egui::Order::Tooltip)
+                .fixed_pos(pos + vec2(m.space_l, m.space_l))
+                .show(&ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(format!("+ {}", drag.name)));
+                });
+        }
+        if dragging_internal && pointer_released {
+            if let Some(drag) = self.drag_file.take()
+                && self.mtv.show
+                && v1::offered(Feature::Multitrack)
+                && let Some(target) = pointer_pos.and_then(|p| self.mtv.drop_target_at(p))
+            {
+                let res = if let Some(path) = drag.path {
+                    self.mtv.insert_files_on_tracks_at(&[path], Some(target))
+                } else if let Some(idx) = drag.doc_idx {
+                    if idx == self.docs.current() {
+                        match self.doc.as_ref() {
+                            Some(d) => self.mtv.insert_document_at(d, Some(target)),
+                            None => Err("no open audio document".to_string()),
+                        }
+                    } else {
+                        Err("activate or save the file before dragging it into Multitrack".to_string())
+                    }
+                } else {
+                    Ok(())
+                };
+                if let Err(e) = res {
+                    self.error = Some(e);
+                }
+            }
+            self.mtv.drop_hover_pos = None;
+        }
+        let dropped_on_files = self.settings.layout_style == settings::LayoutStyle::Workbench
+            && self.workbench_left_top == WorkbenchLeftTop::Files
+            && pointer_pos.is_some_and(|p| self.workbench_files_rect.is_some_and(|r| r.contains(p)));
+        if let Some(sess_path) = dropped_all.iter().find(|p| wavcraft_core::sesx::is_session_path(p)).cloned()
+            && v1::offered(Feature::Multitrack)
+        {
+            self.open_multitrack_session(&sess_path);
+        } else if !dropped_all.is_empty() && dropped_on_files {
+            for p in dropped_all {
+                if let Err(e) = self.import_file(p) {
+                    self.error = Some(e);
+                }
+            }
+        } else if self.mtv.show && v1::offered(Feature::Multitrack) && !dropped_all.is_empty() {
+            let target = pointer_pos.and_then(|p| self.mtv.drop_target_at(p));
+            if let Err(e) = self.mtv.insert_files_on_tracks_at(&dropped_all, target) {
+                self.error = Some(e);
+            }
+        } else if let Some(path) = dropped {
             self.request_open(vec![path]);
         } else if dropped_without_path {
             self.error = Some("The dropped item has no file path here, so it was not opened (use File › Open)".to_string());
         }
         if hovering {
-            // The OS is carrying a file over the window: say that dropping opens it.
+            // The OS is carrying a file over the window: say what dropping does here.
+            let drop_msg = if dropped_on_files {
+                "Drop audio files to import into Files"
+            } else if self.mtv.show && v1::offered(Feature::Multitrack) {
+                "Drop audio files onto a track to insert into Multitrack"
+            } else {
+                "Drop a file to open it"
+            };
             egui::Area::new(egui::Id::new("drop-hint")).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
                 &ctx,
                 |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| ui.heading("Drop a file to open it"));
+                    egui::Frame::popup(ui.style()).show(ui, |ui| ui.heading(drop_msg));
                 },
             );
         }
         self.send_title(&ctx);
 
-        egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
-        if self.docs.len(self.editor.is_some()) > 1 {
-            egui::Panel::top("docs").show(ui, |ui| self.doc_tabs(ui));
-        }
-        self.editor_screen_rect = None;
-        self.toolbar_rect = None;
-        let toolbar = egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
-        self.toolbar_rect = Some(toolbar.response.rect);
-        egui::Panel::top("tools").show(ui, |ui| self.tools_bar(ui));
-        egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
-        if self.meters.show_levels {
-            egui::Panel::bottom("levels").show(ui, |ui| {
-                self.input_strip(ui);
-                self.meters.panel(ui);
-            });
-        }
-        if self.meters.show_stats {
-            let target = self.editor.as_ref().map(|e| {
-                let state = e.history.current().clone();
-                let (range, scope) = if self.selection.is_empty() {
-                    (0..state.len_frames(), "the whole file")
-                } else {
-                    (self.selection.start() as u64..self.selection.end() as u64, "the selection")
-                };
-                (state, range, scope.to_string())
-            });
-            self.meters.stats_window(&ctx, target);
-        }
-        // In the Multitrack view the panel follows the session playhead through the Video track.
-        let session_shot = if self.mtv.show {
-            self.mtv.mt.as_ref().and_then(|m| {
-                let secs =
-                    if self.mtv.transport.is_playing() { self.mtv.transport.position() as f64 / f64::from(m.rate()) } else { m.playhead_seconds() };
-                m.video_at(secs)
-            })
+        if self.settings.layout_style == settings::LayoutStyle::Workbench {
+            self.ui_workbench(ui);
         } else {
-            None
-        };
-        if let Some(shot) = &session_shot {
-            self.sync_session_video(&shot.path, &ctx);
-        }
-        if self.show_video && self.video.is_some() {
-            let secs = if session_shot.is_some() { session_shot.as_ref().map(|s| s.movie_secs) } else { self.playhead_secs() };
-            if let Some(v) = self.video.as_mut() {
-                if let Some(secs) = secs {
-                    v.follow(secs);
-                }
-                egui::Panel::right("video").default_size(theme::metrics().video_panel_width).show(ui, |ui| v.ui(ui));
+            egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
+            if self.docs.len(self.editor.is_some()) > 1 {
+                egui::Panel::top("docs").show(ui, |ui| self.doc_tabs(ui));
             }
-        }
-        if self.show_metadata {
-            egui::Panel::right("metadata").default_size(theme::metrics().metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
-        }
-        if self.show_mixer && v1::offered(Feature::Multitrack) {
-            egui::Panel::bottom("mixer")
-                .resizable(true)
-                .default_size(theme::metrics().mixer_panel_height)
-                .show(ui, |ui| self.mixer.show(ui, self.mtv.mt.as_mut().map(|m| &mut m.session)));
-        }
-        self.mtv.dialog_ui(&ctx);
-        self.mtv.props_ui(&ctx);
-        if let Some((track, i)) = self.mtv.edit_request.take() {
-            let r = self.edit_clip_source(track, i, &ctx);
-            self.report(r);
-        }
-        if self.clip_edit.is_some() && !self.mtv.show {
-            egui::Panel::top("clip_edit_bar").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let name = self.clip_edit.as_ref().map(|c| c.name.clone()).unwrap_or_default();
-                    ui.label(format!("Editing the source of clip \u{201c}{name}\u{201d}: its clips change when you return."));
-                    if ui.button("Return to session").clicked() {
-                        let r = self.return_to_session(&ctx).map(|_| ());
-                        self.report(r);
+            self.editor_screen_rect = None;
+            self.toolbar_rect = None;
+            let toolbar = egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
+            self.toolbar_rect = Some(toolbar.response.rect);
+            egui::Panel::top("tools").show(ui, |ui| self.tools_bar(ui));
+            egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
+            if self.meters.show_levels {
+                egui::Panel::bottom("levels").show(ui, |ui| {
+                    self.input_strip(ui);
+                    self.meters.panel(ui);
+                });
+            }
+            if self.meters.show_stats {
+                let target = self.editor.as_ref().map(|e| {
+                    let state = e.history.current().clone();
+                    let (range, scope) = if self.selection.is_empty() {
+                        (0..state.len_frames(), "the whole file")
+                    } else {
+                        (self.selection.start() as u64..self.selection.end() as u64, "the selection")
+                    };
+                    (state, range, scope.to_string())
+                });
+                self.meters.stats_window(&ctx, target);
+            }
+            // In the Multitrack view the panel follows the session playhead through the Video track.
+            let session_shot = if self.mtv.show {
+                self.mtv.mt.as_ref().and_then(|m| {
+                    let secs = if self.mtv.transport.is_playing() {
+                        self.mtv.transport.position() as f64 / f64::from(m.rate())
+                    } else {
+                        m.playhead_seconds()
+                    };
+                    m.video_at(secs)
+                })
+            } else {
+                None
+            };
+            if let Some(shot) = &session_shot {
+                self.sync_session_video(&shot.path, &ctx);
+            }
+            if self.show_video && self.video.is_some() {
+                let secs = if session_shot.is_some() { session_shot.as_ref().map(|s| s.movie_secs) } else { self.playhead_secs() };
+                if let Some(v) = self.video.as_mut() {
+                    if let Some(secs) = secs {
+                        v.follow(secs);
+                    }
+                    egui::Panel::right("video").default_size(theme::metrics().video_panel_width).show(ui, |ui| v.ui(ui));
+                }
+            }
+            if self.show_metadata {
+                egui::Panel::right("metadata").default_size(theme::metrics().metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
+            }
+            if self.show_mixer && v1::offered(Feature::Multitrack) {
+                egui::Panel::bottom("mixer")
+                    .resizable(true)
+                    .default_size(theme::metrics().mixer_panel_height)
+                    .show(ui, |ui| self.mixer.show(ui, self.mtv.mt.as_mut().map(|m| &mut m.session)));
+            }
+            self.mtv.dialog_ui(&ctx);
+            self.mtv.props_ui(&ctx);
+            if let Some((track, i)) = self.mtv.edit_request.take() {
+                let r = self.edit_clip_source(track, i, &ctx);
+                self.report(r);
+            }
+            if self.clip_edit.is_some() && !self.mtv.show {
+                egui::Panel::top("clip_edit_bar").show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let name = self.clip_edit.as_ref().map(|c| c.name.clone()).unwrap_or_default();
+                        ui.label(format!("Editing the source of clip \u{201c}{name}\u{201d}: its clips change when you return."));
+                        if ui.button("Return to session").clicked() {
+                            let r = self.return_to_session(&ctx).map(|_| ());
+                            self.report(r);
+                        }
+                    });
+                });
+            }
+            self.tab_rects.clear();
+            self.zone_rects.clear();
+            self.hover_next = None;
+            let maximized = self.layout.maximized(&self.panels).filter(|id| panels::is_movable(id)).map(String::from);
+            if let Some(id) = maximized {
+                // One docked panel fills the window; the tab strips are not drawn.
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong(panels::by_id(&id).map_or("", |p| p.title));
+                        if ui.small_button("Restore (`)").clicked() {
+                            self.layout.restore();
+                        }
+                    });
+                    ui.separator();
+                    self.panel_body(&id, ui);
+                    if ui.rect_contains_pointer(ui.max_rect()) {
+                        self.hover_next = panels::by_id(&id).map(|p| p.id);
                     }
                 });
-            });
-        }
-        self.tab_rects.clear();
-        self.zone_rects.clear();
-        self.hover_next = None;
-        let maximized = self.layout.maximized(&self.panels).filter(|id| panels::is_movable(id)).map(String::from);
-        if let Some(id) = maximized {
-            // One docked panel fills the window; the tab strips are not drawn.
-            egui::CentralPanel::default().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.strong(panels::by_id(&id).map_or("", |p| p.title));
-                    if ui.small_button("Restore (`)").clicked() {
-                        self.layout.restore();
+            } else {
+                if self.layout.maximized(&self.panels).is_none() {
+                    self.dock_zone(ui, DockSide::Left);
+                    self.dock_zone(ui, DockSide::Right);
+                    self.dock_zone(ui, DockSide::Bottom);
+                }
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+                    if self.cdv.show {
+                        let current = self.editor.as_ref().map(|e| e.history.current().clone());
+                        let (name, sessions) = (self.doc.as_ref().map(|d| d.name()).unwrap_or_default(), self.sessions.path.clone());
+                        self.cdv.ui(ui, current, &name, &sessions);
+                    } else if self.mtv.show {
+                        self.mtv.ui(ui, self.doc.as_ref());
+                    } else {
+                        self.editor(ui);
+                        // The divider or the display options changed: save once the pointer is up.
+                        if self.spectral_dirty && !ui.ctx().input(|i| i.pointer.any_down()) {
+                            self.save_spectral_now();
+                        }
                     }
                 });
-                ui.separator();
-                self.panel_body(&id, ui);
-                if ui.rect_contains_pointer(ui.max_rect()) {
-                    self.hover_next = panels::by_id(&id).map(|p| p.id);
+                if self.layout.maximized(&self.panels).is_none() {
+                    self.dividers(ui);
                 }
-            });
-        } else {
-            if self.layout.maximized(&self.panels).is_none() {
-                self.dock_zone(ui, DockSide::Left);
-                self.dock_zone(ui, DockSide::Right);
-                self.dock_zone(ui, DockSide::Bottom);
-            }
-            egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-                if self.cdv.show {
-                    let current = self.editor.as_ref().map(|e| e.history.current().clone());
-                    let (name, sessions) = (self.doc.as_ref().map(|d| d.name()).unwrap_or_default(), self.sessions.path.clone());
-                    self.cdv.ui(ui, current, &name, &sessions);
-                } else if self.mtv.show {
-                    self.mtv.ui(ui, self.doc.as_ref());
-                } else {
-                    self.editor(ui);
-                    // The divider or the display options changed: save once the pointer is up.
-                    if self.spectral_dirty && !ui.ctx().input(|i| i.pointer.any_down()) {
-                        self.save_spectral_now();
-                    }
-                }
-            });
-            if self.layout.maximized(&self.panels).is_none() {
-                self.dividers(ui);
             }
         }
         self.floating_windows(&ctx);
@@ -13625,6 +14504,48 @@ fn history_arrow_target(cursor: usize, len: usize, down: bool) -> Option<usize> 
 /// compositors, #66); then nothing is opened.
 fn dropped_path(files: &[Arc<dyn egui::DroppedFile + Send + Sync>]) -> Option<PathBuf> {
     files.iter().map(|f| f.path()).find(|p| !p.as_os_str().is_empty()).map(std::path::Path::to_path_buf)
+}
+
+fn dropped_paths(files: &[Arc<dyn egui::DroppedFile + Send + Sync>]) -> Vec<PathBuf> {
+    files.iter().map(|f| f.path()).filter(|p| !p.as_os_str().is_empty()).map(std::path::Path::to_path_buf).collect()
+}
+
+/// Borderless workbench panel tab with crisp bottom accent underline when active (no heavy block fill).
+fn workbench_tab(ui: &mut egui::Ui, active: bool, label: &str) -> egui::Response {
+    let m = theme::metrics();
+    let fg = if active { theme::pal().text_strong } else { theme::pal().text_dim };
+    let resp = ui.add(egui::Button::new(egui::RichText::new(label).color(fg)).frame(false));
+    if active {
+        let r = resp.rect;
+        ui.painter().line_segment([pos2(r.left(), r.bottom()), pos2(r.right(), r.bottom())], Stroke::new(m.space_xs, theme::pal().accent));
+    }
+    resp
+}
+
+/// Recessed dark workbench toolbar toggle with accent-colored text and subtle inset border when active.
+fn workbench_toggle(ui: &mut egui::Ui, active: bool, label: &str, hover: &str) -> egui::Response {
+    let m = theme::metrics();
+    let fg = if active { theme::pal().accent } else { theme::pal().text_dim };
+    let fill = if active { theme::pal().well } else { ui.visuals().panel_fill };
+    let stroke = if active { Stroke::new(m.line_width, theme::pal().divider) } else { Stroke::NONE };
+    ui.add(egui::Button::new(egui::RichText::new(label).color(fg)).fill(fill).stroke(stroke)).on_hover_text(hover)
+}
+
+/// Solid circular red record button painted directly so it never falls back to a missing glyph.
+fn workbench_record_button(ui: &mut egui::Ui, recording: bool, hover: &str) -> egui::Response {
+    let m = theme::metrics();
+    let side = m.control_height;
+    let (rect, resp) = ui.allocate_exact_size(vec2(side, side), Sense::click());
+    let p = ui.painter();
+    if recording {
+        p.rect_filled(rect, m.space_xs, theme::pal().well);
+        p.rect_stroke(rect, m.space_xs, Stroke::new(m.line_width, theme::pal().alert), egui::StrokeKind::Inside);
+    } else if resp.hovered() {
+        p.rect_filled(rect, m.space_xs, theme::pal().button_off);
+    }
+    let radius = (side * 0.34).max(m.space_s);
+    p.circle_filled(rect.center(), radius, theme::pal().alert);
+    resp.on_hover_text(hover)
 }
 
 /// The paths of a control line: tab-separated when there is a tab, else by spaces.
@@ -14014,17 +14935,24 @@ fn default_rgb(item: &str, settings: &Settings) -> [u8; 3] {
     [c.r(), c.g(), c.b()]
 }
 
-/// Pick the dark or the light set from the theme preference ("system" asks `ctx`) and make
-/// `theme::pal()` return it, so every panel paints with it. Returns whether the dark set is showing.
-/// `apply_look` calls this every frame.
-fn show_theme_set(preference: settings::Theme, ctx: &egui::Context) -> bool {
-    let dark = match preference {
-        settings::Theme::Dark => true,
-        settings::Theme::Light => false,
-        settings::Theme::System => ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark),
+/// Pick the palette set from the theme preference ("system" asks `ctx`) and make `theme::pal()`
+/// return it, so every panel paints with it. `apply_look` calls this every frame.
+fn show_theme_set(preference: settings::Theme, ctx: &egui::Context) -> theme::ThemeSet {
+    let set = match preference {
+        settings::Theme::Dark => theme::ThemeSet::Dark,
+        settings::Theme::Light => theme::ThemeSet::Light,
+        settings::Theme::Charcoal => theme::ThemeSet::Charcoal,
+        settings::Theme::Classic => theme::ThemeSet::Classic,
+        settings::Theme::System => {
+            if ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark) {
+                theme::ThemeSet::Dark
+            } else {
+                theme::ThemeSet::Light
+            }
+        }
     };
-    theme::set_dark(dark);
-    dark
+    theme::set_theme(set);
+    set
 }
 
 /// `v` in thousandths, for comparing settings that are floats.
@@ -14720,22 +15648,83 @@ mod look_tests {
     fn the_theme_preference_picks_the_set_every_panel_paints_with() {
         let _guard = theme::SET_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let ctx = egui::Context::default();
+        theme::set_green_accent(false);
         theme::set_dark(true);
 
-        assert!(!show_theme_set(settings::Theme::Light, &ctx));
+        assert_eq!(show_theme_set(settings::Theme::Light, &ctx), theme::ThemeSet::Light);
         assert_eq!(theme::pal(), &theme::LIGHT);
-        assert!(show_theme_set(settings::Theme::Dark, &ctx));
+        assert_eq!(show_theme_set(settings::Theme::Dark, &ctx), theme::ThemeSet::Dark);
         assert_eq!(theme::pal(), &theme::DARK);
+        assert_eq!(show_theme_set(settings::Theme::Charcoal, &ctx), theme::ThemeSet::Charcoal);
+        assert_eq!(theme::pal(), &theme::CHARCOAL);
+        assert_eq!(show_theme_set(settings::Theme::Classic, &ctx), theme::ThemeSet::Classic);
+        assert_eq!(theme::pal(), &theme::CLASSIC);
 
         // "System" follows the operating system, and is dark when the system doesn't say.
-        assert!(show_theme_set(settings::Theme::System, &ctx));
+        assert_eq!(show_theme_set(settings::Theme::System, &ctx), theme::ThemeSet::Dark);
         assert_eq!(theme::pal(), &theme::DARK);
         let mut output = ctx.run_ui(egui::RawInput { system_theme: Some(egui::Theme::Light), ..Default::default() }, |_| {});
         output.textures_delta.clear();
-        assert!(!show_theme_set(settings::Theme::System, &ctx));
+        assert_eq!(show_theme_set(settings::Theme::System, &ctx), theme::ThemeSet::Light);
         assert_eq!(theme::pal(), &theme::LIGHT);
 
         theme::set_dark(true);
+    }
+
+    #[test]
+    fn workbench_layout_renders_waveform_and_multitrack_without_right_dock() {
+        let _guard = theme::SET_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("wavcraft-workbench-layout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
+        let mut app = WaveApp::new(&cc, None, Some(dir.join("sessions")), false);
+        app.settings_path = None;
+        app.recent_path = None;
+        app.settings.theme = settings::Theme::Charcoal;
+        app.settings.layout_style = settings::LayoutStyle::Workbench;
+        app.settings.ui_accent = settings::UiAccent::Blue;
+        app.mtv.show = false;
+        let ctx = app.ctx.clone();
+        let mut frame = eframe::Frame::_new_kittest();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 720.0));
+
+        // Empty Waveform frame in Workbench layout (shows empty-state workspace, no right dock).
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            <WaveApp as eframe::App>::ui(&mut app, ui, &mut frame);
+        });
+        out.textures_delta.clear();
+        assert!(app.zone_rects.is_empty(), "Workbench layout uses two-pane left column and no 3-zone right dock");
+
+        // Multitrack startup view helper opens directly into a 6-track session when no file is open.
+        app.settings.startup_view = settings::StartupView::Multitrack;
+        app.apply_startup_view();
+        if v1::offered(Feature::Multitrack) {
+            assert!(app.mtv.show);
+            assert_eq!(app.mtv.mt.as_ref().map(|m| m.track_count()), Some(6));
+        }
+
+        // Multitrack frame with 6 tracks in Charcoal Blue layout.
+        app.mtv.ensure_session();
+        app.mtv.show = true;
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            <WaveApp as eframe::App>::ui(&mut app, ui, &mut frame);
+        });
+        out.textures_delta.clear();
+        assert_eq!(app.mtv.mt.as_ref().map(|m| m.track_count()), Some(6));
+        assert_eq!(theme::pal(), &theme::CHARCOAL);
+
+        // Switch UI accent to Green and verify CHARCOAL_GREEN palette is active.
+        app.settings.ui_accent = settings::UiAccent::Green;
+        let mut out = ctx.run_ui(egui::RawInput { screen_rect: Some(screen), ..Default::default() }, |ui| {
+            <WaveApp as eframe::App>::ui(&mut app, ui, &mut frame);
+        });
+        out.textures_delta.clear();
+        assert_eq!(theme::pal(), &theme::CHARCOAL_GREEN);
+
+        theme::set_green_accent(false);
+        theme::set_dark(true);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

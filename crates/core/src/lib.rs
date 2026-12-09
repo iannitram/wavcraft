@@ -109,6 +109,7 @@ pub mod save;
 pub mod sc_source;
 pub mod session_file;
 pub mod sessions;
+pub mod sesx;
 pub mod settings;
 pub mod shortcut_sets;
 pub mod shortcuts;

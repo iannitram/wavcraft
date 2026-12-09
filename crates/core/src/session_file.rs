@@ -97,8 +97,11 @@ impl Multitrack {
         clip.source().is_some_and(|s| !self.session.pool.contains(s))
     }
 
-    /// Save to `path` (the extension [`EXTENSION`] is added when there is none).
+    /// Save to `path` (`.sesx` writes SESX 1.9 XML; otherwise the extension [`EXTENSION`] is used).
     pub fn save_to(&mut self, path: &Path) -> Result<SaveReport, MtError> {
+        if crate::sesx::is_sesx_path(path) {
+            return crate::sesx::save_sesx(self, path);
+        }
         let mut path = std::path::absolute(path).map_err(|e| MtError(format!("bad path {}: {e}", path.display())))?;
         if path.extension().is_none() {
             path.set_extension(EXTENSION);
@@ -147,8 +150,11 @@ impl Multitrack {
         Ok(SaveReport { path, exported, offline })
     }
 
-    /// Open a session file. Returns the session and one message per source left offline.
+    /// Open a session file (`.wcsession` or `.sesx`). Returns the session and one message per source left offline.
     pub fn open_from(path: &Path) -> Result<(Multitrack, Vec<String>), MtError> {
+        if crate::sesx::is_sesx_path(path) {
+            return crate::sesx::open_sesx(path);
+        }
         let path = std::path::absolute(path).map_err(|e| MtError(format!("bad path {}: {e}", path.display())))?;
         let meta = std::fs::metadata(&path).map_err(|e| MtError(format!("cannot read {}: {e}", path.display())))?;
         if meta.len() > MAX_SESSION_FILE_BYTES {
@@ -165,9 +171,10 @@ impl Multitrack {
         for src in &mut session.sources {
             let real = resolve_path(&dir, &src.path);
             src.path = real.to_string_lossy().into_owned();
-            let problem = match read_audio_file(&real) {
+            let problem = match read_audio_file(&real)
+                .and_then(|a| if a.sample_rate != rate { crate::multitrack::resample_model_buffer(a, rate) } else { Ok(a) })
+            {
                 Err(e) => Some(e.0),
-                Ok(a) if a.sample_rate != rate => Some(format!("it is {} Hz and the session {rate} Hz", a.sample_rate)),
                 Ok(a) if a.num_channels() != usize::from(src.channels) || a.frames() as u64 != src.frames => {
                     Some("it has changed since the session was saved".to_string())
                 }
@@ -193,6 +200,7 @@ impl Multitrack {
             file: Some(path),
             clip_types: Default::default(),
             type_filter: None,
+            sesx_meta: None,
         };
         Ok((mt, messages))
     }

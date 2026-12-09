@@ -95,6 +95,9 @@ const KEY_ZOOM_FACTOR: &str = "zoom_factor";
 const KEY_EXTEND_SELECTION: &str = "extend_selection";
 const KEY_CONTEXT_CHANNELS: &str = "context_channel_editing";
 const KEY_THEME: &str = "theme";
+const KEY_LAYOUT_STYLE: &str = "layout_style";
+const KEY_UI_ACCENT: &str = "ui_accent";
+const KEY_STARTUP_VIEW: &str = "startup_view";
 const KEY_WAVE_COLOUR: &str = "waveform_colour";
 const KEY_BRIGHTNESS: &str = "ui_brightness";
 const KEY_LARGE_CONTROLS: &str = "large_controls";
@@ -121,7 +124,7 @@ pub const CACHE_MB_RANGE: std::ops::RangeInclusive<u64> = 64..=65_536;
 
 /// Every preference key, in the order the file lists them (`hidden_panels` belongs to the Window
 /// menu and is not one of them; `show_levels`, also a Window-menu switch, is kept here).
-pub const KEYS: [&str; 47] = [
+pub const KEYS: [&str; 50] = [
     KEY_SESSION_FOLDER,
     KEY_CUT_JOIN,
     KEY_EDGE,
@@ -149,6 +152,9 @@ pub const KEYS: [&str; 47] = [
     KEY_EXTEND_SELECTION,
     KEY_CONTEXT_CHANNELS,
     KEY_THEME,
+    KEY_LAYOUT_STYLE,
+    KEY_UI_ACCENT,
+    KEY_STARTUP_VIEW,
     KEY_WAVE_COLOUR,
     KEY_BRIGHTNESS,
     "color.waveform",
@@ -287,6 +293,37 @@ choice! {
         System = "system",
         Light = "light",
         Dark = "dark",
+        /// Modern dark charcoal chrome with deep canvas and emerald waveform.
+        Charcoal = "charcoal",
+        /// Retro neutral-gray desktop chrome with pure black canvas and phosphor green waveform.
+        Classic = "classic",
+    }
+}
+
+choice! {
+    /// Overall window panel arrangement.
+    LayoutStyle {
+        /// Three-zone dock layout (left, right, bottom).
+        Standard = "standard",
+        /// Two-pane workbench layout: left column, full-width Editor/Mixer, integrated
+        /// transport/timecode/zoom strip, and side-by-side Levels + Selection/View bottom strip.
+        Workbench = "workbench",
+    }
+}
+
+choice! {
+    /// Accent colour for active tabs, toolbar buttons, playhead cap, and highlights.
+    UiAccent {
+        Blue = "blue",
+        Green = "green",
+    }
+}
+
+choice! {
+    /// Which editor view opens when launched without a file argument.
+    StartupView {
+        Waveform = "waveform",
+        Multitrack = "multitrack",
     }
 }
 
@@ -563,6 +600,9 @@ pub struct Settings {
     pub context_channel_editing: bool,
     /// Appearance page.
     pub theme: Theme,
+    pub layout_style: LayoutStyle,
+    pub ui_accent: UiAccent,
+    pub startup_view: StartupView,
     pub waveform_colour: WaveColour,
     pub ui_brightness: f32,
     /// Large controls (M4): every button and handle grab at least 44 px, for touch. Off by default.
@@ -652,6 +692,9 @@ impl Default for Settings {
             extend_selection: ExtendSelection::Nearest,
             context_channel_editing: false,
             theme: Theme::Dark,
+            layout_style: LayoutStyle::Standard,
+            ui_accent: UiAccent::Blue,
+            startup_view: StartupView::Waveform,
             waveform_colour: WaveColour::Green,
             ui_brightness: DEFAULT_BRIGHTNESS,
             large_controls: false,
@@ -845,9 +888,14 @@ impl Settings {
         self.true_peak_ceiling_dbtp
     }
 
-    /// The waveform colour as red, green, blue.
+    /// The waveform colour as red, green, blue. Under `Classic` or `Charcoal` with the default
+    /// `Green` wave choice, returns that theme's characteristic phosphor/emerald green.
     pub fn waveform_rgb(&self) -> [u8; 3] {
-        self.waveform_colour.rgb()
+        match (self.theme, self.waveform_colour) {
+            (Theme::Classic, WaveColour::Green) => [0, 240, 72],
+            (Theme::Charcoal, WaveColour::Green) => [56, 224, 144],
+            (_, c) => c.rgb(),
+        }
     }
 
     /// The name for marker number `n` from the pattern (`{n}` replaced; a pattern without it
@@ -893,6 +941,9 @@ impl Settings {
             KEY_LARGE_CONTROLS => self.large_controls.to_string(),
             KEY_SHOW_LEVELS => (if self.show_levels { "on" } else { "off" }).to_string(),
             KEY_THEME => self.theme.name().to_string(),
+            KEY_LAYOUT_STYLE => self.layout_style.name().to_string(),
+            KEY_UI_ACCENT => self.ui_accent.name().to_string(),
+            KEY_STARTUP_VIEW => self.startup_view.name().to_string(),
             KEY_WAVE_COLOUR => self.waveform_colour.name().to_string(),
             KEY_BRIGHTNESS => self.ui_brightness.to_string(),
             KEY_SPEC_PALETTE => self.spec_palette.name().to_string(),
@@ -1030,6 +1081,9 @@ impl Settings {
             KEY_LARGE_CONTROLS => self.large_controls = parse_bool(key, value)?,
             KEY_SHOW_LEVELS => self.show_levels = parse_on_off(key, value)?,
             KEY_THEME => self.theme = choose(key, value, Theme::from_name, Theme::NAMES)?,
+            KEY_LAYOUT_STYLE => self.layout_style = choose(key, value, LayoutStyle::from_name, LayoutStyle::NAMES)?,
+            KEY_UI_ACCENT => self.ui_accent = choose(key, value, UiAccent::from_name, UiAccent::NAMES)?,
+            KEY_STARTUP_VIEW => self.startup_view = choose(key, value, StartupView::from_name, StartupView::NAMES)?,
             KEY_WAVE_COLOUR => self.waveform_colour = choose(key, value, WaveColour::from_name, WaveColour::NAMES)?,
             KEY_BRIGHTNESS => self.ui_brightness = parse_range(key, value, MIN_BRIGHTNESS, MAX_BRIGHTNESS, "(1 is normal)")?,
             KEY_SPEC_PALETTE => self.spec_palette = choose(key, value, SpecPalette::from_name, SpecPalette::NAMES)?,
