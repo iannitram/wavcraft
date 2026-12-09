@@ -12,10 +12,16 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# MAC_RUNNER (owner ruling 2026-12-09): the macOS legs run on the owner's self-hosted Mac mini
+# (labels self-hosted, macOS), not GitHub's hosted macOS, whose free tier kept cancelling them for
+# lack of capacity. The matrix value stays `macos-latest`, so job names do not change. A pull
+# request from a fork always uses hosted macos-latest, so code from outside this repository never
+# runs on the Mac mini; outside contributors' runs also wait for the owner's approval (repository
+# setting: all external contributors).
 jobs:
   fmt:
     name: fmt (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS"]') || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -30,7 +36,7 @@ jobs:
 
   clippy:
     name: clippy (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS"]') || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -52,7 +58,7 @@ jobs:
 
   test:
     name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS"]') || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
