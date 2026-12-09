@@ -97,6 +97,9 @@ const KEY_ZOOM_FACTOR: &str = "zoom_factor";
 const KEY_EXTEND_SELECTION: &str = "extend_selection";
 const KEY_CONTEXT_CHANNELS: &str = "context_channel_editing";
 const KEY_THEME: &str = "theme";
+/// The value the Charcoal theme and the Workbench layout were saved under before 2026-12-09,
+/// when both were called "studio" (renamed so they do not clash with the Studio face).
+const OLD_STUDIO: &str = "studio";
 const KEY_LAYOUT_STYLE: &str = "layout_style";
 const KEY_UI_ACCENT: &str = "ui_accent";
 const KEY_STARTUP_VIEW: &str = "startup_view";
@@ -804,6 +807,9 @@ impl Settings {
                         }
                     }
                 }
+                // Before 2026-12-09 the Charcoal theme and the Workbench layout were saved as "studio".
+                KEY_THEME if value == OLD_STUDIO => s.theme = Theme::Charcoal,
+                KEY_LAYOUT_STYLE if value == OLD_STUDIO => s.layout_style = LayoutStyle::Workbench,
                 KEY_ZOOM_PRESETS => s.zoom_presets = crate::view::ZoomPresets::parse(value),
                 KEY_MARKER_COLUMNS => s.marker_columns = MarkerColumns::from_list(value),
                 KEY_METADATA_FIELDS => {
