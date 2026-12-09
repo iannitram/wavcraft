@@ -1447,7 +1447,7 @@ The app's config, cache, audio and documents folders come from the `dirs` crate,
 | `tools/alpha/*.py` check scripts (138) | `--exe` (all 138), `--keep`, `--port`, `--scratch`, `--minutes` (`f05`, `f84`), `--wav` (`f05-mem`, `g35`), `--seconds` and `--selftest` (`b1-frames`), `--scratch-root` (`f102`), `--plugins` (`f128`), `--device` (`f23`) | `tools/alpha/` |
 | `tools/golden.py` | `--exe` (required), `--keep`, `--core CLONE` (also runs the wavcraft-core suites from that clone) | `tools/golden.py` |
 | `tools/notices.py` | `--check` (the default) or `--write`. Anything else prints the script's help and exits 1. A disallowed licence or stale notices also exit 1. | `tools/notices.py` |
-| `tools/macos/bundle.sh` | No flags. macOS only: elsewhere it exits 1. Builds the release app and writes `<target>/release/WavCraft.app`, then prints its path last. | `tools/macos/bundle.sh` |
+| `tools/macos/bundle.sh` | No flags. macOS only: elsewhere it exits 1. Builds the release app and writes `<target>/release/WavCraft.app`, then signs it (ad-hoc by default, or with `WAVCRAFT_CODESIGN_IDENTITY`) using the identifier from the built `Info.plist` and the microphone entitlement in `tools/macos/WavCraft.entitlements`. With a real identity it adds `--options runtime --timestamp`; ad-hoc gets neither. It verifies `codesign --verify --deep --strict`, `Info.plist`, a non-empty `NSMicrophoneUsageDescription`, the audio-input entitlement and the signature identifier, and prints the path last. | `tools/macos/bundle.sh` |
 
 ## Deeper notes
 
