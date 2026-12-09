@@ -18,7 +18,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::DocState;
-use super::edit::{Change, Edit};
+use super::edit::{Change, ChannelMask, Edit};
 use crate::space::{FreeSpaceFn, format_bytes, free_space};
 use crate::store::BlockId;
 
@@ -29,9 +29,37 @@ pub const FREE_RESERVE: u64 = 2_000_000_000;
 /// The first step's label.
 pub const OPEN: &str = "Open";
 
+/// Monotonic identifier for a [`Step`] within one [`History`]. Never reused after eviction or
+/// rollback, so anchors remain valid even when earlier steps are dropped by the disk cap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StepId(u64);
+
+/// A saved rollback/squash anchor captured before a multi-step script runs (N4.9). Holds an
+/// `Arc` to the pre-script [`DocState`] so rollback succeeds even if the disk cap evicted the
+/// anchored step mid-script.
+#[derive(Debug, Clone)]
+pub struct Anchor {
+    id: StepId,
+    next_id: u64,
+    label: String,
+    state: Arc<DocState>,
+    change: Change,
+}
+
+impl Anchor {
+    pub fn id(&self) -> StepId {
+        self.id
+    }
+
+    pub fn state(&self) -> &Arc<DocState> {
+        &self.state
+    }
+}
+
 /// One state in the history.
 #[derive(Debug, Clone)]
 pub struct Step {
+    id: StepId,
     label: String,
     state: Arc<DocState>,
     /// Bytes of blocks this step brought into the history (new audio it made).
@@ -41,6 +69,10 @@ pub struct Step {
 }
 
 impl Step {
+    pub fn id(&self) -> StepId {
+        self.id
+    }
+
     pub fn label(&self) -> &str {
         &self.label
     }
@@ -83,6 +115,7 @@ impl std::error::Error for NoSpace {}
 pub struct History {
     steps: Vec<Step>,
     cursor: usize,
+    next_id: u64,
     cap_disk_bytes: u64,
     /// Per block: how many kept steps use it, and its size.
     counts: HashMap<BlockId, (u32, u64)>,
@@ -119,15 +152,55 @@ fn blocks(state: &DocState) -> HashMap<BlockId, u64> {
     seen
 }
 
+fn union_mask(a: ChannelMask, b: ChannelMask) -> ChannelMask {
+    let bits = a.bits() | b.bits();
+    let high = a.contains(64) || b.contains(64);
+    let mut out = if high { ChannelMask::ALL } else { ChannelMask::NONE };
+    for ch in 0..64 {
+        let on = (bits & (1u64 << ch)) != 0;
+        out = if on { out.with(ch) } else { out.without(ch) };
+    }
+    out
+}
+
+fn union_change<'a>(changes: impl Iterator<Item = &'a Change>) -> Change {
+    changes.fold(Change::None, |acc, next| match (acc, next) {
+        (Change::None, other) => other.clone(),
+        (other, Change::None) => other,
+        (Change::SameLength { range: r1, channels: c1 }, Change::SameLength { range: r2, channels: c2 }) => {
+            Change::SameLength { range: r1.start.min(r2.start)..r1.end.max(r2.end), channels: union_mask(c1, *c2) }
+        }
+        (Change::SameLength { range, .. }, Change::LengthFrom { frame }) => Change::LengthFrom { frame: range.start.min(*frame) },
+        (Change::LengthFrom { frame }, Change::SameLength { range, .. }) => Change::LengthFrom { frame: frame.min(range.start) },
+        (Change::LengthFrom { frame: f1 }, Change::LengthFrom { frame: f2 }) => Change::LengthFrom { frame: f1.min(*f2) },
+    })
+}
+
 impl History {
+    fn alloc_id(&mut self) -> StepId {
+        let id = StepId(self.next_id);
+        self.next_id += 1;
+        id
+    }
+
     /// A history whose first step ("Open") is `initial`.
     pub fn new(initial: DocState, cap_disk_bytes: u64) -> History {
-        let mut h =
-            History { steps: Vec::new(), cursor: 0, cap_disk_bytes, counts: HashMap::new(), held_bytes: 0, current_bytes: 0, dropped: 0, free_space };
+        let mut h = History {
+            steps: Vec::new(),
+            cursor: 0,
+            next_id: 1,
+            cap_disk_bytes,
+            counts: HashMap::new(),
+            held_bytes: 0,
+            current_bytes: 0,
+            dropped: 0,
+            free_space,
+        };
         let state = Arc::new(initial);
         let made = h.add_counts(&state);
         h.current_bytes = state.disk_bytes_referenced();
-        h.steps.push(Step { label: OPEN.to_string(), state, made_bytes: made, change: Change::None });
+        let id = h.alloc_id();
+        h.steps.push(Step { id, label: OPEN.to_string(), state, made_bytes: made, change: Change::None });
         h
     }
 
@@ -138,12 +211,22 @@ impl History {
         if cursor >= steps.len() {
             return None;
         }
-        let mut h =
-            History { steps: Vec::new(), cursor, cap_disk_bytes, counts: HashMap::new(), held_bytes: 0, current_bytes: 0, dropped: 0, free_space };
+        let mut h = History {
+            steps: Vec::new(),
+            cursor,
+            next_id: 1,
+            cap_disk_bytes,
+            counts: HashMap::new(),
+            held_bytes: 0,
+            current_bytes: 0,
+            dropped: 0,
+            free_space,
+        };
         for (label, state) in steps {
             let state = Arc::new(state);
             let made = h.add_counts(&state);
-            h.steps.push(Step { label, state, made_bytes: made, change: Change::LengthFrom { frame: 0 } });
+            let id = h.alloc_id();
+            h.steps.push(Step { id, label, state, made_bytes: made, change: Change::LengthFrom { frame: 0 } });
         }
         h.current_bytes = h.current().disk_bytes_referenced();
         Some(h)
@@ -168,6 +251,20 @@ impl History {
 
     pub fn cursor(&self) -> usize {
         self.cursor
+    }
+
+    pub fn current_id(&self) -> StepId {
+        self.steps[self.cursor].id
+    }
+
+    pub fn index_of(&self, id: StepId) -> Option<usize> {
+        self.steps.iter().position(|s| s.id == id)
+    }
+
+    /// Capture an anchor at the current step before running a multi-step script (N4.9).
+    pub fn anchor(&self) -> Anchor {
+        let step = &self.steps[self.cursor];
+        Anchor { id: step.id, next_id: self.next_id, label: step.label.clone(), state: step.state.clone(), change: step.change.clone() }
     }
 
     pub fn steps(&self) -> &[Step] {
@@ -250,8 +347,13 @@ impl History {
         let state = Arc::new(state);
         let made = self.add_counts(&state);
         self.current_bytes = state.disk_bytes_referenced();
-        self.steps.push(Step { label, state, made_bytes: made, change });
+        let id = self.alloc_id();
+        self.steps.push(Step { id, label, state, made_bytes: made, change });
         self.cursor = self.steps.len() - 1;
+        self.evict_over_cap()
+    }
+
+    fn evict_over_cap(&mut self) -> usize {
         let mut dropped = 0;
         while self.held_bytes() > self.cap_disk_bytes && self.cursor > 0 {
             let step = self.steps.remove(0);
@@ -370,12 +472,14 @@ impl History {
     }
 
     /// Replace every step after step `cursor` (redo steps included) with one step that holds the
-    /// current state under `label`, so a run of edits undoes in one step (N4.3). Returns how many
-    /// steps it replaced, or `None` when `cursor` is not before the current step (no change).
+    /// current state under `label`, so a run of edits undoes in one step (N4.3). Records the union
+    /// [`Change`] of the squashed steps up to the current cursor. Returns how many steps it
+    /// replaced, or `None` when `cursor` is not before the current step (no change).
     pub fn squash_since(&mut self, cursor: usize, label: impl Into<String>) -> Option<usize> {
         if cursor >= self.cursor {
             return None;
         }
+        let change = union_change(self.steps[cursor + 1..=self.cursor].iter().map(|s| &s.change));
         let state = self.current().clone();
         let gone = self.steps.len() - (cursor + 1);
         for step in self.steps.split_off(cursor + 1) {
@@ -383,10 +487,77 @@ impl History {
         }
         let made = self.add_counts(&state);
         let current_bytes = state.disk_bytes_referenced();
-        self.steps.push(Step { label: label.into(), state, made_bytes: made, change: Change::LengthFrom { frame: 0 } });
+        let id = self.alloc_id();
+        self.steps.push(Step { id, label: label.into(), state, made_bytes: made, change });
         self.cursor = self.steps.len() - 1;
         self.current_bytes = current_bytes;
         Some(gone)
+    }
+
+    /// Anchor-based variant of [`History::squash_since`] (N4.9): stays valid even if the disk cap
+    /// dropped `anchor` (or earlier steps) mid-script. When `anchor` is still in the history this
+    /// delegates to `squash_since` (computing the exact union `Change`). When `anchor` was
+    /// evicted, any remaining steps since the anchor are replaced with `[anchor, squashed]` (subject
+    /// to the disk cap).
+    pub fn squash_since_anchor(&mut self, anchor: &Anchor, label: impl Into<String>) -> Option<usize> {
+        if let Some(idx) = self.index_of(anchor.id) {
+            return self.squash_since(idx, label);
+        }
+        if !self.steps[..=self.cursor].iter().any(|s| s.id.0 >= anchor.next_id) {
+            return None;
+        }
+        let gone = self.steps.len();
+        let state = self.current().clone();
+        for step in std::mem::take(&mut self.steps) {
+            self.remove_counts(&step.state);
+        }
+        let anchor_made = self.add_counts(&anchor.state);
+        self.steps.push(Step {
+            id: anchor.id,
+            label: anchor.label.clone(),
+            state: anchor.state.clone(),
+            made_bytes: anchor_made,
+            change: anchor.change.clone(),
+        });
+        let made = self.add_counts(&state);
+        let current_bytes = state.disk_bytes_referenced();
+        let id = self.alloc_id();
+        self.steps.push(Step { id, label: label.into(), state, made_bytes: made, change: Change::LengthFrom { frame: 0 } });
+        self.cursor = self.steps.len() - 1;
+        self.current_bytes = current_bytes;
+        self.evict_over_cap();
+        Some(gone)
+    }
+
+    /// Roll back to `anchor` after a failed script (N4.9): removes any steps created at or after
+    /// `anchor.next_id` while leaving pre-script redo steps intact if nothing was pushed. If the
+    /// disk cap evicted `anchor` mid-script, clears the script's steps and restores `anchor`'s held
+    /// state.
+    pub fn rollback_to(&mut self, anchor: &Anchor) {
+        if let Some(idx) = self.index_of(anchor.id) {
+            if let Some(first_new) = self.steps.iter().position(|s| s.id.0 >= anchor.next_id) {
+                let keep_to = first_new.max(idx + 1);
+                for step in self.steps.split_off(keep_to) {
+                    self.remove_counts(&step.state);
+                }
+            }
+            self.move_to(idx);
+            return;
+        }
+        for step in std::mem::take(&mut self.steps) {
+            self.remove_counts(&step.state);
+        }
+        let made = self.add_counts(&anchor.state);
+        let current_bytes = anchor.state.disk_bytes_referenced();
+        self.steps.push(Step {
+            id: anchor.id,
+            label: anchor.label.clone(),
+            state: anchor.state.clone(),
+            made_bytes: made,
+            change: anchor.change.clone(),
+        });
+        self.cursor = 0;
+        self.current_bytes = current_bytes;
     }
 
     /// Whether a job that writes `bytes` may start: it must leave at least [`FREE_RESERVE`] free
