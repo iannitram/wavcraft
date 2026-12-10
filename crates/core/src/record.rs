@@ -1193,7 +1193,7 @@ mod tests {
         let dir = scratch("overflow");
         let fmt = RecFormat { rate: 48_000, channels: 1, bits: 16, inputs: 0 };
         let ring = Ring::new(1_000, 1);
-        let rec = Recorder::start_stalled(create_take(&dir, fmt, 12).unwrap(), ring.clone(), Duration::from_millis(150)).unwrap();
+        let rec = Recorder::start_stalled(create_take(&dir, fmt, 12).unwrap(), ring.clone(), Duration::from_secs(1)).unwrap();
         for _ in 0..10 {
             ring.push(&[0.5; 480]);
         }
