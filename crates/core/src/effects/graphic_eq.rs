@@ -19,14 +19,15 @@ use super::{Effect, ParamDesc, Run, RunContext};
 
 /// 10 bands, one octave apart.
 pub const CENTRES_10: [f64; 10] = [31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
-/// 20 bands, half an octave apart.
+/// 20 bands, half an octave apart, at the centres Audition's 20-band dialog labels (<31 to >22k).
 pub const CENTRES_20: [f64; 20] = [
-    25.0, 35.0, 50.0, 70.0, 100.0, 140.0, 200.0, 280.0, 400.0, 560.0, 800.0, 1100.0, 1600.0, 2200.0, 3150.0, 4500.0, 6300.0, 9000.0, 12500.0, 18000.0,
+    31.0, 44.0, 63.0, 88.0, 125.0, 180.0, 250.0, 355.0, 500.0, 710.0, 1000.0, 1400.0, 2000.0, 2800.0, 4000.0, 5600.0, 8000.0, 11300.0, 16000.0,
+    22000.0,
 ];
-/// 30 bands, a third of an octave apart.
+/// 30 bands, a third of an octave apart, at the centres Audition's 30-band dialog labels (<31 to >25k).
 pub const CENTRES_30: [f64; 30] = [
-    25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0, 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0, 2500.0,
-    3150.0, 4000.0, 5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0,
+    31.0, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0, 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0, 2500.0,
+    3200.0, 4000.0, 5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0, 25000.0,
 ];
 /// Filter Q per layout. Chosen so neighbouring bands overlap: a little under the Q whose
 /// bandwidth equals the band spacing.

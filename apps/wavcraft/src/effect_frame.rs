@@ -65,9 +65,19 @@ pub fn presets_row(
         egui::ComboBox::from_id_salt(("fx-presets", effect_id)).width(SLIDER_W + VALUE_W + 40.0).selected_text(&state.active_preset).show_ui(
             ui,
             |ui| {
+                // Audition's three Graphic Equalizer dialogs each list their own presets: show the
+                // ones for the band count in use, and keep that count when loading (Default).
+                let geq_bands = (effect_id == "graphic_eq").then(|| values.first().copied().unwrap_or(0.0));
                 for (name, v) in &factory {
+                    if geq_bands.is_some_and(|b| *name != DEFAULT && v.first().copied() != Some(b)) {
+                        continue;
+                    }
                     if ui.selectable_label(state.active_preset == *name, *name).clicked() {
+                        let keep = values.first().copied();
                         *values = v.clone();
+                        if let (Some(b), Some(first), Some(_)) = (geq_bands, values.first_mut(), keep) {
+                            *first = b;
+                        }
                         state.active_preset = (*name).to_string();
                     }
                 }
