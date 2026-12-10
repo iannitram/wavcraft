@@ -17024,6 +17024,10 @@ mod l4_4_fix_tests;
 mod l1_18_status_tests;
 
 #[cfg(test)]
+#[path = "l1_19_apply_tests.rs"]
+mod l1_19_apply_tests;
+
+#[cfg(test)]
 #[path = "l2_4_panel_tests.rs"]
 mod l2_4_panel_tests;
 
