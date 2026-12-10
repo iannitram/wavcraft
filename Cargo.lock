@@ -572,6 +572,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-audio"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=dc2aee15d8d4a33f6e3d02248e25026208e4b07c#dc2aee15d8d4a33f6e3d02248e25026208e4b07c"
+dependencies = [
+ "craft-media 0.1.0 (git+https://github.com/storytold/craft-libs?rev=dc2aee15d8d4a33f6e3d02248e25026208e4b07c)",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-log"
 version = "0.1.0"
 dependencies = [
@@ -586,6 +595,11 @@ source = "git+https://github.com/storytold/craft-libs?rev=db19c373c8d59a545972ca
 dependencies = [
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "craft-media"
+version = "0.1.0"
+source = "git+https://github.com/storytold/craft-libs?rev=dc2aee15d8d4a33f6e3d02248e25026208e4b07c#dc2aee15d8d4a33f6e3d02248e25026208e4b07c"
 
 [[package]]
 name = "craft-mp3"
@@ -3205,7 +3219,7 @@ name = "soundcraft-video"
 version = "0.13.1"
 source = "git+https://github.com/iannitram/soundcraft?rev=1435fd2874ed7d668cfe0b2f1ef884bce045dd91#1435fd2874ed7d668cfe0b2f1ef884bce045dd91"
 dependencies = [
- "craft-media",
+ "craft-media 0.1.0 (git+https://github.com/storytold/craft-libs?rev=db19c373c8d59a545972ca340987aecfb3611a4b)",
  "image",
  "serde",
  "thiserror 2.0.21",
@@ -4140,6 +4154,7 @@ name = "wavcraft-core"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "craft-audio",
  "craft-mp3",
  "dirs",
  "getrandom 0.4.3",
