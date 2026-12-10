@@ -1786,6 +1786,32 @@ impl WaveApp {
         format!("OK width={width} boxes={}{first}", boxes.len())
     }
 
+    /// Select and play finding `row_index` from the finished Episode Check (shared by `CHECK click`,
+    /// `CHECK pin`, and clicking a finding pin on the Episode Map).
+    fn select_and_play_finding(&mut self, verb: &str, row_index: Option<usize>) -> String {
+        let Some(doc) = self.doc.as_ref() else {
+            return format!("ERR CHECK {verb} needs a file open");
+        };
+        let Some(report) = self.check_run.report() else {
+            return format!("ERR CHECK {verb} needs a finished check");
+        };
+        let rows = wavcraft_core::check::list::rows(report, doc.sample_rate());
+        let Some(row) = row_index.and_then(|i| rows.get(i)) else {
+            let last = rows.len().checked_sub(1).map_or_else(|| "-1".to_string(), |i| i.to_string());
+            return format!("ERR CHECK {verb} <row>, 0 to {last}");
+        };
+        let frames = doc.frames() as u64;
+        let start = row.range.start.min(frames) as usize;
+        let end = row.range.end.min(frames) as usize;
+        self.selection = Selection { anchor: start, head: end };
+        self.check_row = row_index;
+        if self.player.is_playing() {
+            self.stop_play();
+        }
+        self.start_play();
+        format!("OK selection={}-{} playing={}", self.selection.start(), self.selection.end(), u8::from(self.player.is_playing()))
+    }
+
     /// The L2.3 click shared by `TRANSCRIPT click <i>` and a click on a lane box: put the cursor at
     /// the start of word `i`, mark it current, and leave playback alone.
     fn transcript_click(&mut self, i: usize) -> String {
@@ -10327,29 +10353,13 @@ impl WaveApp {
                         rows.iter().enumerate().map(|(i, row)| format!("{i},{},{},{}", row.kind, row.range.start, row.range.end)).collect::<Vec<_>>();
                     if items.is_empty() { "OK rows=0".to_string() } else { format!("OK rows={} {}", items.len(), items.join(";")) }
                 }
-                command if command.starts_with("click") => {
-                    let Some(doc) = self.doc.as_ref() else {
-                        return "ERR CHECK list|click needs a file open".to_string();
-                    };
-                    let Some(report) = self.check_run.report() else {
-                        return "ERR CHECK list|click needs a finished check".to_string();
-                    };
-                    let rows = wavcraft_core::check::list::rows(report, doc.sample_rate());
-                    let row_index = command.strip_prefix("click ").and_then(|value| value.parse::<usize>().ok());
-                    let Some(row) = row_index.and_then(|i| rows.get(i)) else {
-                        let last = rows.len().checked_sub(1).map_or_else(|| "-1".to_string(), |i| i.to_string());
-                        return format!("ERR CHECK click <row>, 0 to {last}");
-                    };
-                    let frames = doc.frames() as u64;
-                    let start = row.range.start.min(frames) as usize;
-                    let end = row.range.end.min(frames) as usize;
-                    self.selection = Selection { anchor: start, head: end };
-                    self.check_row = row_index;
-                    if self.player.is_playing() {
-                        self.stop_play();
-                    }
-                    self.start_play();
-                    format!("OK selection={}-{} playing={}", self.selection.start(), self.selection.end(), u8::from(self.player.is_playing()))
+                command if command == "click" || command.starts_with("click ") => {
+                    let row_index = command.strip_prefix("click ").and_then(|value| value.trim().parse::<usize>().ok());
+                    self.select_and_play_finding("click", row_index)
+                }
+                command if command == "pin" || command.starts_with("pin ") => {
+                    let row_index = command.strip_prefix("pin ").and_then(|value| value.trim().parse::<usize>().ok());
+                    self.select_and_play_finding("pin", row_index)
                 }
                 command if command == "verify" || command.starts_with("verify ") => {
                     let path = command.strip_prefix("verify").map(str::trim).filter(|p| !p.is_empty());
@@ -10361,7 +10371,7 @@ impl WaveApp {
                         Err(_) => "ERR CHECK verify <mp3>".to_string(),
                     }
                 }
-                _ => "ERR CHECK run|cancel|state|list|click <row>|verify <mp3>".to_string(),
+                _ => "ERR CHECK run|cancel|state|list|click <row>|pin <row>|verify <mp3>".to_string(),
             },
             "FILLERS" => self.control_fillers(rest, ctx),
             "RUN_SCRIPT" => {
@@ -13940,21 +13950,24 @@ impl WaveApp {
         // the alert colour and warnings in the caution colour. `EPISODEMAP` reports the count and spans.
         let mut pins = 0;
         let mut pin_spans = Vec::new();
+        let mut pin_hits = Vec::new();
         if let Some(report) = self.check_run.report() {
             pins = report.findings.len();
-            for finding in &report.findings {
+            for (index, finding) in report.findings.iter().enumerate() {
                 let colour = match finding.severity {
                     wavcraft_core::check::Severity::Error => theme::pal().alert,
                     wavcraft_core::check::Severity::Warning => theme::pal().caution,
                 };
                 let (a, b) = episode_map::span_x(finding.start, finding.end, frames as u64, nav_px);
                 let left = rect.left() + a;
-                let span = Rect::from_min_max(pos2(left, rect.top()), pos2((rect.left() + b).max(left + 1.0), rect.bottom()));
+                let right = (rect.left() + b).max(left + 1.0);
+                let span = Rect::from_min_max(pos2(left, rect.top()), pos2(right, rect.bottom()));
                 painter.rect_filled(span, 0.0, colour.gamma_multiply(0.55));
                 for x in [span.left(), span.right()] {
                     painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.0, colour));
                 }
                 pin_spans.push((((a / nav_px) * 1000.0).round() as u64, ((b / nav_px) * 1000.0).round() as u64));
+                pin_hits.push((index, left, right));
             }
         }
         self.map_pins = pins;
@@ -13983,7 +13996,26 @@ impl WaveApp {
         if resp.drag_stopped() {
             self.nav_drag = None;
         }
-        if resp.clicked()
+        let clicked_pin = if resp.clicked()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            const PIN_HIT_SLACK: f32 = 4.0;
+            let x = pos.x;
+            pin_hits
+                .iter()
+                .filter(|&&(_, left, right)| x >= left - PIN_HIT_SLACK && x <= right + PIN_HIT_SLACK)
+                .min_by(|&&(_, l1, r1), &&(_, l2, r2)| {
+                    let d1 = (x - (l1 + r1) * 0.5).abs();
+                    let d2 = (x - (l2 + r2) * 0.5).abs();
+                    d1.total_cmp(&d2)
+                })
+                .map(|&(i, _, _)| i)
+        } else {
+            None
+        };
+        if let Some(index) = clicked_pin {
+            let _ = self.select_and_play_finding("pin", Some(index));
+        } else if resp.clicked()
             && let Some(pos) = resp.interact_pointer_pos()
             && nav_hit(handle, local_x(pos), theme::metrics().handle_grab).is_none()
         {
