@@ -105,6 +105,7 @@ fn open(app: &mut WaveApp, path: &Path) {
 
 /// The `width`, `boxes` count and optional `first=<x0>-<x1>` of a lane reply, or None when the
 /// reply is not an `OK width=<px> boxes=<n> [first=<x0>-<x1>]` line.
+#[allow(clippy::type_complexity)]
 fn lane_reply(reply: &str) -> Option<(u32, u32, Option<(u32, u32)>)> {
     let rest = reply.strip_prefix("OK width=")?;
     let (width, rest) = rest.split_once(" boxes=")?;
