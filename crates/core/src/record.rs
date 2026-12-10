@@ -1197,7 +1197,7 @@ mod tests {
         for _ in 0..10 {
             ring.push(&[0.5; 480]);
         }
-        std::thread::sleep(Duration::from_millis(200));
+        crate::mtrecord::wait_until("the writer to drain the ring after its stall", Duration::from_secs(20), || rec.status().frames >= 1_000);
         ring.push(&[0.5; 480]);
         let take = rec.stop();
         assert_eq!(take.dropped_frames, 4_800 - 1_000);
@@ -1267,14 +1267,16 @@ mod tests {
         // 10 s of ring leaves room for a writer stall on a busy CI runner; dropping is tested in an_overflow_is_counted_and_the_take_stays_readable.
         let ring = Ring::new(480_000, 1);
         let rec = Recorder::start(create_take(&dir, fmt, 7).unwrap(), ring.clone()).unwrap();
+        let t0 = Instant::now();
         let fake = FakeInput::spawn(FakeSpec { tones: vec![440.0], ring_ms: None, stall_ms: 0 }, fmt, ring).unwrap();
-        std::thread::sleep(Duration::from_millis(1_200));
+        crate::mtrecord::wait_until("the take to hold at least 1 s of frames", Duration::from_secs(20), || rec.status().frames >= 48_000);
         fake.stop();
+        let elapsed = t0.elapsed().as_secs_f64();
         let take = rec.stop();
         assert_eq!(take.error, None);
         assert_eq!(take.dropped_frames, 0);
         let seconds = take.frames as f64 / 48_000.0;
-        assert!((1.0..1.6).contains(&seconds), "{seconds} s");
+        assert!(seconds >= 1.0 && seconds <= elapsed + 0.05, "{seconds} s in {elapsed:.3} s");
         let (_, _, _, data, _) = header_of(&take.path);
         assert_eq!(u64::from(data), take.frames * 3);
         let bytes = std::fs::read(&take.path).unwrap();

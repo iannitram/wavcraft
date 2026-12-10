@@ -260,11 +260,20 @@ mod tests {
         assert!((0..2000).all(|i| (out[0][i] - tb.channels[0][i]).abs() < 1e-4));
     }
 
+    fn wait_for_prefetch(ps: &PlaybackSession, frames: u64) {
+        crate::mtrecord::wait_until("read-ahead rings to fill", Duration::from_secs(20), || {
+            ps.readers.iter().all(|(id, (_, ra))| {
+                let chs = ps.session.pool.get_source(*id).map_or(0, |s| s.channels());
+                (0..chs).all(|ch| ra.prefetched_until(ch) >= frames)
+            })
+        });
+    }
+
     #[test]
     fn the_playback_session_plays_the_same_samples_through_read_ahead() {
         let mt = two_tone_session();
         let ps = PlaybackSession::new(&mt);
-        std::thread::sleep(Duration::from_millis(300)); // let the rings fill
+        wait_for_prefetch(&ps, 2048);
         let mut engine = MixEngine::new(48_000.0, 512);
         let mut out = vec![vec![0.0; 512]; 2];
         let mut got = Vec::new();
@@ -287,7 +296,7 @@ mod tests {
         let master = ps.session.master().unwrap();
         assert_eq!(master.mixer.volume_db, -144.0);
         assert_eq!(master.mixer.automation_mode, AutomationMode::Off);
-        std::thread::sleep(Duration::from_millis(300)); // let the rings fill
+        wait_for_prefetch(&ps, 512);
         let mut engine = MixEngine::new(48_000.0, 512);
         let mut out = vec![vec![1.0; 512]; 2];
         mark_audio_thread();
@@ -304,13 +313,17 @@ mod tests {
     #[test]
     fn the_silent_player_advances_in_real_time_and_stops() {
         let mt = two_tone_session();
-        let p = SilentPlayer::new(Arc::new(PlaybackSession::new(&mt)));
-        std::thread::sleep(Duration::from_millis(300));
+        let ps = Arc::new(PlaybackSession::new(&mt));
+        wait_for_prefetch(&ps, 24_000);
+        let p = SilentPlayer::new(ps);
+        let t0 = Instant::now();
         p.play(0);
-        std::thread::sleep(Duration::from_millis(500));
+        crate::mtrecord::wait_until("SilentPlayer to advance at least 0.3 s", Duration::from_secs(20), || p.position() >= 14_400);
         let at = p.position();
+        let elapsed = t0.elapsed().as_secs_f64();
         assert!(p.is_playing());
-        assert!((0.3..0.7).contains(&(at as f64 / 48_000.0)), "position {at}");
+        let secs = at as f64 / 48_000.0;
+        assert!(secs >= 0.3 && secs <= elapsed + 0.05, "position {at} ({secs:.3} s) in {elapsed:.3} s");
         p.stop();
         std::thread::sleep(Duration::from_millis(50));
         let held = p.position();

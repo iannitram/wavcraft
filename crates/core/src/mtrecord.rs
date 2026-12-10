@@ -777,14 +777,21 @@ mod tests {
         let w = TakeWriter::create(&plan.path, 1, 48_000).unwrap_or_else(|e| panic!("{e}"));
         let stop = AtomicBool::new(false);
         std::thread::scope(|s| {
+            let t0 = std::time::Instant::now();
             let h = s.spawn(|| run_fake(vec![(plan.clone(), w)], 48_000, &stop));
             let _stop_on_panic = StopOnDrop(&stop);
             // About 0.3 s of audio: wait until the take's header shows it, then stop.
             wait_until("the take to hold 9600 frames", Duration::from_secs(20), || readable_frames(&plan.path).is_some_and(|(_, _, f)| f >= 9_600));
             stop.store(true, Ordering::SeqCst);
             let out = h.join().unwrap_or_else(|_| panic!("thread"));
+            let max_frames = (t0.elapsed().as_secs_f64() * 48_000.0).ceil() as u64 + FAKE_BLOCK as u64;
             assert!(out.failures.is_empty());
-            assert!(out.written[0].frames >= 9_600 && out.written[0].frames <= 24_000, "about 0.3 s: {}", out.written[0].frames);
+            assert!(
+                out.written[0].frames >= 9_600 && out.written[0].frames <= max_frames,
+                "wrote {} frames in {:?} (max {max_frames})",
+                out.written[0].frames,
+                t0.elapsed(),
+            );
         });
         let _ = std::fs::remove_dir_all(&dir);
     }
