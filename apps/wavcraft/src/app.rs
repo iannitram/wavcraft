@@ -1030,6 +1030,16 @@ pub struct WaveApp {
     /// The width in pixels of the transcript lane as last laid out (L2.6); `TRANSCRIPT lane`
     /// reports it, and before the first drawing it is the waveform lane's default width.
     transcript_lane_width: u32,
+    /// The Transcript panel's search (L5.5): the query in the search box, set by `TRANSCRIPT find`
+    /// and by typing; its matches are highlighted and Next and Previous walk them.
+    transcript_query: String,
+    /// The index in the query's matches of the match the cursor is on (L5.5); `None` when no match
+    /// is chosen yet, so the first Next goes to the first match and the first Previous to the last.
+    transcript_find_row: Option<usize>,
+    /// Whether the Transcript panel's search box is open (Ctrl+F opens it).
+    transcript_search_open: bool,
+    /// Whether the search box takes the keyboard focus on the next frame that draws it (L5.5).
+    transcript_search_focus: bool,
     /// View › Time Display (kept in the settings file).
     time_format: TimeFormat,
     /// The open document's tempo and time signature (Bars and Beats).
@@ -1304,6 +1314,10 @@ impl WaveApp {
             transcript_tracked: false,
             transcript_current: None,
             transcript_lane_width: 800,
+            transcript_query: String::new(),
+            transcript_find_row: None,
+            transcript_search_open: false,
+            transcript_search_focus: false,
             raw_import: None,
             mix_paste: None,
             custom_fps_dialog: None,
@@ -1851,6 +1865,88 @@ impl WaveApp {
         let end = (range.end as usize).min(frames);
         self.selection = Selection { anchor: start, head: end };
         format!("OK selection={start}-{end}")
+    }
+
+    /// The L5.5 search: the query's matches in the open document's transcript, as word-index
+    /// ranges in [`wavcraft_core::transcript::search::find`]'s order. Empty with no file or no
+    /// transcript, so a cleared query highlights nothing.
+    fn transcript_matches(&self) -> Vec<Range<usize>> {
+        self.editor
+            .as_ref()
+            .and_then(|e| e.history.current().transcript())
+            .map_or_else(Vec::new, |t| wavcraft_core::transcript::search::find(t, &self.transcript_query))
+    }
+
+    /// Per word, whether it is in one of the query's matches (L5.5): what the Transcript panel
+    /// highlights.
+    fn transcript_matched(&self) -> Vec<bool> {
+        let words = self.editor.as_ref().map_or(0, |e| e.history.current().transcript().map_or(0, |t| t.words.len()));
+        let mut matched = vec![false; words];
+        for m in self.transcript_matches() {
+            for i in m {
+                if let Some(slot) = matched.get_mut(i) {
+                    *slot = true;
+                }
+            }
+        }
+        matched
+    }
+
+    /// The answer to `TRANSCRIPT find <text>` (L5.5): the query's match count, and the panel's
+    /// query set to it, so the matches are highlighted and the chosen match cleared (the first
+    /// Next goes to the first match, the first Previous to the last).
+    fn transcript_find(&mut self, query: &str) -> String {
+        if self.editor.is_none() {
+            return "ERR no file is open".to_string();
+        }
+        if self.editor.as_ref().and_then(|e| e.history.current().transcript()).is_none() {
+            return "ERR the document has no transcript".to_string();
+        }
+        let count = self
+            .editor
+            .as_ref()
+            .and_then(|e| e.history.current().transcript())
+            .map_or(0, |t| wavcraft_core::transcript::search::find(t, query).len());
+        self.transcript_query = query.to_string();
+        self.transcript_find_row = None;
+        format!("OK matches={count}")
+    }
+
+    /// `transcript.find_next` (`forward`) or `transcript.find_prev` (L5.5): put the cursor at the
+    /// next or previous match's first word's start. With no match chosen yet, Next goes to the
+    /// first match and Previous to the last; at either end the walk wraps.
+    fn transcript_find_nav(&mut self, forward: bool) -> Result<bool, String> {
+        let Some(transcript) = self.editor.as_ref().and_then(|e| e.history.current().transcript()).cloned() else {
+            return Err("the document has no transcript".to_string());
+        };
+        let matches = wavcraft_core::transcript::search::find(&transcript, &self.transcript_query);
+        if matches.is_empty() {
+            return Err("no matches to go to".to_string());
+        }
+        let target = match self.transcript_find_row {
+            None => {
+                if forward {
+                    0
+                } else {
+                    matches.len() - 1
+                }
+            }
+            Some(row) => {
+                let from = matches[row.min(matches.len() - 1)].start;
+                if forward {
+                    wavcraft_core::transcript::search::next_match(&matches, from).unwrap_or(0)
+                } else {
+                    wavcraft_core::transcript::search::prev_match(&matches, from).unwrap_or(matches.len() - 1)
+                }
+            }
+        };
+        let Some(word) = transcript.words.get(matches[target].start) else {
+            return Err("no matches to go to".to_string());
+        };
+        let frames = self.doc.as_ref().map_or(0, Document::frames);
+        self.selection = Selection::at((word.start as usize).min(frames));
+        self.transcript_find_row = Some(target);
+        Ok(false)
     }
 
     /// The open document's transcript as plain text (`srt` false) or SubRip subtitles (L5.6),
@@ -4796,10 +4892,23 @@ impl WaveApp {
                     ui.label("Run Transcribe to see the transcript.");
                     return;
                 };
+                // L5.5: the search box, opened by Ctrl+F, holding the query; typing in it starts a
+                // new search, so the chosen match is cleared.
+                if self.transcript_search_open {
+                    let focus = std::mem::take(&mut self.transcript_search_focus);
+                    let response = ui.text_edit_singleline(&mut self.transcript_query);
+                    if focus {
+                        response.request_focus();
+                    }
+                    if response.changed() {
+                        self.transcript_find_row = None;
+                    }
+                }
+                let matched = self.transcript_matched();
                 let current = self.transcript_current;
                 let (clicked, drag) = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| crate::transcript_panel::show_with_drag(ui, &transcript.words, current))
+                    .show(ui, |ui| crate::transcript_panel::show_with_matches(ui, &transcript.words, current, &matched))
                     .inner;
                 if let Some(index) = clicked {
                     let _ = self.control_request(&format!("TRANSCRIPT click {index}"), ui.ctx());
@@ -7398,6 +7507,16 @@ impl WaveApp {
             // f79: next to the file, as <name>_L.wav, <name>_R.wav (the menu and the control channel).
             ActionId::ExtractChannels => return self.start_extract(ctx).map(|()| false),
             ActionId::ExportRanges => return Err("Export Audio of Range Markers needs a folder: use the menu, or EXPORT_RANGES <folder>".to_string()),
+            // L5.5: the transcript search. Find opens the panel's search box and gives it the
+            // keyboard focus on the next frame; Next and Previous walk the query's matches, putting
+            // the cursor at each match's first word.
+            ActionId::TranscriptFind => {
+                self.transcript_search_open = true;
+                self.transcript_search_focus = true;
+                return Ok(false);
+            }
+            ActionId::TranscriptFindNext => return self.transcript_find_nav(true),
+            ActionId::TranscriptFindPrev => return self.transcript_find_nav(false),
             // L5.6: the transcript as text or SRT: a save dialog, then an atomic write.
             ActionId::TranscriptExportText | ActionId::TranscriptExportSrt => {
                 return self.export_transcript(id == ActionId::TranscriptExportSrt).map(|()| false);
@@ -10451,7 +10570,14 @@ impl WaveApp {
                     // and the word boxes the visible frames give it (L2.6). The width is the stored
                     // one, so the query works with no drawing yet.
                     "lane" => self.transcript_lane_reply(),
-                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|select <i> <j>|lane|export txt|srt <path>".to_string(),
+                    // `TRANSCRIPT find <text>` (L5.5): the query's match count, and the panel's
+                    // query set to it, so the matches are highlighted. The text runs to the line's
+                    // end, so a phrase can hold spaces.
+                    "find" => {
+                        let query = rest.trim().strip_prefix("find").map_or("", str::trim);
+                        self.transcript_find(query)
+                    }
+                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|select <i> <j>|lane|find <text>|export txt|srt <path>".to_string(),
                 }
             }
             "CHECK" => match rest.trim() {
@@ -17426,3 +17552,7 @@ mod pr4_parity_tests;
 #[cfg(test)]
 #[path = "s5_6_recovery_roots_tests.rs"]
 mod s5_6_recovery_roots_tests;
+
+#[cfg(test)]
+#[path = "l5_5_find_tests.rs"]
+mod l5_5_find_tests;
