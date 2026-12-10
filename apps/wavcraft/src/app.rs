@@ -4694,7 +4694,17 @@ impl WaveApp {
     /// The answer to `PANELS` and `PANEL …`: which panels are shown, then the zones.
     fn panels_report(&self) -> String {
         let kind = self.float_kind.map_or(String::new(), |k| format!(" float_window={k}"));
-        format!("OK {} levels={} {}{kind}", self.panels.report(), u8::from(self.meters.show_levels), self.layout.report(&self.panels))
+        // The Podcast face has no dock zones or floating panels: report the zones of a set with every
+        // movable panel hidden. The user's own set and layout stay as they are.
+        let mut docked = self.panels.clone();
+        let mut kind = kind;
+        if self.face == settings::Face::Podcast {
+            for p in panels::REGISTRY.iter().filter(|p| panels::is_movable(p.id)) {
+                docked.set(p.id, false);
+            }
+            kind.clear();
+        }
+        format!("OK {} levels={} {}{kind}", self.panels.report(), u8::from(self.meters.show_levels), self.layout.report(&docked))
     }
 
     /// The body of a docked panel.
@@ -4785,14 +4795,7 @@ impl WaveApp {
                 })
                 .sum();
             let tab_needed = labels_w + item_space * tabs.len().saturating_sub(1) as f32 + 20.0;
-            let body_needed = match front {
-                "rack" => 460.0,
-                "match" => 340.0,
-                "findings" | "transcript" => 320.0,
-                "playlist" => 280.0,
-                _ => 240.0,
-            };
-            let needed = tab_needed.max(body_needed);
+            let needed = tab_needed.max(panel_body_width(front));
             size.max(needed).min(max_w)
         } else {
             size
@@ -4842,6 +4845,19 @@ impl WaveApp {
         }
     }
 
+    /// The Podcast face's one panel beside the editor: the current step's own (none at Record and
+    /// Clean). It has no tab, menu or divider, and nothing about it is saved.
+    fn step_panel(&mut self, ui: &mut egui::Ui) {
+        let shown = faces::panels_shown(self.face, self.step);
+        let Some(&id) = shown.get(1) else { return };
+        egui::Panel::right("step-panel").resizable(false).exact_size(panel_body_width(id)).show(ui, |ui| {
+            ui.set_min_height(ui.available_height());
+            ui.strong(panels::by_id(id).map_or(id, |p| p.title));
+            ui.separator();
+            self.panel_body(id, ui);
+        });
+    }
+
     /// Two-pane workbench layout: menu bar, single compact toolbar (Waveform / Multitrack switcher,
     /// tools, quick theme & layout toggle), full-height two-pane left column (Files/History/Favorites
     /// over Markers/Properties/Effects Rack, no right dock), and full-width center column with
@@ -4849,6 +4865,8 @@ impl WaveApp {
     /// Selection/View bottom strip.
     fn ui_workbench(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        // The Podcast face draws the editor and the step's own panel only (M1.6).
+        let studio = self.face == settings::Face::Studio;
         let m = theme::metrics();
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         self.editor_screen_rect = None;
@@ -4861,7 +4879,7 @@ impl WaveApp {
         }
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
 
-        if self.meters.show_stats {
+        if studio && self.meters.show_stats {
             let target = self.editor.as_ref().map(|e| {
                 let state = e.history.current().clone();
                 let (range, scope) = if self.selection.is_empty() {
@@ -4885,7 +4903,7 @@ impl WaveApp {
         if let Some(shot) = &session_shot {
             self.sync_session_video(&shot.path, &ctx);
         }
-        if self.show_video && self.video.is_some() {
+        if studio && self.show_video && self.video.is_some() {
             let secs = if session_shot.is_some() { session_shot.as_ref().map(|s| s.movie_secs) } else { self.playhead_secs() };
             if let Some(v) = self.video.as_mut() {
                 if let Some(secs) = secs {
@@ -4894,7 +4912,7 @@ impl WaveApp {
                 egui::Panel::right("video").default_size(m.video_panel_width).show(ui, |ui| v.ui(ui));
             }
         }
-        if self.show_metadata {
+        if studio && self.show_metadata {
             egui::Panel::right("metadata").default_size(m.metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
         }
         self.new_session_dialog(&ctx);
@@ -4930,14 +4948,18 @@ impl WaveApp {
         let max_left_w = (total_w * 0.45).max(m.workbench_left_width).min((total_w - m.float_min_width).max(m.float_min_width));
         let gutter_stroke = Stroke::new(m.space_xs, theme::pal().well);
         let left_frame = egui::Frame::NONE.fill(ui.visuals().panel_fill).stroke(gutter_stroke).inner_margin(egui::Margin::symmetric(6, 4));
-        egui::Panel::left("workbench-left")
-            .frame(left_frame)
-            .resizable(true)
-            .default_size(m.workbench_left_width)
-            .size_range(min_left_w..=max_left_w)
-            .show(ui, |ui| {
-                self.workbench_left_panel(ui);
-            });
+        if studio {
+            egui::Panel::left("workbench-left")
+                .frame(left_frame)
+                .resizable(true)
+                .default_size(m.workbench_left_width)
+                .size_range(min_left_w..=max_left_w)
+                .show(ui, |ui| {
+                    self.workbench_left_panel(ui);
+                });
+        } else {
+            self.step_panel(ui);
+        }
 
         // Main center-right area: Editor/Mixer tabs at top, Transport + Levels/Selection at bottom.
         let panel_bg = egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::same(1));
@@ -4950,10 +4972,11 @@ impl WaveApp {
                     } else {
                         self.doc.as_ref().map_or_else(|| "Editor".to_string(), |d| format!("Editor: {}", d.name()))
                     };
-                    if workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Editor, &editor_title).clicked() {
+                    if workbench_tab(ui, !studio || self.workbench_center_tab == WorkbenchCenterTab::Editor, &editor_title).clicked() {
                         self.workbench_center_tab = WorkbenchCenterTab::Editor;
                     }
-                    if v1::offered(Feature::Multitrack)
+                    if studio
+                        && v1::offered(Feature::Multitrack)
                         && workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Mixer, "Mixer").clicked()
                     {
                         self.mtv.ensure_session();
@@ -4966,7 +4989,7 @@ impl WaveApp {
                 });
             });
 
-            if self.meters.show_levels {
+            if studio && self.meters.show_levels {
                 let outer_bottom = egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::same(0));
                 let pane_frame = egui::Frame::NONE
                     .fill(ui.visuals().panel_fill)
@@ -5008,7 +5031,7 @@ impl WaveApp {
             });
 
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(ui.visuals().panel_fill)).show(ui, |ui| {
-                if self.workbench_center_tab == WorkbenchCenterTab::Mixer && v1::offered(Feature::Multitrack) {
+                if studio && self.workbench_center_tab == WorkbenchCenterTab::Mixer && v1::offered(Feature::Multitrack) {
                     self.mixer.show(ui, self.mtv.mt.as_mut().map(|mt| &mut mt.session));
                     self.mtv.sync_live_playback();
                 } else if self.cdv.show {
@@ -5495,7 +5518,11 @@ impl WaveApp {
     /// has more than one (the viewport), else egui's in-window floating window (the same call
     /// falls back by itself). Closing the window docks the panel back where it came from.
     fn floating_windows(&mut self, ctx: &egui::Context) {
-        let floats: Vec<panels::Float> = self.layout.floats(&self.panels).into_iter().cloned().collect();
+        let mut floats: Vec<panels::Float> = self.layout.floats(&self.panels).into_iter().cloned().collect();
+        // The Podcast face draws no floating panel (M1.6); each keeps its place for Studio.
+        if self.face == settings::Face::Podcast {
+            floats.clear();
+        }
         let mut dock_back: Vec<String> = Vec::new();
         self.float_typing = false;
         self.float_other_focus = false;
@@ -13806,7 +13833,9 @@ impl WaveApp {
         if self.doc.is_none()
             || self.mtv.show
             || self.cdv.show
-            || (self.settings.layout_style == settings::LayoutStyle::Workbench && self.workbench_center_tab == WorkbenchCenterTab::Mixer)
+            || (self.face == settings::Face::Studio
+                && self.settings.layout_style == settings::LayoutStyle::Workbench
+                && self.workbench_center_tab == WorkbenchCenterTab::Mixer)
         {
             return;
         }
@@ -13909,6 +13938,10 @@ impl WaveApp {
     /// Whether an editor display (waveform, spectral) is drawn: shown, and not hidden by another
     /// panel being maximised.
     fn editor_shows(&self, id: &str) -> bool {
+        // The Podcast face always draws the waveform, whatever Studio has maximised or closed.
+        if self.face == settings::Face::Podcast {
+            return id == "waveform" || self.panels.is_shown(id);
+        }
         match self.layout.maximized(&self.panels) {
             Some(m) if !panels::is_movable(m) => m == id || m == panels::EDITOR,
             Some(_) => false,
@@ -15133,6 +15166,17 @@ impl WaveApp {
     }
 }
 
+/// The width a panel's body needs to show whole in a side column, in points.
+fn panel_body_width(id: &str) -> f32 {
+    match id {
+        "rack" => 460.0,
+        "match" => 340.0,
+        "findings" | "transcript" => 320.0,
+        "playlist" => 280.0,
+        _ => 240.0,
+    }
+}
+
 /// The ≡ button of a panel's header and its menu (A048); the id of the item clicked, if any.
 fn panel_menu_button(ui: &mut egui::Ui, maximized: bool, id: &str) -> Option<&'static str> {
     let mut chosen = None;
@@ -15445,7 +15489,8 @@ impl eframe::App for WaveApp {
             }
             self.mtv.drop_hover_pos = None;
         }
-        let dropped_on_files = self.settings.layout_style == settings::LayoutStyle::Workbench
+        let dropped_on_files = self.face == settings::Face::Studio
+            && self.settings.layout_style == settings::LayoutStyle::Workbench
             && self.workbench_left_top == WorkbenchLeftTop::Files
             && pointer_pos.is_some_and(|p| self.workbench_files_rect.is_some_and(|r| r.contains(p)));
         if let Some(sess_path) = dropped_all.iter().find(|p| wavcraft_core::sesx::is_session_path(p)).cloned()
@@ -15503,13 +15548,15 @@ impl eframe::App for WaveApp {
                 egui::Panel::top("step_bar").show(ui, |ui| self.step_bar(ui));
             }
             egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
-            if self.meters.show_levels {
+            // The Podcast face draws the editor and the step's own panel only (M1.6).
+            let studio = self.face == settings::Face::Studio;
+            if studio && self.meters.show_levels {
                 egui::Panel::bottom("levels").resizable(true).show(ui, |ui| {
                     self.input_strip(ui);
                     self.meters.panel(ui);
                 });
             }
-            if self.meters.show_stats {
+            if studio && self.meters.show_stats {
                 let target = self.editor.as_ref().map(|e| {
                     let state = e.history.current().clone();
                     let (range, scope) = if self.selection.is_empty() {
@@ -15537,7 +15584,7 @@ impl eframe::App for WaveApp {
             if let Some(shot) = &session_shot {
                 self.sync_session_video(&shot.path, &ctx);
             }
-            if self.show_video && self.video.is_some() {
+            if studio && self.show_video && self.video.is_some() {
                 let secs = if session_shot.is_some() { session_shot.as_ref().map(|s| s.movie_secs) } else { self.playhead_secs() };
                 if let Some(v) = self.video.as_mut() {
                     if let Some(secs) = secs {
@@ -15546,14 +15593,16 @@ impl eframe::App for WaveApp {
                     egui::Panel::right("video").default_size(theme::metrics().video_panel_width).show(ui, |ui| v.ui(ui));
                 }
             }
-            if self.show_metadata {
-                egui::Panel::right("metadata").default_size(theme::metrics().metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
-            }
-            if self.show_mixer && v1::offered(Feature::Multitrack) {
-                egui::Panel::bottom("mixer")
-                    .resizable(true)
-                    .default_size(theme::metrics().mixer_panel_height)
-                    .show(ui, |ui| self.mixer.show(ui, self.mtv.mt.as_mut().map(|m| &mut m.session)));
+            if studio {
+                if self.show_metadata {
+                    egui::Panel::right("metadata").default_size(theme::metrics().metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
+                }
+                if self.show_mixer && v1::offered(Feature::Multitrack) {
+                    egui::Panel::bottom("mixer")
+                        .resizable(true)
+                        .default_size(theme::metrics().mixer_panel_height)
+                        .show(ui, |ui| self.mixer.show(ui, self.mtv.mt.as_mut().map(|m| &mut m.session)));
+                }
             }
             self.new_session_dialog(&ctx);
             self.mtv.props_ui(&ctx);
@@ -15578,7 +15627,7 @@ impl eframe::App for WaveApp {
             self.tab_rects.clear();
             self.zone_rects.clear();
             self.hover_next = None;
-            let maximized = self.layout.maximized(&self.panels).filter(|id| panels::is_movable(id)).map(String::from);
+            let maximized = self.layout.maximized(&self.panels).filter(|id| studio && panels::is_movable(id)).map(String::from);
             if let Some(id) = maximized {
                 // One docked panel fills the window; the tab strips are not drawn.
                 egui::CentralPanel::default().show(ui, |ui| {
@@ -15595,7 +15644,9 @@ impl eframe::App for WaveApp {
                     }
                 });
             } else {
-                if self.layout.maximized(&self.panels).is_none() {
+                if !studio {
+                    self.step_panel(ui);
+                } else if self.layout.maximized(&self.panels).is_none() {
                     self.dock_zone(ui, DockSide::Left);
                     self.dock_zone(ui, DockSide::Right);
                     self.dock_zone(ui, DockSide::Bottom);
@@ -15666,7 +15717,7 @@ impl eframe::App for WaveApp {
         self.metadata_display_dialog(&ctx);
         self.batch.ui(&ctx);
         self.draw_hud(&ctx);
-        {
+        if self.face == settings::Face::Studio {
             let current = self.editor.as_ref().map(|e| e.history.current().clone());
             let scope = (!self.selection.is_empty()).then(|| self.selection_range());
             let (scan, nav) = self.stats.ui(&ctx, current.as_ref(), scope);
@@ -15681,7 +15732,8 @@ impl eframe::App for WaveApp {
             }
         }
         self.dock_drag(&ctx);
-        self.hover = self.hover_next;
+        // No panel is under the pointer in the Podcast face, so Ctrl+W cannot close a Studio panel.
+        self.hover = self.hover_next.filter(|_| self.face == settings::Face::Studio);
         if self.layout_dirty && !ctx.input(|i| i.pointer.any_down()) {
             self.save_panels();
         }
