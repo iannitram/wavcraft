@@ -25,6 +25,9 @@
 //! - `TRANSCRIPT run|cancel|state|click <i>` → start/cancel transcription; state reports `running=<0|1> words=<n> [first=<start>-<end>] [current=<i|->]` (`current` is the word under the playhead, `-` in a gap, left out until the first frame has tracked it); click puts the cursor at the start of word `<i>` and leaves playback alone
 //! - `TRANSCRIPT export txt|srt <path>` → write the document's transcript as plain text or SubRip subtitles to `path`, atomically (L5.6)
 //! - `CHECK run|cancel|state|list|click <row>|verify <mp3>` → start/cancel Episode Check; state reports `running=<0|1> progress=<0-100> findings=<n> stale=<0|1>`; list gives one `i,kind,start,end` row per finding; click selects and plays that row's range; verify measures an exported MP3's integrated loudness and true peak and reports whether it passes
+//! - `FILLERS list|remove all|<i,j>|shorten <ms>` → `OK fillers=<n> pauses=<n>` / `OK removed=<n>` /
+//!   `OK removed_frames=<n>` (the open transcript's fillers and 1.5 s+ pauses; Remove Fillers and
+//!   Shorten Pauses each one undo step; indices are 0-based into the filler list)
 //! - `PARAM <amplify.db|normalize.db> <number>` → `OK` (amplify.db: the gain Effects › Amplify uses; normalize.db: only the internal one-shot `ActionId::Normalize`, which has no action name or menu entry; Effects › Normalize is the registry effect: `EFFECT normalize unit=dB db=<n>`)
 //! - `KEY <chord>` (`Ctrl+Z`, `Cmd+Shift+Z`, `Space`, `F3`; Ctrl and Cmd mean the same) → `OK command=<name> selection=<a>-<b> changed=<0|1>` (runs what the shortcut table binds the chord to, as the key would; `ERR` when none)
 //! - `ACTION window.toggle.<panel>` (also `window.show.<panel>`, `window.hide.<panel>`; ids in `wavcraft_core::panels::REGISTRY`) → `OK selection=<a>-<b> changed=0 <panel>=<0|1> …`
