@@ -9,6 +9,16 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use wavcraft_core::DocState;
 use wavcraft_core::transcript::{FakeEngine, Transcript, transcribe};
 
+/// The user-facing status a scan shows when it cannot start. `feature_compiled` says whether the
+/// `whisper` feature was built in.
+pub fn unavailable_status(feature_compiled: bool) -> &'static str {
+    if feature_compiled {
+        "Transcription needs its speech model; download the whisper base model to enable it."
+    } else {
+        "Transcription is not available in this build; rebuild with the whisper feature to enable it."
+    }
+}
+
 /// Progress is kept in thousandths.
 const STEPS: u32 = 1000;
 
@@ -51,7 +61,7 @@ impl TranscriptRun {
                 let mut engine = FakeEngine;
                 transcribe(&s, &mut engine, &c, &mut report).map_err(|e| e.to_string())
             } else {
-                Err("no speech engine available; set WAVCRAFT_FAKE_SPEECH=1".to_string())
+                Err(unavailable_status(cfg!(feature = "whisper")).to_string())
             };
             let _ = tx.send(out);
             ctx.request_repaint();
