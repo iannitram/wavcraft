@@ -1,8 +1,10 @@
-//! Effect dialog bodies laid out in Audition's style: Amplify, Analog Delay, Channel Mixer,
-//! Chorus, DeEsser, Delay, Dynamics, Echo, Graphic Equalizer, Flanger, Notch Filter, Phaser,
-//! Pitch Shifter, Speech Volume Leveler and Normalize, plus a styled generic body for every other
-//! effect (dim right-aligned labels, tick-labelled sliders, blue values). The shared frame is in
-//! [`crate::effect_frame`].
+//! The bodies of the effect dialogs, each laid out after the matching Audition 2025 dialog
+//! (recorded 2026-12-09): Amplify, Analog Delay, Channel Mixer, Chorus, Chorus/Flanger, DeEsser,
+//! Delay, Dynamics, Dynamics Processing, Echo, Flanger, Graphic Equalizer, Guitar Suite, Hard
+//! Limiter, Multiband Compressor, Notch Filter, Phaser, Pitch Shifter, Scientific Filter,
+//! Single-band Compressor, Speech Volume Leveler, Stereo Expander, Tube-modeled Compressor and
+//! Normalize, plus an Audition-styled body for every other effect (dim right-aligned labels,
+//! tick-labelled sliders, blue values). The frame around them is [`crate::effect_frame`].
 //!
 //! Controls Audition has and WavCraft's effect does not (the Pitch Shifter's precision and
 //! splicing, the DeEsser's live gain-reduction meter) are drawn greyed out, as Audition greys out
@@ -19,12 +21,22 @@ const LABEL_W: f32 = 118.0;
 /// Height of the DeEsser's spectrum graph, and the Graphic Equalizer's band sliders.
 const GRAPH_H: f32 = 200.0;
 const BAND_H: f32 = 150.0;
+/// Indent of the check boxes and radio buttons under a column of slider rows.
+const CHECK_INDENT: f32 = 158.0;
+/// Room around Dynamics Processing's transfer graph for its scale.
+const TRANSFER_MARGIN: f32 = 30.0;
+/// Side of Dynamics Processing's transfer graph.
+const TRANSFER_SIDE: f32 = 260.0;
+/// Width of each word under the Stereo Expander sliders (Left, Center, Right): a third of a slider.
+const SCALE_WORD_W: f32 = SLIDER_W / 3.0;
 
 /// What a body keeps while its dialog is open.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BodyState {
     /// Channel Mixer: the output channel tab (0 L, 1 R).
     pub mixer_tab: usize,
+    /// Dynamics Processing: the tab (0 Dynamics, 1 Settings).
+    pub dynproc_tab: usize,
 }
 
 /// Draw the body for `effect_id`: a custom one where Audition's layout is known, else the
@@ -45,6 +57,16 @@ pub fn body(ui: &mut Ui, effect_id: &str, descs: &[ParamDesc], values: &mut [f64
         "chorus" => chorus(ui, values),
         "flanger" => flanger(ui, values),
         "phaser" => phaser(ui, values),
+        "guitar_suite" => guitar_suite(ui, values),
+        "chorus_flanger" => chorus_flanger(ui, values),
+        "hard_limiter" => hard_limiter(ui, values),
+        "single_band_compressor" => single_band_compressor(ui, values),
+        "tube_compressor" => tube_compressor(ui, values),
+        "multiband_compressor" => multiband_compressor(ui, values),
+        "dynamics_processing" => dynamics_processing(ui, values, state),
+        "stereo_expander" => stereo_expander(ui, values),
+        "graphic_phase_shifter" => graphic_phase_shifter(ui, values),
+        "scientific_filter" => scientific_filter(ui, values),
         _ => generic(ui, descs, values),
     }
 }
@@ -719,6 +741,79 @@ fn phaser(ui: &mut Ui, v: &mut [f64]) {
     slider_row(ui, "Output Gain:", W, &mut v[GAIN], -18.0..=6.0, &[-18.0, -15.0, -10.0, -5.0, 0.0, 5.0], "dB", 1);
 }
 
+/// Guitar Suite: Compressor and Filter on the left, Distortion, Amplifier and Mix on the right,
+/// each box with its Bypass.
+fn guitar_suite(ui: &mut Ui, v: &mut [f64]) {
+    use wavcraft_core::effects::guitar_suite::*;
+    const W: f32 = 80.0;
+    let pct = [0.0, 20.0, 40.0, 60.0, 80.0, 100.0];
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            group(ui, "Compressor", |ui| {
+                slider_row(ui, "Amount:", W, &mut v[COMP_AMOUNT], 0.0..=100.0, &pct, "%", 0);
+                toggle(ui, &mut v[COMP_BYPASS], "Bypass");
+            });
+            group(ui, "Filter", |ui| {
+                ui.horizontal(|ui| {
+                    row_label(ui, "Filter:", W);
+                    choice_menu(ui, "gs_filter", &mut v[FILTER], &FILTERS);
+                });
+                ui.horizontal(|ui| {
+                    row_label(ui, "Type:", W);
+                    choice_menu(ui, "gs_filter_type", &mut v[FILTER_TYPE], &FILTER_TYPES);
+                });
+                ui.horizontal(|ui| {
+                    row_label(ui, "Frequency:", W);
+                    tick_slider(ui, &mut v[FILTER_FREQ], 20.0..=20_000.0, &[20.0, 200.0, 2000.0, 20_000.0], SLIDER_W, true);
+                    value_field(ui, &mut v[FILTER_FREQ], 20.0..=20_000.0, "Hz", 0);
+                });
+                slider_row(ui, "Resonance:", W, &mut v[FILTER_RES], 0.0..=100.0, &pct, "%", 0);
+                toggle(ui, &mut v[FILTER_BYPASS], "Bypass");
+            });
+        });
+        ui.vertical(|ui| {
+            group(ui, "Distortion", |ui| {
+                ui.horizontal(|ui| {
+                    row_label(ui, "Type:", W);
+                    choice_menu(ui, "gs_dist", &mut v[DIST_TYPE], &DISTORTIONS);
+                });
+                slider_row(ui, "Amount:", W, &mut v[DIST_AMOUNT], 0.0..=100.0, &pct, "%", 0);
+                toggle(ui, &mut v[DIST_BYPASS], "Bypass");
+            });
+            group(ui, "Amplifier", |ui| {
+                ui.horizontal(|ui| {
+                    row_label(ui, "Box:", W);
+                    choice_menu(ui, "gs_box", &mut v[BOX], &BOXES);
+                });
+                toggle(ui, &mut v[BOX_BYPASS], "Bypass");
+            });
+            group(ui, "Mix", |ui| {
+                slider_row(ui, "Amount:", W, &mut v[MIX], 0.0..=100.0, &pct, "%", 0);
+            });
+        });
+    });
+}
+
+/// Chorus/Flanger: Mode, then Speed, Width, Intensity and Transience.
+fn chorus_flanger(ui: &mut Ui, v: &mut [f64]) {
+    use wavcraft_core::effects::chorus_flanger::*;
+    const W: f32 = 80.0;
+    let pct = [0.0, 20.0, 40.0, 60.0, 80.0, 100.0];
+    ui.horizontal(|ui| {
+        row_label(ui, "Mode:", W + 40.0);
+        if ui.radio(v[MODE] < 0.5, "Chorus").clicked() {
+            v[MODE] = 0.0;
+        }
+        if ui.radio(v[MODE] >= 0.5, "Flanger").clicked() {
+            v[MODE] = 1.0;
+        }
+    });
+    slider_row(ui, "Speed:", W, &mut v[SPEED], 0.0..=10.0, &[0.0, 2.0, 4.0, 6.0, 8.0, 10.0], "Hz", 1);
+    slider_row(ui, "Width:", W, &mut v[WIDTH], 0.0..=100.0, &pct, "%", 0);
+    slider_row(ui, "Intensity:", W, &mut v[INTENSITY], 0.0..=100.0, &pct, "%", 0);
+    slider_row(ui, "Transience:", W, &mut v[TRANSIENCE], 0.0..=100.0, &pct, "%", 0);
+}
+
 /// Audition's Normalize dialog (a process effect: no presets, no preview): Normalize To with %
 /// or dB, Normalize All Channels Equally and DC Bias Adjust.
 pub fn normalize(ui: &mut Ui, v: &mut [f64]) {
@@ -824,6 +919,345 @@ fn generic(ui: &mut Ui, descs: &[ParamDesc], values: &mut [f64]) {
                 }
             }
         }
+    });
+}
+
+/// Hard Limiter: Peak / True Peak, Maximum Amplitude, Input Boost, Look-Ahead Time, Release Time
+/// and Link Channels.
+fn hard_limiter(ui: &mut Ui, v: &mut [f64]) {
+    use wavcraft_core::effects::compressors::limiter::{BOOST_DB, LINK, LOOKAHEAD, MAX_DB, MODE, RELEASE};
+    ui.horizontal(|ui| {
+        ui.add_space(CHECK_INDENT);
+        ui.radio_value(&mut v[MODE], 0.0, "Peak");
+        ui.radio_value(&mut v[MODE], 1.0, "True Peak");
+    });
+    slider_row(ui, "Maximum Amplitude:", LABEL_W, &mut v[MAX_DB], -100.0..=0.0, &[-100.0, -80.0, -60.0, -40.0, -20.0, 0.0], "dB", 1);
+    slider_row(ui, "Input Boost:", LABEL_W, &mut v[BOOST_DB], -100.0..=50.0, &[-100.0, -50.0, 0.0, 50.0], "dB", 1);
+    slider_row(ui, "Look-Ahead Time:", LABEL_W, &mut v[LOOKAHEAD], 1.0..=20.0, &[6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0], "ms", 0);
+    slider_row(ui, "Release Time:", LABEL_W, &mut v[RELEASE], 10.0..=200.0, &[50.0, 100.0, 150.0, 200.0], "ms", 0);
+    ui.horizontal(|ui| {
+        ui.add_space(CHECK_INDENT);
+        toggle(ui, &mut v[LINK], "Link Channels");
+    });
+}
+
+/// Single-band Compressor: Threshold, Ratio, Attack, Release and Output Gain sliders. The
+/// Tube-modeled Compressor's dialog has the same controls as value fields beside its meters.
+fn single_band_compressor(ui: &mut Ui, v: &mut [f64]) {
+    use wavcraft_core::effects::compressors::comp::{ATTACK, GAIN, RATIO, RELEASE, THRESHOLD};
+    slider_row(ui, "Threshold:", LABEL_W, &mut v[THRESHOLD], -60.0..=0.0, &[-60.0, -50.0, -40.0, -30.0, -20.0, -10.0, 0.0], "dB", 1);
+    slider_row(ui, "Ratio:", LABEL_W, &mut v[RATIO], 1.0..=30.0, &[5.0, 10.0, 15.0, 20.0, 25.0, 30.0], "x:1", 1);
+    slider_row(ui, "Attack:", LABEL_W, &mut v[ATTACK], 0.0..=500.0, &[0.0, 100.0, 200.0, 300.0, 400.0, 500.0], "ms", 1);
+    slider_row(ui, "Release:", LABEL_W, &mut v[RELEASE], 0.0..=5000.0, &[0.0, 1000.0, 2000.0, 3000.0, 4000.0, 5000.0], "ms", 1);
+    slider_row(ui, "Output Gain:", LABEL_W, &mut v[GAIN], -30.0..=30.0, &[-30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0], "dB", 1);
+}
+
+fn tube_compressor(ui: &mut Ui, v: &mut [f64]) {
+    use wavcraft_core::effects::compressors::comp::{ATTACK, GAIN, RATIO, RELEASE, THRESHOLD};
+    group(ui, "", |ui| {
+        for (label, i, range, unit) in [
+            ("Threshold:", THRESHOLD, -60.0..=0.0, "dB"),
+            ("Output Gain:", GAIN, -30.0..=30.0, "dB"),
+            ("Ratio:", RATIO, 1.0..=30.0, "x:1"),
+            ("Attack:", ATTACK, 0.0..=500.0, "ms"),
+            ("Release:", RELEASE, 0.0..=5000.0, "ms"),
+        ] {
+            ui.horizontal(|ui| {
+                row_label(ui, label, LABEL_W);
+                value_field(ui, &mut v[i], range, unit, 1);
+            });
+        }
+    });
+}
+
+/// Multiband Compressor: the crossovers, four band columns (S and B, Thresh, Gain, Ratio, Attack,
+/// Release), the Limiter box, Output Gain and the Options.
+fn multiband_compressor(ui: &mut Ui, v: &mut [f64]) {
+    use wavcraft_core::effects::compressors::multiband as mb;
+    ui.horizontal(|ui| {
+        ui.label("Crossover:");
+        for (label, i) in [("Low:", mb::LOW), ("Mid:", mb::MID), ("High:", mb::HIGH)] {
+            row_label(ui, label, 36.0);
+            value_field(ui, &mut v[i], 20.0..=22_000.0, "Hz", 0);
+        }
+    });
+    ui.horizontal_top(|ui| {
+        for b in 0..4 {
+            let at = mb::BAND + b * mb::STRIDE;
+            group(ui, &format!("Band {}", b + 1), |ui| {
+                ui.horizontal(|ui| {
+                    toggle(ui, &mut v[at + 5], "S");
+                    toggle(ui, &mut v[at + 6], "B");
+                });
+                for (label, k, range, unit) in [
+                    ("Thresh:", 0, -60.0..=0.0, "dB"),
+                    ("Gain:", 1, -18.0..=18.0, "dB"),
+                    ("Ratio:", 2, 1.0..=30.0, ":1"),
+                    ("Attack:", 3, 0.0..=500.0, "ms"),
+                    ("Release:", 4, 0.0..=5000.0, "ms"),
+                ] {
+                    ui.horizontal(|ui| {
+                        row_label(ui, label, 50.0);
+                        value_field(ui, &mut v[at + k], range, unit, 1);
+                    });
+                }
+            });
+        }
+        ui.vertical(|ui| {
+            group(ui, "Output Gain", |ui| {
+                value_field(ui, &mut v[mb::OUTPUT_GAIN], -18.0..=18.0, "dB", 1);
+            });
+            group(ui, "Limiter", |ui| {
+                toggle(ui, &mut v[mb::LIMIT_BYPASS], "B");
+                for (label, i, range, unit) in [
+                    ("Thresh:", mb::LIMIT_THRESHOLD, -60.0..=0.0, "dB"),
+                    ("Margin:", mb::LIMIT_MARGIN, -60.0..=0.0, "dB"),
+                    ("Attack:", mb::LIMIT_ATTACK, 0.0..=500.0, "ms"),
+                    ("Release:", mb::LIMIT_RELEASE, 0.0..=5000.0, "ms"),
+                ] {
+                    ui.horizontal(|ui| {
+                        row_label(ui, label, 50.0);
+                        value_field(ui, &mut v[i], range, unit, 1);
+                    });
+                }
+            });
+            group(ui, "Options", |ui| {
+                toggle(ui, &mut v[mb::SPECTRUM_INPUT], "Spectrum on Input");
+                toggle(ui, &mut v[mb::BRICKWALL], "Brickwall Limiter");
+                toggle(ui, &mut v[mb::LINK_BANDS], "Link Band Controls");
+            });
+        });
+    });
+}
+
+/// Dynamics Processing: a Dynamics tab (the transfer graph, Spline Curves, Make-Up Gain and the
+/// segment table) and a Settings tab (General, Level Detector, Gain Processor, Band Limiting).
+fn dynamics_processing(ui: &mut Ui, v: &mut [f64], state: &mut BodyState) {
+    use wavcraft_core::effects::compressors::{Curve, dynproc as dp};
+    let pal = theme::pal();
+    ui.horizontal(|ui| {
+        for (t, name) in ["Dynamics", "Settings"].iter().enumerate() {
+            if ui.selectable_label(state.dynproc_tab == t, *name).clicked() {
+                state.dynproc_tab = t;
+            }
+        }
+    });
+    if state.dynproc_tab == 1 {
+        group(ui, "General", |ui| {
+            slider_row(ui, "Look-Ahead Time:", LABEL_W, &mut v[dp::LOOKAHEAD], 0.0..=500.0, &[0.0, 100.0, 200.0, 300.0, 400.0, 500.0], "ms", 0);
+            ui.horizontal(|ui| {
+                ui.add_space(LABEL_W);
+                toggle(ui, &mut v[dp::NOISE_GATING], "Noise Gating (if expanding more than 50:1)");
+            });
+        });
+        group(ui, "Level Detector", |ui| {
+            slider_row(ui, "Input Gain:", LABEL_W, &mut v[dp::INPUT_GAIN], -40.0..=40.0, &[-40.0, -20.0, 0.0, 20.0, 40.0], "dB", 0);
+            slider_row(ui, "Attack Time:", LABEL_W, &mut v[dp::LD_ATTACK], 0.0..=500.0, &[0.0, 100.0, 200.0, 300.0, 400.0, 500.0], "ms", 0);
+            slider_row(ui, "Release Time:", LABEL_W, &mut v[dp::LD_RELEASE], 0.0..=2000.0, &[0.0, 500.0, 1000.0, 1500.0, 2000.0], "ms", 0);
+            ui.horizontal(|ui| {
+                ui.add_space(LABEL_W);
+                ui.radio_value(&mut v[dp::DETECTOR], 0.0, "Peak");
+                ui.radio_value(&mut v[dp::DETECTOR], 1.0, "RMS");
+            });
+        });
+        group(ui, "Gain Processor", |ui| {
+            slider_row(ui, "Output Gain:", LABEL_W, &mut v[dp::OUTPUT_GAIN], -40.0..=40.0, &[-40.0, -20.0, 0.0, 20.0, 40.0], "dB", 0);
+            slider_row(ui, "Attack Time:", LABEL_W, &mut v[dp::GP_ATTACK], 0.0..=500.0, &[0.0, 100.0, 200.0, 300.0, 400.0, 500.0], "ms", 0);
+            slider_row(ui, "Release Time:", LABEL_W, &mut v[dp::GP_RELEASE], 0.0..=2000.0, &[0.0, 500.0, 1000.0, 1500.0, 2000.0], "ms", 0);
+            ui.horizontal(|ui| {
+                ui.add_space(LABEL_W);
+                toggle(ui, &mut v[dp::LINK], "Link Channels");
+            });
+        });
+        group(ui, "Band Limiting", |ui| {
+            for (label, i) in [("Low Cutoff:", dp::LOW_CUT), ("High Cutoff:", dp::HIGH_CUT)] {
+                ui.horizontal(|ui| {
+                    row_label(ui, label, LABEL_W);
+                    tick_slider(ui, &mut v[i], 20.0..=24_000.0, &[20.0, 200.0, 2000.0, 20_000.0], SLIDER_W, true);
+                    value_field(ui, &mut v[i], 20.0..=24_000.0, "Hz", 0);
+                });
+            }
+        });
+        return;
+    }
+    // The transfer graph: input dB across, output dB up, both -100 to 0.
+    let curve = Curve::from_params(v);
+    let side = TRANSFER_SIDE;
+    let (rect, _) = ui.allocate_exact_size(vec2(side + TRANSFER_MARGIN, side + TRANSFER_MARGIN), Sense::hover());
+    let plot = Rect::from_min_size(rect.min, vec2(side, side));
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(plot, 0.0, pal.black);
+    let at = |x_db: f64, y_db: f64| {
+        pos2(plot.left() + plot.width() * ((x_db + 100.0) / 100.0) as f32, plot.top() + plot.height() * (-y_db / 100.0).clamp(0.0, 1.0) as f32)
+    };
+    for k in 0..=10 {
+        let d = -10.0 * k as f64;
+        painter.line_segment([at(d, 0.0), at(d, -100.0)], Stroke::new(1.0, pal.grid));
+        painter.line_segment([at(-100.0, d), at(0.0, d)], Stroke::new(1.0, pal.grid));
+        painter.text(
+            at(0.0, d) + vec2(theme::metrics().space_s, 0.0),
+            Align2::LEFT_CENTER,
+            tick_text(d),
+            FontId::proportional(theme::metrics().text_9),
+            pal.text_dim,
+        );
+    }
+    painter.line_segment([at(-100.0, -100.0), at(0.0, 0.0)], Stroke::new(1.0, pal.hairline));
+    let pts: Vec<_> = (0..=side as usize)
+        .map(|k| {
+            let x = -100.0 + 100.0 * k as f64 / f64::from(side);
+            at(x, curve.out_db(x).max(-100.0))
+        })
+        .collect();
+    painter.add(egui::Shape::line(pts, Stroke::new(1.5, pal.ok)));
+    ui.horizontal(|ui| {
+        toggle(ui, &mut v[dp::SPLINE], "Spline Curves");
+        row_label(ui, "Make-Up Gain:", 90.0);
+        value_field(ui, &mut v[dp::MAKEUP], -40.0..=40.0, "dB", 1);
+        row_label(ui, "Thresholds:", 70.0);
+        count_menu(ui, "dynproc_points", &mut v[dp::POINTS], 1, 4);
+    });
+    let n = v[dp::POINTS].round().clamp(1.0, 4.0) as usize;
+    egui::Grid::new("dynproc_segments").striped(true).show(ui, |ui| {
+        for h in ["Segment", "Ratio", "Type", "Threshold"] {
+            ui.label(egui::RichText::new(h).color(pal.text_dim));
+        }
+        ui.end_row();
+        for s in 0..=n {
+            ui.label(format!("{}", s + 1));
+            let ti = dp::SEGMENT + 2 * s;
+            value_field(ui, &mut v[ti + 1], 1.0..=dp::INFINITE, ":1", 2);
+            choice_menu(ui, &format!("dynproc_type_{s}"), &mut v[ti], &["Neutral", "Compressor", "Expander"]);
+            let (word, k) = if s == 0 { ("Above", 0) } else { ("Below", s - 1) };
+            ui.horizontal(|ui| {
+                ui.label(word);
+                value_field(ui, &mut v[dp::THRESHOLD + k], -100.0..=0.0, "dB", 2);
+            });
+            ui.end_row();
+        }
+    });
+}
+
+/// Stereo Expander: Center Channel Pan (Left, Center, Right) and Stereo Expand (Narrow, Normal,
+/// Wide).
+fn stereo_expander(ui: &mut Ui, v: &mut [f64]) {
+    use wavcraft_core::effects::stereo_expander::{EXPAND, PAN};
+    let pal = theme::pal();
+    slider_row(ui, "Center Channel Pan:", LABEL_W, &mut v[PAN], -100.0..=100.0, &[-100.0, -50.0, 0.0, 50.0, 100.0], "", 0);
+    ui.horizontal(|ui| {
+        ui.add_space(LABEL_W);
+        for w in ["Left", "Center", "Right"] {
+            ui.add_sized(vec2(SCALE_WORD_W, theme::metrics().text_9), egui::Label::new(egui::RichText::new(w).color(pal.text_dim)));
+        }
+    });
+    slider_row(ui, "Stereo Expand:", LABEL_W, &mut v[EXPAND], 0.0..=300.0, &[0.0, 50.0, 100.0, 150.0, 200.0, 250.0, 300.0], "%", 0);
+    ui.horizontal(|ui| {
+        ui.add_space(LABEL_W);
+        for w in ["Narrow", "Normal", "Wide"] {
+            ui.add_sized(vec2(SCALE_WORD_W, theme::metrics().text_9), egui::Label::new(egui::RichText::new(w).color(pal.text_dim)));
+        }
+    });
+}
+
+/// Graphic Phase Shifter: the phase curve over frequency, Spline Curves, Frequency Scale, Range,
+/// Channel and FFT Size, then the points as Frequency and Phase rows.
+fn graphic_phase_shifter(ui: &mut Ui, v: &mut [f64]) {
+    use wavcraft_core::effects::graphic_phase_shifter::{CHANNEL, COUNT, FFT_SIZE, MAX_POINTS, POINTS, PhaseCurve, RANGE, SCALE, SPLINE};
+    let m = theme::metrics();
+    let range = if v[RANGE] >= 0.5 { 360.0 } else { 180.0 };
+    let curve = PhaseCurve::from_params(v);
+    response_graph(ui, range, -range, range / 4.0, |hz| curve.at(hz));
+    ui.add_space(m.space_6);
+    ui.horizontal(|ui| {
+        toggle(ui, &mut v[SPLINE], "Spline Curves");
+    });
+    ui.horizontal(|ui| {
+        row_label(ui, "Frequency Scale:", LABEL_W);
+        ui.radio_value(&mut v[SCALE], 0.0, "Linear");
+        ui.radio_value(&mut v[SCALE], 1.0, "Logarithmic");
+    });
+    ui.horizontal(|ui| {
+        row_label(ui, "Range:", LABEL_W);
+        ui.radio_value(&mut v[RANGE], 0.0, "180\u{b0}");
+        ui.radio_value(&mut v[RANGE], 1.0, "360\u{b0}");
+    });
+    ui.horizontal(|ui| {
+        row_label(ui, "Channel:", LABEL_W);
+        choice_menu(ui, "gps_channel", &mut v[CHANNEL], &["Both", "Left", "Right"]);
+    });
+    ui.horizontal(|ui| {
+        row_label(ui, "FFT Size:", LABEL_W);
+        choice_menu(ui, "gps_fft", &mut v[FFT_SIZE], &["4096", "8192", "16384", "32768"]);
+    });
+    group(ui, "Points", |ui| {
+        ui.horizontal(|ui| {
+            row_label(ui, "Points:", LABEL_W);
+            count_menu(ui, "gps_points", &mut v[COUNT], 2, MAX_POINTS);
+        });
+        let n = (v[COUNT].round() as usize).clamp(2, MAX_POINTS);
+        egui::ScrollArea::vertical().max_height(BAND_H).show(ui, |ui| {
+            for k in 0..n {
+                ui.horizontal(|ui| {
+                    row_label(ui, &format!("{}:", k + 1), LABEL_W);
+                    value_field(ui, &mut v[POINTS + 2 * k], 0.0..=24_000.0, "Hz", 2);
+                    value_field(ui, &mut v[POINTS + 2 * k + 1], -range..=range, "\u{b0}", 2);
+                });
+            }
+        });
+    });
+}
+
+/// Scientific Filter: the frequency response graph, Types, Modes and Gain, then Cutoff and High
+/// Cutoff, Order or Transition Bandwidth, Stop Attn and Pass ripple.
+fn scientific_filter(ui: &mut Ui, v: &mut [f64]) {
+    use wavcraft_core::effects::scientific_filter::{
+        BY_TRANSITION, CUTOFF, Design, GAIN, HIGH_CUTOFF, HIGH_WIDTH, MODE, ORDER, PASS_RIPPLE, STOP_ATTN, TRANSITION, TYPE,
+    };
+    let m = theme::metrics();
+    let design = Design::new(v, 48_000.0);
+    response_graph(ui, 5.0, -45.0, 5.0, |hz| design.response_db(hz, 48_000.0));
+    ui.add_space(m.space_6);
+    ui.horizontal(|ui| {
+        ui.label("Types:");
+        choice_menu(ui, "sci_type", &mut v[TYPE], &["Bessel", "Butterworth", "Chebychev", "Elliptical"]);
+        ui.label("Modes:");
+        choice_menu(ui, "sci_mode", &mut v[MODE], &["LowPass", "HighPass", "BandPass", "BandStop"]);
+        row_label(ui, "Gain:", 40.0);
+        tick_slider(ui, &mut v[GAIN], -50.0..=50.0, &[-50.0, 0.0, 50.0], 90.0, false);
+        value_field(ui, &mut v[GAIN], -50.0..=50.0, "dB", 1);
+    });
+    let band = v[MODE] >= 1.5;
+    let by_t = v[BY_TRANSITION] >= 0.5;
+    let butter = v[TYPE].round() as i64 == 1;
+    group(ui, "", |ui| {
+        ui.horizontal(|ui| {
+            row_label(ui, "Cutoff:", 90.0);
+            value_field(ui, &mut v[CUTOFF], 1.0..=24_000.0, "Hz", 2);
+            ui.add_enabled_ui(band, |ui| {
+                row_label(ui, "High Cutoff:", 90.0);
+                value_field(ui, &mut v[HIGH_CUTOFF], 1.0..=24_000.0, "Hz", 2);
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut v[BY_TRANSITION], 0.0, "Order:");
+            ui.add_enabled_ui(!by_t, |ui| value_field(ui, &mut v[ORDER], 1.0..=80.0, "", 0));
+            ui.radio_value(&mut v[BY_TRANSITION], 1.0, "Transition Bandwidth:");
+            ui.add_enabled_ui(by_t, |ui| value_field(ui, &mut v[TRANSITION], 0.1..=10_000.0, "Hz", 2));
+            ui.add_enabled_ui(by_t && band, |ui| {
+                ui.label("High width:");
+                value_field(ui, &mut v[HIGH_WIDTH], 0.1..=10_000.0, "Hz", 2);
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(by_t, |ui| {
+                row_label(ui, "Stop Attn:", 90.0);
+                value_field(ui, &mut v[STOP_ATTN], 1.0..=120.0, "dB", 0);
+            });
+            ui.add_enabled_ui(!butter && v[TYPE].round() as i64 != 0, |ui| {
+                row_label(ui, "Pass ripple:", 90.0);
+                value_field(ui, &mut v[PASS_RIPPLE], 0.0..=6.0, "dB", 2);
+            });
+        });
     });
 }
 

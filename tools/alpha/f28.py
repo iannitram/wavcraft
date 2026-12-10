@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""f28 alpha run: Compressor, Hard Limiter and DeEsser through the control channel, in a scratch HOME.
+"""f28 alpha run: Single-band Compressor, Hard Limiter and DeEsser through the control channel, in a scratch HOME.
 
     python3 tools/alpha/f28.py --exe <path to the release wavcraft> [--port 47128]
 
 A 4 s synthetic stereo 16-bit file (both channels alike):
-  0-1 s  1 kHz at 0.5 (-6 dBFS)                     -> EFFECT compressor
+  0-1 s  1 kHz at 0.5 (-6 dBFS)                     -> EFFECT single_band_compressor
   1-2 s  220 Hz at 0.6 + 3.1 kHz at 0.35 (peak .95) -> EFFECT hard_limiter
   2-3 s  200 Hz at 0.3 + 8 kHz at 0.3               -> EFFECT deesser (multiband, then broadband on a copy)
   3-4 s  silence, must stay silent
-Checked on a saved copy read back (measured): the compressor's steady-state reduction (expected
-10.5 dB for -20 dB / 4:1 / hard knee), the limiter's sample peak against its ceiling, the deesser's
+Checked on a saved copy read back (measured): the compressor's steady-state reduction (Audition's
+Single-band Compressor, hard knee, takes a -6 dBFS sine down about 10.3 dB at -20 dB / 4:1), the limiter's sample peak against its ceiling, the deesser's
 8 kHz and 200 Hz levels; the undo step names; bad settings answer ERR; the dialog opens on the
 effect's settings; no ERROR line in the app's log.
 """
@@ -103,10 +103,10 @@ def main():
         st = c.state()
         check("the file opens", st["frames"] == str(4 * RATE) and st["steps"] == "1", st)
         listing = c.ask("EFFECT")
-        check("EFFECT lists the three with their settings", all(k in listing for k in ("compressor [threshold_db=", "hard_limiter [max_amplitude_db=", "deesser [frequency_hz=")), listing)
+        check("EFFECT lists the three with their settings", all(k in listing for k in ("single_band_compressor [threshold_db=", "hard_limiter [mode=", "max_amplitude_db=", "deesser [frequency_hz=")), listing)
         steps = lambda: int(c.state()["steps"])
         n0 = steps()
-        bad = [c.ask("EFFECT compressor ratio=0.5"), c.ask("EFFECT hard_limiter max_amplitude_db=3"), c.ask("EFFECT deesser mode=sideways")]
+        bad = [c.ask("EFFECT single_band_compressor ratio=0.5"), c.ask("EFFECT hard_limiter max_amplitude_db=3"), c.ask("EFFECT deesser mode=sideways")]
         check("bad settings answer ERR and add no step", all(b.startswith("ERR") for b in bad) and steps() == n0, bad)
         o = c.ask("EFFECT_DIALOG hard_limiter max_amplitude_db=-6")
         d = c.ask("EFFECT_DIALOG")
@@ -114,8 +114,8 @@ def main():
         check("the Hard Limiter dialog opens on its settings", o == "OK" and "open=hard_limiter" in d and "-6" in d, f"{o}; {d}")
 
         c.ask(f"SELECT 0 {RATE}")
-        a = c.ask("EFFECT compressor threshold_db=-20 ratio=4 attack_ms=1 release_ms=50 knee_db=0")
-        check("Compressor: step named Compressor", a.endswith("changed=1") and c.state()["undo"] == "Compressor", f"{a}; {c.state()}")
+        a = c.ask("EFFECT single_band_compressor threshold_db=-20 ratio=4 attack_ms=1 release_ms=50")
+        check("Single-band Compressor: step named after it", a.endswith("changed=1") and c.state()["undo"] == "Single-band Compressor", f"{a}; {c.state()}")
         c.ask(f"SELECT {RATE} {2 * RATE}")
         a = c.ask("EFFECT hard_limiter max_amplitude_db=-6 lookahead_ms=3 release_ms=50")
         check("Hard Limiter: step named Hard Limiter", a.endswith("changed=1") and c.state()["undo"] == "Hard Limiter", f"{a}; {c.state()}")
@@ -129,7 +129,7 @@ def main():
         # Interior only: the edge crossfade (5 ms) blends the original back in at both ends of a range.
         tail0 = slice(RATE // 2, RATE - 480)
         red = db(max(abs(v) for v in src[tail0])) - db(max(abs(v) for v in out[tail0]))
-        check("Compressor reduced the 1 kHz tone by about 10.5 dB at steady state (measured)", abs(red - 10.5) < 1.5, f"{red:.2f} dB")
+        check("Single-band Compressor reduced the 1 kHz tone by about 10.3 dB at steady state, as Audition does (measured)", abs(red - 10.3) < 1.5, f"{red:.2f} dB")
         ceiling = 10 ** (-6 / 20)
         pk = max(abs(v) for v in out[RATE + 480:2 * RATE - 480])
         check("Hard Limiter sample peak is at or under -6 dBFS and the signal is not squashed (measured)", ceiling * 0.9 < pk <= ceiling + 1.5 / 32768, f"peak {pk:.4f}, ceiling {ceiling:.4f}")
