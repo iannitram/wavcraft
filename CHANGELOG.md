@@ -2,6 +2,7 @@
 
 Newest first. One line per change of stage, release or decision that the next session needs.
 
+- 2026-12-10 Transcript panel: a filler and pause finder under the words, with a tick and time per row, Remove Selected, Remove All and Shorten Pauses To, each edit one History step (L4.5, #1665).
 - 2026-12-10 Transcript panel: dragging over words sets the time selection to those words, and `TRANSCRIPT select <i> <j>` does the same over the control channel; `tools/alpha/l3.py` checks it (L3.5, #1663).
 - 2026-12-09 Sessions: the default session store moved from the OS cache folder to the local app data folder (macOS and Linux), so cache cleaners cannot delete live journals; recovery still scans the old folder (S5.6, #1698).
 - 2026-12-09 Podcast face: a step bar (Record, Clean, Check, Publish) with the control verbs `STEP <name>` and `STEPTOOL <tool>` (only a tool of the current step runs) and `step=` in `STATE` (M1.5, #1682).
