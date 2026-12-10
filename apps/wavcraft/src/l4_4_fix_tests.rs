@@ -14,13 +14,14 @@ use wavcraft_core::transcript::{self, Transcript, Word};
 const RATE: u32 = 48_000;
 /// 30 s at 48 kHz.
 const FRAMES: u32 = 1_440_000;
-/// The one long gap between words: 2.0 s at 48 kHz.
 /// Near-silence reaches this far either side of a filler word: word times are only good to tens
 /// of milliseconds, so a real pause around a filler is a little wider than its timestamps.
 const SILENCE_PAD: u64 = 480;
+/// The one long gap between words: 2.0 s at 48 kHz.
 const PAUSE: u64 = 96_000;
 
-/// A 16-bit, 48000 Hz, mono WAV, `FRAMES` long, of a quiet ramp.
+/// A 16-bit, 48000 Hz, mono WAV, `FRAMES` long: a quiet ramp for speech, and near-silence (zeros)
+/// around each filler word and through the long pause.
 fn write_wav(path: &Path) {
     let data_len = FRAMES * 2;
     let mut out = Vec::with_capacity(44 + data_len as usize);

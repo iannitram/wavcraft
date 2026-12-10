@@ -25,21 +25,28 @@ PORT = 47199
 RATE = 48_000
 FRAMES = 30 * RATE
 PAUSE = 2 * RATE
+# Near-silence reaches this far either side of a filler word, matching l4_4_fillers_tests.rs.
+SILENCE_PAD = 480
 
 
 def make_wav(path):
-    # One 48 000-frame chunk (0.5 s) of a quiet ramp, written 60 times for 30 s.
-    chunk_frames = 48_000
-    chunk = bytearray()
-    for i in range(chunk_frames):
-        value = 100 * ((i % 100) + 1)
-        chunk.extend(struct.pack("<h", value))
+    # A quiet ramp for speech, and near-silence (zeros) around each filler word and through the
+    # long pause, matching the fixture in l4_4_fillers_tests.rs: word times are only good to tens
+    # of milliseconds, so a real pause around a filler is a little wider than its timestamps.
+    quiet = []
+    for start, end in ((72_000, 84_000), (96_000, 108_000), (120_000, 132_000)):
+        quiet.append(range(start - SILENCE_PAD, end + SILENCE_PAD))
+    quiet.append(range(132_000, 132_000 + PAUSE))
     with wave.open(path, "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)
         out.setframerate(RATE)
-        for _ in range(FRAMES // chunk_frames):
-            out.writeframesraw(chunk)
+        frames = bytearray()
+        for i in range(FRAMES):
+            silent = any(i in r for r in quiet)
+            value = 0 if silent else 100 * ((i % 100) + 1)
+            frames.extend(struct.pack("<h", value))
+        out.writeframesraw(frames)
 
 
 def write_sidecar(path):
