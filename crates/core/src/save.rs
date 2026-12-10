@@ -1025,7 +1025,7 @@ fn write_stream(
         SaveFormat::Flac => {
             let bits = if ty == SampleType::Int16 { 16 } else { 24 };
             let ch8 = check_flac_params(channels, doc.sample_rate(), bits, frames)?;
-            let cfg = FlacEncoderConfig::new(doc.sample_rate(), ch8, bits as u8);
+            let cfg = flac_config(doc.sample_rate(), ch8, bits as u8);
             let block_size = usize::from(cfg.block_size);
             let mut enc = FlacEncoder::new(cfg).map_err(|e| invalid(&e.to_string()))?;
             out.write_all(&enc.header(&[]))?;
@@ -1593,7 +1593,7 @@ pub fn estimate_size(doc: &DocState, format: SaveFormat, ty: SampleType, kind: A
     }
     let bits = if ty == SampleType::Int16 { 16 } else { 24 };
     let ch8 = check_flac_params(channels, rate, bits, frames)?;
-    let cfg = FlacEncoderConfig::new(rate, ch8, bits as u8);
+    let cfg = flac_config(rate, ch8, bits as u8);
     let block_size = usize::from(cfg.block_size);
     let mut enc = FlacEncoder::new(cfg).map_err(|e| invalid(&e.to_string()))?;
     let header_len = enc.header(&[]).len() as u64;
@@ -1619,6 +1619,13 @@ pub fn estimate_size(doc: &DocState, format: SaveFormat, ty: SampleType, kind: A
     sampled_bytes += enc.finish().len() as u64;
     let per_frame = sampled_bytes as f64 / sampled_frames as f64;
     Ok(SizeEstimate { bytes: header_len + (per_frame * frames as f64).round() as u64, exact: false })
+}
+
+fn flac_config(sample_rate: u32, channels: u8, bits: u8) -> FlacEncoderConfig {
+    let mut cfg = FlacEncoderConfig::new(sample_rate, channels, bits);
+    // Level 0 skips LPC and stereo search (~3x faster than default level 5, closest to the old encoder).
+    cfg.level = 0;
+    cfg
 }
 
 /// Validates FLAC stream parameters against RFC 9639 / decoder limits before encoding.
