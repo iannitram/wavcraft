@@ -29,7 +29,7 @@ impl Drop for TempDir {
 }
 
 fn store(dir: &Path, pack_bytes: u64, cache_bytes: u64) -> Store {
-    Store::create_with(dir, StoreOptions { pack_bytes, cache_bytes, keep: false, max_bytes: None }).unwrap()
+    Store::create_with(dir, StoreOptions { pack_bytes, cache_bytes, keep: false, max_bytes: None, ..StoreOptions::default() }).unwrap()
 }
 
 /// Sample `i` of test block `k`: exact in f32, different for every (k, i) that matters here.
@@ -356,7 +356,11 @@ fn channels_of_different_lengths_are_refused() {
 #[test]
 fn the_session_folder_is_removed_on_drop_and_kept_with_keep() {
     let root = TempDir::new("t12");
-    let s = Store::create_session(Some(&root.0), StoreOptions { pack_bytes: 1 << 20, cache_bytes: 1 << 20, keep: false, max_bytes: None }).unwrap();
+    let s = Store::create_session(
+        Some(&root.0),
+        StoreOptions { pack_bytes: 1 << 20, cache_bytes: 1 << 20, keep: false, max_bytes: None, ..StoreOptions::default() },
+    )
+    .unwrap();
     let dir = s.dir().to_path_buf();
     assert!(dir.starts_with(&root.0) && dir.join(LOCK_FILE).exists());
     // A second store cannot take a folder in use.
@@ -368,7 +372,11 @@ fn the_session_folder_is_removed_on_drop_and_kept_with_keep() {
     drop(h);
     assert!(!dir.exists(), "gone with the last handle");
 
-    let s = Store::create_session(Some(&root.0), StoreOptions { pack_bytes: 1 << 20, cache_bytes: 1 << 20, keep: false, max_bytes: None }).unwrap();
+    let s = Store::create_session(
+        Some(&root.0),
+        StoreOptions { pack_bytes: 1 << 20, cache_bytes: 1 << 20, keep: false, max_bytes: None, ..StoreOptions::default() },
+    )
+    .unwrap();
     s.set_keep(true);
     let dir = s.dir().to_path_buf();
     let h = s.append(&[1.0, 2.0]).unwrap();
@@ -383,6 +391,61 @@ fn the_default_cache_budget_is_clamped() {
     let b = wavcraft_core::store::default_cache_bytes();
     assert!((256 << 20..=1 << 30).contains(&b), "{b}");
     assert!(wavcraft_core::store::physical_memory().is_some());
+}
+
+#[test]
+fn shared_block_cache_evicts_across_stores_and_respects_one_budget() {
+    use wavcraft_core::store::BlockCache;
+    let t1 = TempDir::new("shared-1");
+    let t2 = TempDir::new("shared-2");
+    let t3 = TempDir::new("shared-3");
+    // 4 blocks of 1000 samples = 16000 bytes budget. Each store writes 3 blocks (12000 bytes),
+    // so 3 stores together would need 36000 bytes if they didn't share one budget.
+    let block_len = 1_000usize;
+    let block_bytes = (block_len * 4) as u64;
+    let budget = block_bytes * 4;
+    let cache = BlockCache::new(budget);
+    let opts = || StoreOptions { pack_bytes: 1 << 20, cache: Some(cache.clone()), ..StoreOptions::default() };
+
+    let s1 = Store::create_with(&t1.0, opts()).unwrap();
+    let s2 = Store::create_with(&t2.0, opts()).unwrap();
+    let s3 = Store::create_with(&t3.0, opts()).unwrap();
+
+    let append_three = |s: &Store, seed: usize| -> Vec<std::sync::Arc<BlockHandle>> {
+        (0..3)
+            .map(|i| {
+                let data = block_samples(seed * 10 + i, block_len);
+                s.append(&data).unwrap()
+            })
+            .collect()
+    };
+    let h1 = append_three(&s1, 1);
+    let h2 = append_three(&s2, 2);
+    let h3 = append_three(&s3, 3);
+
+    let mut buf = vec![0.0f32; block_len];
+    for (seed, (s, hs)) in [(1usize, (&s1, &h1)), (2, (&s2, &h2)), (3, (&s3, &h3))] {
+        for (i, h) in hs.iter().enumerate() {
+            s.read(h.block(), 0, &mut buf).unwrap();
+            assert_eq!(bits(&buf), bits(&block_samples(seed * 10 + i, block_len)), "store {seed} block {i} data mismatch");
+            let st = cache.stats();
+            assert!(st.bytes <= budget, "cached bytes {} exceeded budget {}", st.bytes, budget);
+            assert!(st.peak_bytes <= budget, "peak cached bytes {} exceeded budget {}", st.peak_bytes, budget);
+        }
+    }
+    assert_eq!(cache.stats().bytes, budget);
+
+    // Dropping the most recently read store removes its blocks from the shared cache.
+    drop(h3);
+    drop(s3);
+    let bytes_after_s3 = cache.stats().bytes;
+    assert!(bytes_after_s3 <= block_bytes, "expected s3's 3 blocks removed, got {bytes_after_s3}");
+
+    // Shrinking the budget evicts down to the new budget.
+    cache.set_budget(block_bytes / 2);
+    assert!(cache.stats().bytes <= block_bytes / 2);
+    drop((h1, h2, s1, s2));
+    assert_eq!(cache.stats().bytes, 0);
 }
 
 /// Random pieces of random blocks, for the property test.

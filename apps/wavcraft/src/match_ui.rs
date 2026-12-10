@@ -73,6 +73,7 @@ impl MatchUi {
         self.scan = None;
         self.status = None;
         self.result = None;
+        self.finished = None;
         if let Some(j) = self.job.take() {
             j.cancel.store(true, Ordering::Relaxed);
         }
