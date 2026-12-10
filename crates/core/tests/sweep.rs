@@ -205,7 +205,6 @@ fn c86b_only_the_session_without_a_journal_is_swept() {
     assert!(kept.join(JOURNAL_FILE).exists());
 }
 
-
 /// S5.6 (#1698): the default session root is not in the system cache folder, where OS temp and
 /// cache cleaners delete: it is `<local app data>/wavcraft/sessions`, the folder `machine_id()`
 /// keeps its file in. On Windows the cache folder is the local app data folder itself, so the old
