@@ -6,6 +6,7 @@
 //! resampler's kernel reach) through [`DocState::read`], never the whole file (I7).
 
 use std::io;
+use std::ops::Range;
 
 use crate::doc::DocState;
 use crate::resample::{Quality, Resampler};
@@ -63,17 +64,37 @@ impl Windows<'_> {
         self.total
     }
 
+    /// How many 16 kHz samples the whole document makes: the frames the window plan counts.
+    pub fn samples(&self) -> u64 {
+        self.out_total
+    }
+
+    /// The document's samples for the 16 kHz frame range `range`, padded with zeros to
+    /// [`WINDOW_SAMPLES`] (or cut to it when the range is longer). Reads only the source frames
+    /// the resampler's kernel touches.
+    pub fn range(&self, range: Range<u64>) -> io::Result<Vec<f32>> {
+        let start = range.start.min(self.out_total);
+        let end = range.end.min(self.out_total).min(start.saturating_add(WINDOW_SAMPLES as u64));
+        self.render(start, end)
+    }
+
     fn make(&self, index: usize) -> io::Result<Window> {
+        let n0 = index as u64 * WINDOW_SAMPLES as u64;
+        let n_end = (n0 + WINDOW_SAMPLES as u64).min(self.out_total);
+        let samples = self.render(n0, n_end)?;
+        Ok(Window { index, offset: source_offset(n0, self.doc.sample_rate()), samples })
+    }
+
+    /// 16 kHz samples `n0..n_end` of the document, padded with zeros to [`WINDOW_SAMPLES`].
+    fn render(&self, n0: u64, n_end: u64) -> io::Result<Vec<f32>> {
         let doc = self.doc;
+        let mut samples = zeroed(WINDOW_SAMPLES)?;
+        if n_end <= n0 {
+            return Ok(samples);
+        }
         let len = doc.len_frames();
         let ratio = self.resampler.ratio();
         let hw = self.resampler.half_width();
-        let n0 = index as u64 * WINDOW_SAMPLES as u64;
-        let n_end = (n0 + WINDOW_SAMPLES as u64).min(self.out_total);
-        let mut samples = zeroed(WINDOW_SAMPLES)?;
-        if n_end <= n0 {
-            return Ok(Window { index, offset: source_offset(n0, doc.sample_rate()), samples });
-        }
         // The source frames the kernel touches for outputs n0..n_end.
         let x_first = n0 as f64 * ratio;
         let x_last = (n_end - 1) as f64 * ratio;
@@ -84,7 +105,7 @@ impl Windows<'_> {
             let x = n as f64 * ratio - lo as f64;
             *slot = self.resampler.sample_with(x, |k| usize::try_from(k).ok().and_then(|i| mono.get(i)).copied().unwrap_or(0.0));
         }
-        Ok(Window { index, offset: source_offset(n0, doc.sample_rate()), samples })
+        Ok(samples)
     }
 }
 
