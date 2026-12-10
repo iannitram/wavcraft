@@ -349,9 +349,12 @@ pub fn sweep_stale_sessions(root: Option<&Path>) -> u64 {
     freed
 }
 
-/// Where session folders go by default: `<system cache dir>/wavcraft/sessions`.
+/// Where session folders go by default: `<local app data dir>/wavcraft/sessions`, the persistent
+/// app-local folder [`machine_id`] keeps its file in, so OS temp and cache cleaners cannot delete
+/// live journals and block stores (S5.6, #1698). The temp folder is only the last resort, when
+/// there is no app-data folder at all.
 pub fn default_sessions_root() -> PathBuf {
-    dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("wavcraft").join("sessions")
+    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("wavcraft").join("sessions")
 }
 
 /// What the block cache holds and has held.
@@ -555,7 +558,7 @@ impl Store {
         Ok(())
     }
 
-    /// A store in a new session folder with a random name under `root` (the system cache
+    /// A store in a new session folder with a random name under `root` (the local app data
     /// folder's `wavcraft/sessions` when `None`).
     pub fn create_session(root: Option<&Path>, opts: StoreOptions) -> io::Result<Store> {
         let root = root.map_or_else(default_sessions_root, Path::to_path_buf);

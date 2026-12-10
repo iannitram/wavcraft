@@ -259,11 +259,20 @@ fn ago(t: Option<SystemTime>) -> String {
     }
 }
 
-/// The folders to look in for sessions left behind: the chosen session folder and the default.
+/// The folders to look in for sessions left behind: the chosen session folder, the default, and
+/// the old default (`<system cache dir>/wavcraft/sessions`, where the default lived before S5.6,
+/// #1698, moved it to the local app data folder), so a session a pre-move run left in the old
+/// location is still offered for recovery. Each folder once.
 pub fn roots(chosen: &Path, default: &Path) -> Vec<PathBuf> {
-    let mut v = vec![chosen.to_path_buf()];
-    if default != chosen {
-        v.push(default.to_path_buf());
+    let mut v = vec![chosen.to_path_buf(), default.to_path_buf()];
+    if let Some(old) = dirs::cache_dir() {
+        v.push(old.join("wavcraft").join("sessions"));
     }
-    v
+    let mut out: Vec<PathBuf> = Vec::with_capacity(v.len());
+    for p in v {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
 }
