@@ -66,9 +66,16 @@ pub fn transcribe(
         if cancel.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        if !pauses.iter().any(|pause| pause.start <= range.start && range.end <= pause.end) {
+        // A window is dead air when a pause covers it and runs on past it. A window that is exactly
+        // a pause (the whole document is that one stretch) still reaches the engine.
+        let dead_air =
+            pauses.iter().any(|pause| pause.start <= range.start && range.end <= pause.end && (pause.end - pause.start) > (range.end - range.start));
+        if !dead_air {
             let samples = source.range(range.clone())?;
-            let mut got = engine.window(index, &samples)?;
+            let mut got = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| engine.window(index, &samples))) {
+                Ok(result) => result?,
+                Err(_) => return Err(io::Error::other(format!("the speech engine failed on window {index}"))),
+            };
             got.sort_by_key(|w| (w.start, w.end));
             let mut fresh: Vec<Word> = Vec::new();
             for w in got {

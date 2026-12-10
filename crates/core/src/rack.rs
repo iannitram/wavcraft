@@ -354,6 +354,11 @@ pub fn apply_with_tail(
     })?;
 
     done.change = edit::Change::LengthFrom { frame: range.start };
+    // The tail is inserted at `range.end`, so later audio moves with it; the same-length process
+    // over the widened range adds nothing. Fold the insert in with the process's own shifts.
+    let mut shifts = widened.shifts;
+    shifts.append(&mut done.shifts);
+    done.shifts = shifts;
     Ok(done)
 }
 

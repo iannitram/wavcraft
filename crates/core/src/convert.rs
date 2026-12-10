@@ -311,7 +311,7 @@ pub fn convert(doc: &DocState, s: &ConvertSettings, cancel: &AtomicBool, progres
     check_rate(out_rate)?;
     let plan = plan(doc.channel_count(), s)?;
     if is_identity(doc, s) {
-        return Ok(Edit { state: doc.clone(), label: CONVERT.to_string(), change: Change::None });
+        return Ok(Edit { state: doc.clone(), label: CONVERT.to_string(), change: Change::None, shifts: Vec::new() });
     }
     let src = doc.channel_count();
     let resample = out_rate != in_rate;
@@ -342,7 +342,7 @@ pub fn convert(doc: &DocState, s: &ConvertSettings, cancel: &AtomicBool, progres
     let mut state = doc.with_parts(channels, out_rate, Arc::new(source))?;
     state.rescale_positions(in_rate, out_rate);
     progress(1.0);
-    Ok(Edit { state, label: CONVERT.to_string(), change: Change::LengthFrom { frame: 0 } })
+    Ok(Edit { state, label: CONVERT.to_string(), change: Change::LengthFrom { frame: 0 }, shifts: Vec::new() })
 }
 
 /// Relabel the sample rate without touching a sample (Interpret Sample Rate). No change when
@@ -350,14 +350,14 @@ pub fn convert(doc: &DocState, s: &ConvertSettings, cancel: &AtomicBool, progres
 pub fn interpret_rate(doc: &DocState, rate: u32) -> Result<Edit, EditError> {
     check_rate(rate)?;
     if rate == doc.sample_rate() {
-        return Ok(Edit { state: doc.clone(), label: INTERPRET.to_string(), change: Change::None });
+        return Ok(Edit { state: doc.clone(), label: INTERPRET.to_string(), change: Change::None, shifts: Vec::new() });
     }
     let mut source: SourceFormat = doc.source().as_ref().clone();
     source.sample_rate = rate;
     // Interpret keeps frame positions as they are (markers stay on the same sample, so they move
     // in time with the audio): no rescale. Everything per-document is carried over.
     let state = doc.with_parts(doc.channels().to_vec(), rate, Arc::new(source))?;
-    Ok(Edit { state, label: INTERPRET.to_string(), change: Change::LengthFrom { frame: 0 } })
+    Ok(Edit { state, label: INTERPRET.to_string(), change: Change::LengthFrom { frame: 0 }, shifts: Vec::new() })
 }
 
 /// Appends samples to a channel as whole blocks of the store.
