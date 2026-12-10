@@ -1,5 +1,6 @@
 //! The Podcast face: its steps and the tools each step offers.
 
+use wavcraft_core::panels::{self, PanelSet};
 use wavcraft_core::settings::Face;
 
 /// The face switch's choices, in the order the View menu's radios and the toolbar's two-way switch
@@ -61,6 +62,24 @@ pub fn tools(step: Step) -> &'static [&'static str] {
 /// a tool of another step and one that belongs to no step).
 pub fn step_of(tool: &str) -> Option<Step> {
     Step::ALL.into_iter().find(|step| tools(*step).contains(&tool))
+}
+
+/// The panel ids a face lays out, the editor ("waveform") first. Studio has every panel this build
+/// offers (which of them show is the user's choice). Podcast has the editor and the step's own panel
+/// only: Check's Episode Check findings and Publish's Match Loudness. Record and Clean have none,
+/// because their tools run on the editor.
+pub fn panels_shown(face: Face, step: Step) -> Vec<&'static str> {
+    match face {
+        Face::Studio => {
+            let set = PanelSet::default();
+            panels::REGISTRY.iter().map(|p| p.id).filter(|id| set.offers(id)).collect()
+        }
+        Face::Podcast => match step {
+            Step::Record | Step::Clean => vec!["waveform"],
+            Step::Check => vec!["waveform", "findings"],
+            Step::Publish => vec!["waveform", "match"],
+        },
+    }
 }
 
 #[cfg(test)]
