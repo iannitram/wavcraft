@@ -11,6 +11,7 @@ publish.workspace = true
 default = []
 # Expose Multitrack, Mixer, Batch Process, Video, and full workbench UI in release builds.
 full-ui = []
+whisper = ["wavcraft-core/whisper"]
 
 [dependencies]
 wavcraft-core.workspace = true
