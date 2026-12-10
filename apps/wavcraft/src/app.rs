@@ -4671,6 +4671,21 @@ impl WaveApp {
                     let _ = self.control_request(&format!("CHECK click {index}"), ui.ctx());
                 }
             }
+            "transcript" => {
+                let transcript = self.editor.as_ref().and_then(|e| e.history.current().transcript()).cloned();
+                let Some(transcript) = transcript else {
+                    ui.label("Run Transcribe to see the transcript.");
+                    return;
+                };
+                let current = self.transcript_current;
+                let clicked = egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| crate::transcript_panel::show(ui, &transcript.words, current))
+                    .inner;
+                if let Some(index) = clicked {
+                    let _ = self.control_request(&format!("TRANSCRIPT click {index}"), ui.ctx());
+                }
+            }
             "rack" => {
                 if self.mtv.show {
                     self.mtv.rack_ui(ui);

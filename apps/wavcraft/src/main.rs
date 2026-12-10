@@ -54,6 +54,7 @@ mod shortcut_editor;
 mod spectrum;
 mod statspanel;
 mod theme;
+mod transcript_panel;
 mod transcript_run;
 mod v1;
 mod video;
