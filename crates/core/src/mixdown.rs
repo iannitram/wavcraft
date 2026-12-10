@@ -28,6 +28,8 @@ pub struct MixdownOptions {
     /// Only this stretch of the timeline, in samples (Audition's Mixdown Session to New File >
     /// Time Selection); `None` runs from the session start to the end of the last clip mixed.
     pub range: Option<(i64, i64)>,
+    /// Store options for the mixdown document (including a shared block cache).
+    pub store: StoreOptions,
 }
 
 fn fail<T>(s: impl Into<String>) -> Result<T, MtError> {
@@ -49,8 +51,8 @@ pub fn mixdown(
         return fail("the session has no output channels");
     }
     let rate = s.sample_rate.hz();
-    let store = Store::create_session(sessions_root, StoreOptions::default())
-        .map_err(|e| MtError(format!("cannot make the mixdown's session folder: {e}")))?;
+    let store =
+        Store::create_session(sessions_root, opts.store.clone()).map_err(|e| MtError(format!("cannot make the mixdown's session folder: {e}")))?;
     let io = |e: std::io::Error| MtError(format!("writing the mixdown failed: {e}"));
 
     let end = span.len().max(1);
@@ -253,8 +255,8 @@ mod tests {
         let (m, ids) = two_tones();
         let d = scratch("sum");
         let both = render(&m, &MixdownOptions::default(), &d);
-        let a = render(&m, &MixdownOptions { only_clips: Some(vec![ids[0]]), normalize_db: None, range: None }, &d);
-        let b = render(&m, &MixdownOptions { only_clips: Some(vec![ids[1]]), normalize_db: None, range: None }, &d);
+        let a = render(&m, &MixdownOptions { only_clips: Some(vec![ids[0]]), normalize_db: None, range: None, ..MixdownOptions::default() }, &d);
+        let b = render(&m, &MixdownOptions { only_clips: Some(vec![ids[1]]), normalize_db: None, range: None, ..MixdownOptions::default() }, &d);
         let _ = std::fs::remove_dir_all(&d);
         assert_eq!(both.len(), 2);
         assert_eq!(both[0].len(), RATE as usize);
@@ -268,10 +270,10 @@ mod tests {
     fn only_the_selected_clips_are_mixed() {
         let (m, ids) = two_tones();
         let d = scratch("sel");
-        let only_a = render(&m, &MixdownOptions { only_clips: Some(vec![ids[0]]), normalize_db: None, range: None }, &d);
+        let only_a = render(&m, &MixdownOptions { only_clips: Some(vec![ids[0]]), normalize_db: None, range: None, ..MixdownOptions::default() }, &d);
         let none = mixdown(
             &m.session,
-            &MixdownOptions { only_clips: Some(vec![]), normalize_db: None, range: None },
+            &MixdownOptions { only_clips: Some(vec![]), normalize_db: None, range: None, ..MixdownOptions::default() },
             Some(&d),
             &mut |_| {},
             &AtomicBool::new(false),
@@ -288,7 +290,7 @@ mod tests {
     fn normalize_hits_the_target_peak() {
         let (m, _) = two_tones();
         let d = scratch("norm");
-        let out = render(&m, &MixdownOptions { only_clips: None, normalize_db: Some(-1.0), range: None }, &d);
+        let out = render(&m, &MixdownOptions { only_clips: None, normalize_db: Some(-1.0), range: None, ..MixdownOptions::default() }, &d);
         let _ = std::fs::remove_dir_all(&d);
         let want = 10f32.powf(-1.0 / 20.0);
         let got = out.iter().map(|c| peak(c)).fold(0.0, f32::max);
@@ -296,7 +298,7 @@ mod tests {
         assert!(
             mixdown(
                 &m.session,
-                &MixdownOptions { only_clips: None, normalize_db: Some(3.0), range: None },
+                &MixdownOptions { only_clips: None, normalize_db: Some(3.0), range: None, ..MixdownOptions::default() },
                 None,
                 &mut |_| {},
                 &AtomicBool::new(false)

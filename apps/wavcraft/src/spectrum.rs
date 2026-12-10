@@ -33,7 +33,7 @@ pub struct Picture {
 }
 
 pub struct Renderer {
-    jobs: Sender<(Job, DocState)>,
+    jobs: Sender<Option<(Job, DocState)>>,
     pictures: Receiver<Picture>,
     /// The job last sent, so each one is asked for once.
     asked: Option<Job>,
@@ -68,7 +68,7 @@ fn same_table(a: &DocState, b: &DocState) -> bool {
 impl Renderer {
     /// Start the worker. It colours levels with `palette` and wakes `ctx` when a picture is ready.
     pub fn new(ctx: &egui::Context, palette: Vec<Color32>) -> Renderer {
-        let (jobs, inbox) = channel::<(Job, DocState)>();
+        let (jobs, inbox) = channel::<Option<(Job, DocState)>>();
         let (outbox, pictures) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -80,7 +80,11 @@ impl Renderer {
                 while let Ok(newer) = inbox.try_recv() {
                     request = newer;
                 }
-                let (job, state) = request;
+                let Some((job, state)) = request else {
+                    overviews = None;
+                    retired = None;
+                    continue;
+                };
                 let sources: Vec<StoreChannel> = (0..state.channel_count()).map(|ch| StoreChannel::new(&state, ch)).collect();
                 // An undo or redo straight back to the state the retired overview was made for: re-install it.
                 let back = retired.take().filter(|r| r.serve(&job) && r.channels.len() == state.channel_count() && same_table(&r.state, &state));
@@ -135,9 +139,15 @@ impl Renderer {
     /// Ask for `job`'s picture of `state` (the worker reads it from the store, a window at a
     /// time), unless it is the one already asked for.
     pub fn ask(&mut self, job: Job, state: &DocState) {
-        if self.asked != Some(job) && job.columns.cols > 0 && job.rows > 0 && self.jobs.send((job, state.clone())).is_ok() {
+        if self.asked != Some(job) && job.columns.cols > 0 && job.rows > 0 && self.jobs.send(Some((job, state.clone()))).is_ok() {
             self.asked = Some(job);
         }
+    }
+
+    /// Drop any cached overviews and document state held by the worker (when a document closes).
+    pub fn clear(&mut self) {
+        self.asked = None;
+        let _ = self.jobs.send(None);
     }
 
     /// The newest picture finished since the last call, if any.

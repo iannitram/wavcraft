@@ -28,7 +28,7 @@ impl Drop for TempDir {
 }
 
 fn store(dir: &Path, pack_bytes: u64, cache_bytes: u64) -> Store {
-    Store::create_with(dir, StoreOptions { pack_bytes, cache_bytes, keep: false, max_bytes: None }).unwrap()
+    Store::create_with(dir, StoreOptions { pack_bytes, cache_bytes, keep: false, max_bytes: None, ..StoreOptions::default() }).unwrap()
 }
 
 fn bits(x: &[f32]) -> Vec<u32> {

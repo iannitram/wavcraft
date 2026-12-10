@@ -205,11 +205,61 @@ pub struct StoreOptions {
     /// disk gives (`StorageFull`). `None`: no limit but the disk. Tests use it to act out a disk
     /// filling up.
     pub max_bytes: Option<u64>,
+    /// Shared block cache across multiple stores. `None` gives this store its own cache of
+    /// `cache_bytes`.
+    pub cache: Option<BlockCache>,
 }
 
 impl Default for StoreOptions {
     fn default() -> Self {
-        StoreOptions { pack_bytes: DEFAULT_PACK_BYTES, cache_bytes: default_cache_bytes(), keep: false, max_bytes: None }
+        StoreOptions { pack_bytes: DEFAULT_PACK_BYTES, cache_bytes: default_cache_bytes(), keep: false, max_bytes: None, cache: None }
+    }
+}
+
+/// A block cache that one or more stores can share so their cached blocks stay within one
+/// byte budget. `Clone` is cheap and shares the cache.
+#[derive(Clone)]
+pub struct BlockCache {
+    inner: Arc<Mutex<Cache>>,
+}
+
+impl std::fmt::Debug for BlockCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BlockCache").finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for BlockCache {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+}
+
+impl Eq for BlockCache {}
+
+impl Default for BlockCache {
+    fn default() -> Self {
+        Self::new(default_cache_bytes())
+    }
+}
+
+impl BlockCache {
+    /// A block cache with `budget_bytes` of capacity.
+    pub fn new(budget_bytes: u64) -> BlockCache {
+        BlockCache { inner: Arc::new(Mutex::new(Cache::new(budget_bytes))) }
+    }
+
+    pub fn stats(&self) -> CacheStats {
+        lock(&self.inner).stats()
+    }
+
+    pub fn clear(&self) {
+        lock(&self.inner).clear();
+    }
+
+    /// Change the budget (evicting the oldest blocks if the cache now holds more than `budget_bytes`).
+    pub fn set_budget(&self, budget_bytes: u64) {
+        lock(&self.inner).set_budget(budget_bytes);
     }
 }
 
@@ -392,7 +442,8 @@ struct Inner {
     writing_pack: AtomicU32,
     writer: Mutex<Writer>,
     packs: Mutex<HashMap<u32, Pack>>,
-    cache: Mutex<Cache>,
+    store_id: u64,
+    cache: Arc<Mutex<Cache>>,
     live_bytes: AtomicU64,
     max_bytes: Option<u64>,
     /// Bytes appended since the store was made (never goes down).
@@ -447,6 +498,8 @@ impl Store {
         held.try_lock().map_err(|e| io::Error::other(format!("could not lock the session: {e}")))?;
         let mut lock_file = OpenOptions::new().write(true).create_new(true).open(dir.join(LOCK_FILE))?;
         lock_file.write_all(Store::lock_text().as_bytes())?;
+        let cache = opts.cache.map_or_else(|| Arc::new(Mutex::new(Cache::new(opts.cache_bytes))), |c| c.inner);
+        let store_id = lock(&cache).register_store();
         Ok(Store {
             inner: Arc::new(Inner {
                 dir: dir.to_path_buf(),
@@ -457,7 +510,8 @@ impl Store {
                 writing_pack: AtomicU32::new(0),
                 writer: Mutex::new(Writer { pack: 0, out: None, len: 0, flushed: 0 }),
                 packs: Mutex::new(HashMap::new()),
-                cache: Mutex::new(Cache::new(opts.cache_bytes)),
+                store_id,
+                cache,
                 live_bytes: AtomicU64::new(0),
                 max_bytes: opts.max_bytes,
                 written: AtomicU64::new(0),
@@ -491,6 +545,8 @@ impl Store {
             }
         }
         let last = packs.keys().copied().max().unwrap_or(0);
+        let cache = opts.cache.map_or_else(|| Arc::new(Mutex::new(Cache::new(opts.cache_bytes))), |c| c.inner);
+        let store_id = lock(&cache).register_store();
         Ok(Store {
             inner: Arc::new(Inner {
                 dir: dir.to_path_buf(),
@@ -501,7 +557,8 @@ impl Store {
                 writing_pack: AtomicU32::new(0),
                 writer: Mutex::new(Writer { pack: last, out: None, len: 0, flushed: 0 }),
                 packs: Mutex::new(packs),
-                cache: Mutex::new(Cache::new(opts.cache_bytes)),
+                store_id,
+                cache,
                 live_bytes: AtomicU64::new(0),
                 max_bytes: opts.max_bytes,
                 written: AtomicU64::new(0),
@@ -720,7 +777,7 @@ impl Store {
     fn release(&self, block: &BlockRef) {
         let inner = &self.inner;
         inner.live_bytes.fetch_sub(block.disk_bytes(), Ordering::Relaxed);
-        lock(&inner.cache).remove(block.id);
+        lock(&inner.cache).remove(CacheKey { store: inner.store_id, block: block.id });
         let dead = {
             let mut packs = lock(&inner.packs);
             match packs.get_mut(&block.pack) {
@@ -756,7 +813,8 @@ impl Store {
     /// The whole block, from the cache or from disk.
     fn samples(&self, block: &BlockRef) -> io::Result<Samples> {
         let inner = &self.inner;
-        if let Some(s) = lock(&inner.cache).get(block.id) {
+        let key = CacheKey { store: inner.store_id, block: block.id };
+        if let Some(s) = lock(&inner.cache).get(key) {
             return Ok(s);
         }
         let end = block.byte_offset + block.disk_bytes();
@@ -800,7 +858,7 @@ impl Store {
             }
         }
         let samples = Arc::new(samples);
-        lock(&inner.cache).insert(block.id, samples.clone());
+        lock(&inner.cache).insert(key, samples.clone());
         Ok(samples)
     }
 
@@ -854,6 +912,7 @@ impl Store {
 
 impl Drop for Inner {
     fn drop(&mut self) {
+        lock(&self.cache).remove_store(self.store_id);
         // Close every file before the folder goes (Windows will not remove open files).
         if let Ok(w) = self.writer.get_mut() {
             w.out = None;
@@ -969,13 +1028,20 @@ fn session_id(counter: u64) -> String {
     format!("{:016x}", z ^ (z >> 31))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct CacheKey {
+    store: u64,
+    block: BlockId,
+}
+
 /// An LRU of whole blocks with a byte budget.
 struct Cache {
     budget: u64,
     bytes: u64,
     tick: u64,
-    map: HashMap<BlockId, (Samples, u64)>,
-    order: BTreeMap<u64, BlockId>,
+    next_store: u64,
+    map: HashMap<CacheKey, (Samples, u64)>,
+    order: BTreeMap<u64, CacheKey>,
     peak_blocks: usize,
     peak_bytes: u64,
     hits: u64,
@@ -995,6 +1061,7 @@ impl Cache {
             budget,
             bytes: 0,
             tick: 0,
+            next_store: 0,
             map: HashMap::new(),
             order: BTreeMap::new(),
             peak_blocks: 0,
@@ -1006,7 +1073,20 @@ impl Cache {
         }
     }
 
-    fn get(&mut self, id: BlockId) -> Option<Samples> {
+    fn register_store(&mut self) -> u64 {
+        self.next_store += 1;
+        self.next_store
+    }
+
+    fn set_budget(&mut self, budget: u64) {
+        self.budget = budget;
+        while self.bytes > self.budget {
+            let Some((_, oldest)) = self.order.pop_first() else { break };
+            self.remove_entry(oldest);
+        }
+    }
+
+    fn get(&mut self, id: CacheKey) -> Option<Samples> {
         self.tick += 1;
         let tick = self.tick;
         match self.map.get_mut(&id) {
@@ -1024,7 +1104,7 @@ impl Cache {
         }
     }
 
-    fn insert(&mut self, id: BlockId, samples: Samples) {
+    fn insert(&mut self, id: CacheKey, samples: Samples) {
         let size = samples.len() as u64 * BYTES_PER_SAMPLE;
         if size > self.budget || self.map.contains_key(&id) {
             return;
@@ -1041,7 +1121,7 @@ impl Cache {
         self.peak_bytes = self.peak_bytes.max(self.bytes);
     }
 
-    fn remove(&mut self, id: BlockId) {
+    fn remove(&mut self, id: CacheKey) {
         if let Some((_, stamp)) = self.map.get(&id) {
             let stamp = *stamp;
             self.order.remove(&stamp);
@@ -1049,7 +1129,15 @@ impl Cache {
         }
     }
 
-    fn remove_entry(&mut self, id: BlockId) {
+    fn remove_store(&mut self, store: u64) {
+        let keys: Vec<(CacheKey, u64)> = self.map.iter().filter(|(k, _)| k.store == store).map(|(k, (_, stamp))| (*k, *stamp)).collect();
+        for (key, stamp) in keys {
+            self.order.remove(&stamp);
+            self.remove_entry(key);
+        }
+    }
+
+    fn remove_entry(&mut self, id: CacheKey) {
         if let Some((s, _)) = self.map.remove(&id) {
             self.bytes = self.bytes.saturating_sub(s.len() as u64 * BYTES_PER_SAMPLE);
             if self.spare.len() < SPARE_BUFFERS
@@ -1061,7 +1149,9 @@ impl Cache {
     }
 
     fn clear(&mut self) {
+        let next_store = self.next_store;
         *self = Cache::new(self.budget);
+        self.next_store = next_store;
     }
 
     fn stats(&self) -> CacheStats {

@@ -112,12 +112,23 @@ impl Recovery {
         }
     }
 
+    /// Drop the open document's journal writer (when the document closes or Auto Save is turned off).
+    pub fn stop(&mut self) {
+        self.saver = None;
+        self.last_sig = None;
+        self.last_offer = None;
+    }
+
     /// Called every frame: keep the journal of the open document current. `unsaved`: the current
     /// step differs from the file on disk. A document nobody has changed gets no journal (a crash
     /// then loses nothing); once there is one, it follows every change, undo included.
     pub fn track(&mut self, editor: Option<&Editor>, unsaved: bool, ctx: &egui::Context) {
-        let Some(editor) = editor else { return };
+        let Some(editor) = editor else {
+            self.stop();
+            return;
+        };
         if !self.enabled {
+            self.stop();
             return;
         }
         let dir = editor.history.current().store().dir().to_path_buf();

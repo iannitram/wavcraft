@@ -776,6 +776,8 @@ pub struct WaveApp {
     /// Where opened files' session stores go, and how that was chosen.
     sessions: SessionFolder,
     settings: Settings,
+    /// Shared block cache across all open documents so their total stays within `cache_mb`.
+    block_cache: wavcraft_core::store::BlockCache,
     /// The interface's face (M1): studio or podcast, loaded from the settings file and changed by
     /// the `FACE` control verb (which writes the setting).
     face: settings::Face,
@@ -1241,6 +1243,7 @@ impl WaveApp {
             tempo_dialog: None,
             sessions,
             include_meta: starting_include_meta(&settings),
+            block_cache: wavcraft_core::store::BlockCache::new(settings.cache_bytes()),
             settings,
             settings_path,
             fit_on_next_frame: false,
@@ -1601,6 +1604,7 @@ impl WaveApp {
             }
             "time_display" => self.time_format = self.settings.time_display,
             "face" => self.face = self.settings.face,
+            "cache_mb" => self.block_cache.set_budget(self.settings.cache_bytes()),
             // A new custom rate moves a live custom display with it (the setting itself is already stored).
             "custom_fps" => {
                 if matches!(self.time_format, TimeFormat::Custom(_)) {
@@ -2871,7 +2875,7 @@ impl WaveApp {
         let (tx, rx) = channel();
         let (cancel, progress) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)));
         let (ctx, job_path, job_cancel, job_progress) = (ctx.clone(), path.clone(), cancel.clone(), progress.clone());
-        let store = wavcraft_core::store::StoreOptions { cache_bytes: self.settings.cache_bytes(), ..Default::default() };
+        let store = self.store_options();
         let opts =
             OpenOptions { sessions_root: Some(self.sessions.path.clone()), store, peak_cache: Some(self.peak_dir.clone()), ..OpenOptions::default() };
         std::thread::spawn(move || {
@@ -2913,6 +2917,7 @@ impl WaveApp {
     ) -> Result<(), String> {
         let (session, mut opts) = self.mtv.mixdown_input(selected_only, normalize_db).map_err(|e| e.to_string())?;
         opts.range = range;
+        opts.store = self.store_options();
         if let Some(old) = self.opening.take() {
             old.cancel.store(true, Ordering::Relaxed);
         }
@@ -3289,7 +3294,7 @@ impl WaveApp {
         };
         let (tx, rx) = channel();
         let (progress, cancel) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicBool::new(false)));
-        let opts = OpenOptions { sessions_root: Some(self.sessions.path.clone()), ..OpenOptions::default() };
+        let opts = OpenOptions { sessions_root: Some(self.sessions.path.clone()), store: self.store_options(), ..OpenOptions::default() };
         let (job_progress, job_cancel, ctx, n) = (progress.clone(), cancel.clone(), ctx.clone(), paths.len());
         let base = match &to {
             AppendTo::Current { base, .. } => Some(base.clone()),
@@ -3489,6 +3494,23 @@ impl WaveApp {
         // The clipboard outlives the document it was copied from.
         let clips = self.editor.as_mut().map(|e| (std::mem::take(&mut e.clipboards), e.current_clipboard));
         drop(self.take_slot());
+        self.recovery.stop();
+        self.check_run.forget();
+        self.stats.forget();
+        self.diag.forget();
+        self.transcript_run.cancel();
+        self.matcher.new_file();
+        self.renderer.clear();
+        if let Some(j) = self.running.take() {
+            j.job.cancel();
+        }
+        if let Some(j) = self.inserting.take() {
+            j.cancel.store(true, Ordering::Relaxed);
+        }
+        if let Some(j) = self.appending.take() {
+            j.cancel.store(true, Ordering::Relaxed);
+        }
+        self.integrating = None;
         match self.docs.close_current() {
             Some(next) => {
                 self.put_slot(next);
@@ -3507,9 +3529,13 @@ impl WaveApp {
         }
     }
 
+    fn store_options(&self) -> wavcraft_core::store::StoreOptions {
+        wavcraft_core::store::StoreOptions { cache_bytes: self.settings.cache_bytes(), cache: Some(self.block_cache.clone()), ..Default::default() }
+    }
+
     /// The session folder and store setup for a new document.
     fn new_doc_options(&self) -> NewDocOptions {
-        NewDocOptions { sessions_root: Some(self.sessions.path.clone()), ..NewDocOptions::default() }
+        NewDocOptions { sessions_root: Some(self.sessions.path.clone()), store: self.store_options(), ..NewDocOptions::default() }
     }
 
     /// Add `state` as a new untitled document and make it current. It has no file, so it counts
@@ -4488,7 +4514,7 @@ impl WaveApp {
             return Err("Save or close the open file before recovering".to_string());
         }
         let dir = self.recovery.offers.get(index).map(|o| o.dir.clone()).ok_or_else(|| format!("no recoverable session {index}"))?;
-        let store = wavcraft_core::store::StoreOptions { cache_bytes: self.settings.cache_bytes(), ..Default::default() };
+        let store = self.store_options();
         let rec = wavcraft_core::autosave::recover(&dir, store).map_err(|e| format!("Could not recover: {e}"))?;
         let cap = History::default_cap(&self.sessions.path);
         let history = rec.into_history(cap).ok_or("Could not recover: the journal holds no steps")?;
@@ -6080,7 +6106,7 @@ impl WaveApp {
         let Some(editor) = self.editor.as_ref() else { return };
         let (tx, rx) = channel();
         let (ctx, path, base, plan, xf) = (ctx.clone(), take.path.clone(), into.base.clone(), into.plan.clone(), editor.crossfades);
-        let opts = OpenOptions { sessions_root: Some(self.sessions.path.clone()), ..OpenOptions::default() };
+        let opts = OpenOptions { sessions_root: Some(self.sessions.path.clone()), store: self.store_options(), ..OpenOptions::default() };
         std::thread::spawn(move || {
             let cancel = AtomicBool::new(false);
             let result = wavcraft_core::io::open(&path, &opts, &mut |_| {}, &cancel)
@@ -6260,6 +6286,7 @@ impl WaveApp {
         self.player.set_quality(self.settings.playback_quality);
         self.settings.apply_to_spectrogram(&mut self.params);
         self.spectrum = None;
+        self.block_cache.set_budget(self.settings.cache_bytes());
         if matches!(self.sessions.source, FolderSource::CommandLine | FolderSource::Environment) {
             return;
         }
@@ -7128,7 +7155,7 @@ impl WaveApp {
     /// looked, it becomes the current internal clipboard's clip, and the Paste uses it.
     fn take_system_clipboard(&mut self) {
         let Some(path) = self.os_clipboard.incoming() else { return };
-        let opts = OpenOptions { sessions_root: Some(self.sessions.path.clone()), ..OpenOptions::default() };
+        let opts = OpenOptions { sessions_root: Some(self.sessions.path.clone()), store: self.store_options(), ..OpenOptions::default() };
         match self.os_clipboard.take(&path, &opts) {
             Ok(clip) => {
                 if let Some(e) = self.editor.as_mut() {
@@ -17247,6 +17274,10 @@ mod e6_effect_preview_tests;
 #[cfg(test)]
 #[path = "issue1594_tests.rs"]
 mod issue1594_tests;
+
+#[cfg(test)]
+#[path = "issue1784_tests.rs"]
+mod issue1784_tests;
 
 /// Parse `GESTURE lasso` vertex arguments into at least 3 `(frame, hz)` points clamped to `total`.
 /// Accepts either `frame,hz` tokens or alternating `frame hz` token pairs.

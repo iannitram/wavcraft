@@ -643,7 +643,7 @@ impl Multitrack {
                     t.mixer.mute = true;
                 }
             }
-            let opts = MixdownOptions { only_clips: Some(list.clone()), normalize_db: None, range: Some((lo, hi)) };
+            let opts = MixdownOptions { only_clips: Some(list.clone()), normalize_db: None, range: Some((lo, hi)), ..MixdownOptions::default() };
             let (planes, _) = render_to_buffer(&render_s, &opts, MAX_IMPORT_SAMPLES)?;
             let buf = fit_channels(ModelBuffer { sample_rate: rate.hz(), channels: planes }, track_fmt)?;
             for cid in &list {
