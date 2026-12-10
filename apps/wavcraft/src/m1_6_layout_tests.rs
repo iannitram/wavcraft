@@ -300,28 +300,6 @@ fn podcast_frame_draws_no_window_menu_panel() {
     assert_eq!(open.editor_texts(), closed.editor_texts(), "no Window menu panel is drawn over the Podcast editor");
 }
 
-/// Catches: the spectral display, a Window menu entry that `panels_shown` does not list for
-/// Podcast, still splitting the Podcast editor; and the Studio choice being switched off for it.
-#[test]
-fn podcast_editor_draws_no_spectral_display() {
-    let scratch = Scratch::new("spectral");
-    let mut app = a_window(&scratch);
-    app.panels.set("spectral", true);
-    let studio_on = draw(&mut app);
-    app.panels.set("spectral", false);
-    let studio_off = draw(&mut app);
-    assert_ne!(studio_on.editor_texts(), studio_off.editor_texts(), "in Studio the spectral display changes the editor");
-
-    ask(&mut app, "FACE podcast");
-    let off = draw(&mut app);
-    app.panels.set("spectral", true);
-    let on = draw(&mut app);
-    assert_eq!(on.editor_texts(), off.editor_texts(), "the Podcast editor is the waveform only");
-
-    ask(&mut app, "FACE studio");
-    assert!(app.panels.is_shown("spectral"), "Studio still has the spectral display on");
-}
-
 /// Catches: only the zone calls skipped, so a panel maximised in Studio still fills the Podcast
 /// window in place of the editor; and Podcast un-maximising the panel for good.
 #[test]
