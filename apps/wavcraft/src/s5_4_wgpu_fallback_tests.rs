@@ -1,24 +1,35 @@
-//! S5.4 (#1697) locked tests: the `eframe::WgpuConfiguration` fallback and the startup graphics log.
+//! S5.4 (#1697) locked tests: the wgpu fallback and the startup graphics log.
 //!
-//! The builder adds two functions to `src/main.rs` beside `configure_graphics`:
+//! PM decision 2026-12-09: GL never shares a wgpu instance with DX12 or Vulkan, because wgpu
+//! initialises an OpenGL instance for every enabled GL bit and that crashes some drivers before
+//! the window appears. So the fallback is two launches:
+//!
+//! 1. `configure_graphics` (first attempt): on Windows, with `WGPU_BACKEND` unset, DX12 and Vulkan
+//!    and never GL; on Linux, Vulkan and GL as today. Both set `native_adapter_selector`.
+//! 2. Only if `eframe::run_native` returns an error for which `should_retry_with_gl` is true, main
+//!    logs it with `log_gl_fallback`, builds fresh options, applies `configure_gl_fallback`
+//!    (GL only, same selector) and calls `run_native` once more.
+//!
+//! The builder adds to `src/main.rs` beside `configure_graphics`:
 //!
 //!     fn pick_adapter(infos: &[eframe::wgpu::AdapterInfo]) -> Option<usize>
 //!     fn log_selected_adapter(info: &eframe::wgpu::AdapterInfo)
+//!     fn configure_gl_fallback(options: &mut eframe::NativeOptions)
+//!     fn should_retry_with_gl(error: &eframe::Error) -> bool
+//!     fn log_gl_fallback(error: &eframe::Error)
 //!
 //! `pick_adapter` is the fallback order: hardware adapters first (any `DeviceType` but `Cpu`),
 //! and among those DX12, then Vulkan, then GL; software (`Cpu`) adapters only when no hardware
 //! one is left, in the same backend order; within one backend and kind, the first listed. Any
 //! other backend (Metal, WebGPU, Noop) is never picked; `None` when nothing qualifies.
-//! `log_selected_adapter` logs one line through the `log` crate (craft-log's logger) under the
-//! `wavcraft` target at info or warn, so the default filter `warn,wavcraft=info` keeps it,
-//! naming the adapter and its backend.
+//! `log_selected_adapter` logs one line under the `wavcraft` target at info or warn naming the
+//! adapter and its backend. `should_retry_with_gl` is true for a graphics (`eframe::Error::Wgpu`)
+//! error and false for anything else. `log_gl_fallback` logs, under the `wavcraft` target at
+//! warn, the first attempt's error and that wavcraft is retrying with OpenGL.
 //!
-//! `configure_graphics`, on Windows and Linux with `WGPU_BACKEND` unset, enables DX12 (Windows
-//! only), Vulkan and GL and sets `native_adapter_selector` to a selector that picks with
-//! `pick_adapter` and logs the pick with `log_selected_adapter`. A real `wgpu::Adapter` needs a
-//! GPU, so the selector itself is checked by reading `src/main.rs` with comments and string
-//! literals removed; everything else runs the code. No GPU, display, network or audio device is
-//! touched.
+//! A real `wgpu::Adapter` and a real failed launch need a GPU and a window, so the selector and
+//! the retry in `main` are checked by reading `src/main.rs` with comments and string literals
+//! removed; everything else runs the code. No GPU, display, network or audio device is touched.
 
 use super::*;
 use eframe::wgpu::{AdapterInfo, Backend, DeviceType};
@@ -41,27 +52,51 @@ fn pick(infos: &[AdapterInfo]) -> Option<usize> {
     got
 }
 
+fn create_new<'a>(options: &'a eframe::NativeOptions, who: &str) -> &'a eframe::egui_wgpu::WgpuSetupCreateNew {
+    match &options.wgpu_options.wgpu_setup {
+        eframe::egui_wgpu::WgpuSetup::CreateNew(create) => create,
+        _ => panic!("{who} must keep WgpuSetup::CreateNew so wgpu creates the instance"),
+    }
+}
+
 #[cfg(any(windows, target_os = "linux"))]
 #[test]
-fn configure_graphics_enables_the_fallback_backends_and_a_selector() {
-    // The issue: on Windows and Linux a broken DX12 or Vulkan driver falls back automatically
-    // (DX12 -> Vulkan -> GL). Today Windows gets DX12 only and no selector; Linux gets no selector.
+fn the_first_attempt_keeps_gl_out_of_the_windows_instance() {
+    // PM decision 2026-12-09: on Windows the first launch is DX12 + Vulkan with no GL bit, so no
+    // OpenGL instance is created when DX12 or Vulkan would have worked; Linux keeps Vulkan + GL.
+    // Today Windows gets DX12 only and no selector; Linux gets no selector.
     assert!(std::env::var_os("WGPU_BACKEND").is_none(), "unset WGPU_BACKEND to run this test (it overrides the fallback on purpose)");
     let mut options = eframe::NativeOptions::default();
     configure_graphics(&mut options);
-    let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &options.wgpu_options.wgpu_setup else {
-        panic!("configure_graphics must keep WgpuSetup::CreateNew so wgpu creates the instance");
-    };
+    let create = create_new(&options, "configure_graphics");
     let backends = create.instance_descriptor.backends;
-    let mut wanted = eframe::wgpu::Backends::VULKAN | eframe::wgpu::Backends::GL;
     if cfg!(windows) {
-        wanted |= eframe::wgpu::Backends::DX12;
+        let wanted = eframe::wgpu::Backends::DX12 | eframe::wgpu::Backends::VULKAN;
+        assert!(backends.contains(wanted), "the first attempt on Windows must enable {wanted:?}, got {backends:?}");
+        assert!(
+            !backends.contains(eframe::wgpu::Backends::GL),
+            "the first attempt on Windows must not enable GL (an OpenGL instance can crash the driver before the window appears), got {backends:?}"
+        );
+    } else {
+        let wanted = eframe::wgpu::Backends::VULKAN | eframe::wgpu::Backends::GL;
+        assert!(backends.contains(wanted), "the first attempt on Linux keeps today's {wanted:?}, got {backends:?}");
     }
-    assert!(backends.contains(wanted), "enabled backends {backends:?} must include {wanted:?} for the DX12 -> Vulkan -> GL fallback");
     assert!(
         create.native_adapter_selector.is_some(),
         "configure_graphics must set native_adapter_selector so the pick follows DX12 -> Vulkan -> GL and is logged"
     );
+}
+
+#[test]
+fn the_gl_fallback_configuration_is_gl_only() {
+    // The retry after a failed first attempt: an instance with the GL bit alone, and the same
+    // logged selector so the GL adapter it lands on is named in the log.
+    let mut options = eframe::NativeOptions::default();
+    configure_gl_fallback(&mut options);
+    let create = create_new(&options, "configure_gl_fallback");
+    let backends = create.instance_descriptor.backends;
+    assert_eq!(backends, eframe::wgpu::Backends::GL, "the fallback launch must enable GL and nothing else");
+    assert!(create.native_adapter_selector.is_some(), "configure_gl_fallback must set native_adapter_selector so the GL pick is logged");
 }
 
 #[test]
@@ -114,6 +149,46 @@ fn the_selected_adapter_and_backend_are_logged() {
     assert!(level == "INFO" || level == "WARN", "the line must be logged at info or warn so the default filter keeps it: {line}");
     let target = line.split("] ").nth(1).and_then(|rest| rest.split(": ").next()).unwrap_or("");
     assert!(target == "wavcraft" || target.starts_with("wavcraft::"), "the line must be under the wavcraft target, got {target:?}: {line}");
+}
+
+fn adapter_error(text: &str) -> eframe::Error {
+    eframe::Error::Wgpu(eframe::egui_wgpu::WgpuError::CustomNativeAdapterSelectionError(text.to_owned()))
+}
+
+#[test]
+fn only_a_graphics_error_from_the_first_attempt_retries_with_gl() {
+    // No usable adapter: the selector found nothing in the chain, or no surface format worked.
+    assert!(should_retry_with_gl(&adapter_error("no DX12, Vulkan or GL graphics adapter")), "no usable adapter must retry with GL");
+    assert!(
+        should_retry_with_gl(&eframe::Error::Wgpu(eframe::egui_wgpu::WgpuError::NoSurfaceFormatsAvailable)),
+        "a graphics error before the window starts must retry with GL"
+    );
+    // The app itself failed after graphics came up: a GL relaunch would not help.
+    let app_failed = eframe::Error::AppCreation(Box::new(std::io::Error::other("settings file unreadable")));
+    assert!(!should_retry_with_gl(&app_failed), "a non-graphics error must not relaunch with GL");
+}
+
+#[test]
+fn the_failed_first_attempt_and_the_fallback_are_logged() {
+    let _log = craft_log::testing::capture();
+    log_gl_fallback(&adapter_error("Fallback probe 9876"));
+    let lines = craft_log::testing::captured();
+    let in_wavcraft = |line: &&String| {
+        let target = line.split("] ").nth(1).and_then(|rest| rest.split(": ").next()).unwrap_or("");
+        target == "wavcraft" || target.starts_with("wavcraft::")
+    };
+    let first = lines
+        .iter()
+        .filter(in_wavcraft)
+        .find(|l| l.contains("Fallback probe 9876"))
+        .unwrap_or_else(|| panic!("no wavcraft log line names the first attempt's error; captured: {lines:?}"));
+    // `<ts> <LEVEL> [<thread>] <target>: <message>`
+    assert_eq!(first.split_whitespace().nth(1), Some("WARN"), "the failed first attempt must be logged at warn: {first}");
+    let names_gl = |line: &&String| {
+        let message = line.split("] ").nth(1).unwrap_or("").to_ascii_lowercase();
+        message.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| word == "gl" || word == "opengl")
+    };
+    assert!(lines.iter().filter(in_wavcraft).any(|l| names_gl(&l)), "a wavcraft log line must say the retry uses GL/OpenGL; captured: {lines:?}");
 }
 
 /// `src/main.rs` with comments and string literal contents removed, cut at its first
@@ -188,11 +263,16 @@ fn calls(code: &str, name: &str) -> usize {
 }
 
 #[test]
-fn the_selector_picks_with_pick_adapter_and_logs_the_pick() {
-    // A real wgpu::Adapter needs a GPU, so the selector closure is checked in the source: outside
-    // comments, strings and test code, main.rs sets native_adapter_selector and calls both helpers.
+fn the_selector_and_the_gl_retry_are_wired_in_main() {
+    // A real wgpu::Adapter and a failed launch need a GPU, so these are checked in the source:
+    // outside comments, strings and test code, main.rs sets native_adapter_selector, picks and
+    // logs with the helpers, and on a retryable error logs it, configures GL only and relaunches.
     let code = main_rs_code();
     assert!(code.contains("native_adapter_selector"), "src/main.rs code never sets native_adapter_selector");
     assert!(calls(&code, "pick_adapter") >= 1, "the adapter selector in src/main.rs must choose with pick_adapter");
     assert!(calls(&code, "log_selected_adapter") >= 1, "the adapter selector in src/main.rs must log the pick with log_selected_adapter");
+    assert!(calls(&code, "should_retry_with_gl") >= 1, "main must decide the GL retry with should_retry_with_gl");
+    assert!(calls(&code, "log_gl_fallback") >= 1, "main must log the failed first attempt with log_gl_fallback");
+    assert!(calls(&code, "configure_gl_fallback") >= 1, "main must configure the retry with configure_gl_fallback");
+    assert!(calls(&code, "run_native") >= 2, "main must call eframe::run_native for the first attempt and again for the GL retry");
 }
