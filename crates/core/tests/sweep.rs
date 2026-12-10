@@ -204,3 +204,37 @@ fn c86b_only_the_session_without_a_journal_is_swept() {
     assert!(!gone.exists());
     assert!(kept.join(JOURNAL_FILE).exists());
 }
+
+
+/// S5.6 (#1698): the default session root is not in the system cache folder, where OS temp and
+/// cache cleaners delete: it is `<local app data>/wavcraft/sessions`, the folder `machine_id()`
+/// keeps its file in. On Windows the cache folder is the local app data folder itself, so the old
+/// and the new root are the same path there and this passes before and after the move; it bites
+/// on macOS and Linux, where it is checked.
+#[test]
+fn default_sessions_root_is_not_under_the_cache_or_temp_dir() {
+    let root = wavcraft_core::store::default_sessions_root();
+    let Some(data) = dirs::data_local_dir() else { return };
+    assert_eq!(root, data.join("wavcraft").join("sessions"), "the default root is not the wavcraft folder in local app data");
+    let temp = std::env::temp_dir();
+    assert!(!root.starts_with(&temp), "{} is under the temp folder {}", root.display(), temp.display());
+    if let Some(cache) = dirs::cache_dir().filter(|c| *c != data) {
+        assert!(!root.starts_with(&cache), "{} is under the cache folder {}", root.display(), cache.display());
+    }
+}
+
+/// S5.6 (#1698): the sweep's safety rules hold at the new root too: a store made without a chosen
+/// folder lands under `default_sessions_root()`, and a session this process holds open there is
+/// never stale, so the start-up sweep cannot remove it. The sweep itself is not run here: on a
+/// real machine the default root may hold real sessions.
+// guard: already true - store and sweep share default_sessions_root(); keeps them together after the move
+#[test]
+fn a_live_session_under_the_default_root_is_never_swept() {
+    let root = wavcraft_core::store::default_sessions_root();
+    let store = Store::create_session(None, StoreOptions::default()).unwrap();
+    let dir = store.dir().to_path_buf();
+    assert!(dir.starts_with(&root), "{} is not under the default root {}", dir.display(), root.display());
+    assert!(stale_sessions(&root).iter().all(|s| s.dir != dir), "the live session {} was listed as stale", dir.display());
+    drop(store);
+    assert!(!dir.exists(), "the session folder is cleaned up when the store ends");
+}

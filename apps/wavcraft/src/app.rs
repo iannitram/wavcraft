@@ -17175,3 +17175,7 @@ mod m4_large_tests;
 #[cfg(test)]
 #[path = "pr4_parity_tests.rs"]
 mod pr4_parity_tests;
+
+#[cfg(test)]
+#[path = "s5_6_recovery_roots_tests.rs"]
+mod s5_6_recovery_roots_tests;
