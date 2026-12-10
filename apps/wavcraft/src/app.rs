@@ -16938,3 +16938,7 @@ mod m4_large_tests;
 #[cfg(test)]
 #[path = "pr4_parity_tests.rs"]
 mod pr4_parity_tests;
+
+#[cfg(test)]
+#[path = "l2_4_panel_tests.rs"]
+mod l2_4_panel_tests;
