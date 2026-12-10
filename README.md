@@ -27,6 +27,10 @@ the app's menus (tasks 05 and 07).
 cargo run --release -p wavcraft -- path/to/file.wav
 ```
 
+Subcommands: `run`, `convert`, `inspect`, `mcp` — each works without a file:
+`wavcraft run <script> [FILE] [-o OUT]`, `wavcraft convert <in> <out>`, `wavcraft inspect <file>`
+and `wavcraft mcp [--attach]`.
+
 Rust 1.95 or later. On Linux the audio output needs the ALSA headers (`libasound2-dev`).
 
 **macOS app bundle.** On a Mac, `bash tools/macos/bundle.sh` builds the release binary and wraps it as `WavCraft.app` in the build folder (`target/release/WavCraft.app`, or `$CARGO_TARGET_DIR/release/` if that is set). Rerunning it replaces the old bundle, and its last line prints the bundle's path. Open it with `open target/release/WavCraft.app`. The bundle id is `app.wavcraft.WavCraft`, the minimum system is macOS 11.0, and `Info.plist` (from `tools/macos/Info.plist`) carries the microphone usage text, so macOS asks for the microphone with it on the first Record. The bundle is signed with the bundle id and the microphone entitlement from `tools/macos/WavCraft.entitlements`. By default the signature is ad-hoc (deterministic for the same binary and the fixed id, so a rebuild of unchanged code keeps the same identity); set `WAVCRAFT_CODESIGN_IDENTITY` to a real Developer ID to sign with it, which also adds the hardened runtime and a timestamp for notarization. The script verifies the signature, `Info.plist`, the usage text and the entitlement after signing and fails loudly on any of them. Ad-hoc bundles are not notarised; `docs/checklists/I5.md` records the quarantine and notarization steps.
@@ -157,7 +161,9 @@ screen is short. The overview does not depend on the frequency axis or the pictu
 `soundcraft-audio-io` is a git dependency pinned to one commit in the root `Cargo.toml`.
 Every `soundcraft-*` crate (audio-io, dsp, video, model, time, mix, playback) names that same
 commit, so the tree holds one copy of each crate and one audio-io version (the model's
-`Source::format` and our decoder share one `FileFormat`). Today that commit is e3c5c67 (soundcraft main; it was 274f788, the head
+`Source::format` and our decoder share one `FileFormat`). Today that commit is
+`1435fd2874ed7d668cfe0b2f1ef884bce045dd91` (the backport tag `wavcraft-pin/e3c5c67-true-peak`, #1277: `e3c5c67` plus
+`d293336`'s true-peak fix; before that `274f788`, the head
 of the fork's `feat/streamed-readahead` branch, until 2026-11-01): upstream plus our merged fixes (long-file handling,
 parallel WAV/AIFF decode, the session model, the disk-backed `SampleSource` trait, the mix engine's
 `ReadAheadSource`). The older tag `wavecraft-pin-2026-10-12` keeps the app's old name on purpose; it
