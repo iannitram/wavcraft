@@ -155,8 +155,8 @@ fn small_sample_warning(bits: u16) -> Option<String> {
 /// Where the session store goes and how it is set up.
 #[derive(Debug, Clone, Default)]
 pub struct OpenOptions {
-    /// The folder new session folders are made in (the system cache's `wavcraft/sessions` when
-    /// `None`).
+    /// The folder new session folders are made in (the local app data folder's `wavcraft/sessions`
+    /// when `None`).
     pub sessions_root: Option<PathBuf>,
     pub store: StoreOptions,
     /// How free space is measured before writing ([`space::free_space`](crate::space::free_space)
