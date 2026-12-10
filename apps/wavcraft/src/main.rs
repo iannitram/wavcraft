@@ -19,7 +19,9 @@ mod convert_ui;
 mod diagnostics_panel;
 mod display;
 mod doclist;
+mod effect_bodies;
 mod effect_dialog;
+mod effect_frame;
 mod effect_preview;
 #[allow(dead_code)]
 mod faces;

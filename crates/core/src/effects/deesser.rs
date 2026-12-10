@@ -6,6 +6,11 @@
 //! runs through [`Effect::begin`]; [`Effect::process`] alone refuses, as one chunk has no sample
 //! rate and no envelope. [`Effect::stream`] gives the same processor for live use.
 //!
+//! The band is Audition's: a Center Frequency and a Bandwidth, so the processing starts at
+//! `center - bandwidth / 2` (settings saved before the Bandwidth existed use the frequency as that
+//! edge). **Output Sibilance Only** plays what is taken out instead of what is left, to hear
+//! what the threshold catches.
+//!
 //! (f28 also carried a Compressor and a Hard Limiter; the owner's ruling 5 of 2026-10-26 keeps
 //! B029's [`Dynamics`](super::dynamics::Dynamics), which already has both, and ports only this.)
 
@@ -54,34 +59,43 @@ impl Hosted {
 pub struct DeEsser;
 
 const DEESS: &[ParamDesc] = &[
-    ParamDesc::number("frequency_hz", "Frequency", 2000.0, 16000.0, 6000.0, "Hz"),
-    ParamDesc::db("threshold_db", "Threshold", -60.0, 0.0, -30.0),
+    ParamDesc::number("frequency_hz", "Center Frequency", 1000.0, 16000.0, 5000.0, "Hz"),
+    ParamDesc::db("threshold_db", "Threshold", -80.0, 0.0, -30.0),
     ParamDesc::db("amount_db", "Amount", 0.0, 40.0, 10.0),
     ParamDesc::choice("mode", "Mode", &["Multiband", "Broadband"], 0),
+    ParamDesc::number("bandwidth_hz", "Bandwidth", 0.0, 12000.0, 3000.0, "Hz"),
+    ParamDesc::choice("sibilance_only", "Output Sibilance Only", &["off", "on"], 0),
 ];
 
-/// One run, either mode: works in place on one slice per active channel.
-enum Proc {
+/// Where the processed band starts: `center - bandwidth / 2` (the center alone for settings
+/// without a bandwidth), kept between 500 Hz and 20 kHz.
+fn band_edge(p: &[f64]) -> f64 {
+    (p[0] - p.get(4).copied().unwrap_or(0.0) / 2.0).clamp(500.0, 20_000.0)
+}
+
+/// Whether Output Sibilance Only is on.
+fn listen(p: &[f64]) -> bool {
+    p.get(5).is_some_and(|v| *v >= 0.5)
+}
+
+/// One inner processor, either mode: works in place on one slice per active channel.
+enum InnerProc {
     Multiband(Hosted),
     Broadband { hp: Vec<Biquad>, env: f32, att: f32, rel: f32, thr: f32, amount: f32 },
 }
 
-impl Proc {
-    fn new(p: &[f64], rate: u32, channels: usize) -> Option<Proc> {
-        if p[3] < 0.5 {
-            let host = Hosted::new("de_esser", rate, channels, &[("freq", p[0]), ("threshold", p[1]), ("range", p[2])])?;
-            return Some(Proc::Multiband(host));
-        }
-        let r = f64::from(rate);
-        let hp =
-            (0..channels).map(|_| Biquad::design(FilterType::HighPass, p[0] as f32, std::f32::consts::FRAC_1_SQRT_2, 0.0, rate as f32)).collect();
-        Some(Proc::Broadband { hp, env: 0.0, att: coef(0.5, r), rel: coef(60.0, r), thr: p[1] as f32, amount: p[2] as f32 })
-    }
+/// One de-esser run, with optional Output Sibilance Only (`listen`) computed directly from
+/// `input - output` inside `run_into` so the audio thread allocates nothing.
+struct Proc {
+    inner: InnerProc,
+    listen: bool,
+}
 
+impl InnerProc {
     fn run(&mut self, io: &mut [&mut [f32]]) {
         match self {
-            Proc::Multiband(host) => host.run(io),
-            Proc::Broadband { hp, env, att, rel, thr, amount } => {
+            InnerProc::Multiband(host) => host.run(io),
+            InnerProc::Broadband { hp, env, att, rel, thr, amount } => {
                 let frames = io.first().map_or(0, |b| b.len());
                 for i in 0..frames {
                     let mut level = 0.0f32;
@@ -103,12 +117,52 @@ impl Proc {
         }
     }
 
-    /// Copy `input` into `output`, then process `output` in place.
+    fn reset(&mut self) {
+        match self {
+            InnerProc::Multiband(host) => {
+                host.plugin.reset();
+                // The next run clears these anyway; clearing now leaves no old samples behind.
+                for b in &mut host.bufs {
+                    b.clear();
+                }
+            }
+            InnerProc::Broadband { hp, env, .. } => {
+                for b in hp {
+                    b.reset();
+                }
+                *env = 0.0;
+            }
+        }
+    }
+}
+
+impl Proc {
+    fn new(p: &[f64], rate: u32, channels: usize) -> Option<Proc> {
+        let inner = if p[3] < 0.5 {
+            InnerProc::Multiband(Hosted::new("de_esser", rate, channels, &[("freq", band_edge(p)), ("threshold", p[1]), ("range", p[2])])?)
+        } else {
+            let r = f64::from(rate);
+            let edge = band_edge(p) as f32;
+            let hp = (0..channels).map(|_| Biquad::design(FilterType::HighPass, edge, std::f32::consts::FRAC_1_SQRT_2, 0.0, rate as f32)).collect();
+            InnerProc::Broadband { hp, env: 0.0, att: coef(0.5, r), rel: coef(60.0, r), thr: p[1] as f32, amount: p[2] as f32 }
+        };
+        Some(Proc { inner, listen: listen(p) })
+    }
+
+    /// Copy `input` into `output`, process `output` in place, and subtract from `input` when
+    /// Output Sibilance Only is enabled (zero allocations).
     fn run_into(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         for (o, i) in output.iter_mut().zip(input) {
             o.copy_from_slice(i);
         }
-        self.run(output);
+        self.inner.run(output);
+        if self.listen {
+            for (o, i) in output.iter_mut().zip(input) {
+                for (y, x) in o.iter_mut().zip(i.iter()) {
+                    *y = *x - *y;
+                }
+            }
+        }
     }
 }
 
@@ -125,21 +179,7 @@ impl EffectStream for Proc {
     }
 
     fn reset(&mut self) {
-        match self {
-            Proc::Multiband(host) => {
-                host.plugin.reset();
-                // The next run clears these anyway; clearing now leaves no old samples behind.
-                for b in &mut host.bufs {
-                    b.clear();
-                }
-            }
-            Proc::Broadband { hp, env, .. } => {
-                for b in hp {
-                    b.reset();
-                }
-                *env = 0.0;
-            }
-        }
+        self.inner.reset();
     }
 }
 
@@ -182,8 +222,9 @@ impl DeEsser {
         host: impl FnOnce(&[(&str, f64)]) -> Option<Hosted>,
     ) -> Result<Option<Box<dyn EffectStream>>, String> {
         if params.get(3).is_some_and(|m| *m < 0.5) {
-            let host = host(&[("freq", params[0]), ("threshold", params[1]), ("range", params[2])]).ok_or_else(|| NO_RACK_MULTIBAND.to_string())?;
-            return Ok(Some(Box::new(Proc::Multiband(host))));
+            let host =
+                host(&[("freq", band_edge(params)), ("threshold", params[1]), ("range", params[2])]).ok_or_else(|| NO_RACK_MULTIBAND.to_string())?;
+            return Ok(Some(Box::new(Proc { inner: InnerProc::Multiband(host), listen: listen(params) })));
         }
         Ok(Proc::new(params, rate, channels).map(|p| Box::new(p) as Box<dyn EffectStream>))
     }
