@@ -4708,6 +4708,21 @@ impl WaveApp {
                     let _ = self.control_request(&format!("CHECK click {index}"), ui.ctx());
                 }
             }
+            "transcript" => {
+                let transcript = self.editor.as_ref().and_then(|e| e.history.current().transcript()).cloned();
+                let Some(transcript) = transcript else {
+                    ui.label("Run Transcribe to see the transcript.");
+                    return;
+                };
+                let current = self.transcript_current;
+                let clicked = egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| crate::transcript_panel::show(ui, &transcript.words, current))
+                    .inner;
+                if let Some(index) = clicked {
+                    let _ = self.control_request(&format!("TRANSCRIPT click {index}"), ui.ctx());
+                }
+            }
             "rack" => {
                 if self.mtv.show {
                     self.mtv.rack_ui(ui);
@@ -16845,6 +16860,10 @@ mod l4_4_fix_tests;
 #[cfg(test)]
 #[path = "l1_18_status_tests.rs"]
 mod l1_18_status_tests;
+
+#[cfg(test)]
+#[path = "l2_4_panel_tests.rs"]
+mod l2_4_panel_tests;
 
 #[cfg(test)]
 #[path = "l2_6_lane_tests.rs"]
