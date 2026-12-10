@@ -16614,6 +16614,10 @@ mod l1_12_sidecar_tests;
 mod l1_18_status_tests;
 
 #[cfg(test)]
+#[path = "l2_6_lane_tests.rs"]
+mod l2_6_lane_tests;
+
+#[cfg(test)]
 #[path = "a3_mp3_tests.rs"]
 mod a3_mp3_tests;
 #[cfg(test)]
