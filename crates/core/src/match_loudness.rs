@@ -251,7 +251,7 @@ pub fn run(
 /// The no-op result: the file is left as it is, and `before` is what it measured.
 fn unchanged(doc: &DocState, before: Loudness, message: String) -> MatchResult {
     MatchResult {
-        edit: Edit { state: doc.clone(), label: LABEL.to_string(), change: crate::doc::edit::Change::None },
+        edit: Edit { state: doc.clone(), label: LABEL.to_string(), change: crate::doc::edit::Change::None, shifts: Vec::new() },
         before,
         after: before,
         gain_db: 0.0,

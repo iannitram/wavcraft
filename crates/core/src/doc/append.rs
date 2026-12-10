@@ -68,7 +68,8 @@ pub fn append_files(
     }
     progress(1.0);
     if !report.added.is_empty() {
-        report.edit = Some(Edit { state: cur, label: APPEND.to_string(), change: Change::LengthFrom { frame: base.len_frames() } });
+        report.edit =
+            Some(Edit { state: cur, label: APPEND.to_string(), change: Change::LengthFrom { frame: base.len_frames() }, shifts: Vec::new() });
     }
     report
 }
