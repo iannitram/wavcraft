@@ -560,18 +560,18 @@ def main():
         for ch_idx in range(2):
             kv = parse_kv("ok " + ch_blocks[ch_idx + 1])
             app_peak_db = float(kv["peak_db"])
-            app_rms_db = float(kv["rms_avg_db"])
+            app_rms_db = float(kv["rms_total_db"])
             app_min = float(kv["min"])
             app_max = float(kv["max"])
             was = parse_kv("ok " + before_blocks[ch_idx + 1])
             # 16-bit saving moves a sample by a few steps of 1/32768 at most (dither).
             assert abs(app_min - float(was["min"])) < 2e-4, (ch_idx, app_min, was["min"])
             assert abs(app_max - float(was["max"])) < 2e-4, (ch_idx, app_max, was["max"])
-            assert abs(app_rms_db - float(was["rms_avg_db"])) < 0.05, (ch_idx, app_rms_db, was["rms_avg_db"])
+            assert abs(app_rms_db - float(was["rms_total_db"])) < 0.05, (ch_idx, app_rms_db, was["rms_total_db"])
             assert abs(app_min - ch_min[ch_idx]) < 1e-4, (ch_idx, app_min, ch_min[ch_idx])
             assert abs(app_max - ch_max[ch_idx]) < 1e-4, (ch_idx, app_max, ch_max[ch_idx])
             assert abs(app_peak_db - disk_peak_db[ch_idx]) < 0.02, (ch_idx, app_peak_db, disk_peak_db[ch_idx])
-            assert abs(app_rms_db - disk_rms_db[ch_idx]) < 0.5, (ch_idx, app_rms_db, disk_rms_db[ch_idx])
+            assert abs(app_rms_db - disk_rms_db[ch_idx]) < 0.05, (ch_idx, app_rms_db, disk_rms_db[ch_idx])
         sample_rss()
         report(
             f"PASS reopen parity frames={expected_saved_frames} "
