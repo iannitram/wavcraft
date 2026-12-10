@@ -75,7 +75,7 @@ use crate::effect_dialog::{Answer, EffectDialog};
 use crate::files;
 use crate::freq_panel::{self, FreqPanel};
 use crate::input_monitor::InputMonitor;
-use crate::markers_panel::MarkersUi;
+use crate::markers_panel::{Edge, MarkersUi, commit_typed_extent};
 use crate::match_ui::MatchUi;
 use crate::menus::{self, Cmd, Entry, Item, Menu};
 use crate::meters_ui::{self, MetersUi};
@@ -12055,8 +12055,7 @@ impl WaveApp {
 
     /// The `MARKER` control verb (see `control_request`).
     fn control_marker(&mut self, rest: &str) -> String {
-        const USAGE: &str =
-            "ERR MARKER rename <i> <name> | move <i> <frame> | select <i> [add] | merge <i> <j> ... | color <i> <n> | desc <i> <text> | info <i>";
+        const USAGE: &str = "ERR MARKER rename <i> <name> | move <i> <frame> | type <i> start|end <time> | select <i> [add] | merge <i> <j> ... | color <i> <n> | desc <i> <text> | info <i>";
         if self.saving.is_some() {
             return "ERR wait for the save to finish".to_string();
         }
@@ -12089,6 +12088,14 @@ impl WaveApp {
                 Ok(_) => "ERR the marker would not move (same place, or another marker is there)".to_string(),
                 Err(_) => USAGE.to_string(),
             },
+            "type" => {
+                let (edge, time) = match arg.split_once(' ') {
+                    Some(("start", time)) => (Edge::Start, time),
+                    Some(("end", time)) => (Edge::End, time),
+                    _ => return USAGE.to_string(),
+                };
+                if commit_typed_extent(editor, id, edge, time) { "OK".to_string() } else { "ERR the typed time was refused".to_string() }
+            }
             "color" => match arg.parse::<u8>() {
                 Ok(n) if editor.set_marker_color(id, n) => "OK".to_string(),
                 Ok(_) => format!("ERR colour is 0 (none) to {}, and must differ from the current one", wavcraft_core::PALETTE.len()),

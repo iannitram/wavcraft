@@ -398,7 +398,7 @@ impl MarkersUi {
 
 /// Makes the typed `text` the new Start or End of marker `id` (one "Move Marker" step). Text that is
 /// not a usable time changes nothing. Returns whether the marker moved.
-fn commit_typed_extent(editor: &mut Editor, id: u64, edge: Edge, text: &str) -> bool {
+pub fn commit_typed_extent(editor: &mut Editor, id: u64, edge: Edge, text: &str) -> bool {
     let doc = editor.history.current();
     let Some(m) = doc.markers().iter().find(|m| m.id == id) else {
         return false;
