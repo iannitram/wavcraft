@@ -221,16 +221,64 @@ fn serve(backend: &mut impl wavcraft_automation::Backend) -> Result<(), String> 
     Ok(())
 }
 
-/// On Windows, start wgpu with DirectX 12 only unless `WGPU_BACKEND` says otherwise. SoundCraft
-/// does the same: letting wgpu also create an OpenGL instance crashes some graphics drivers
-/// before the window appears.
+/// On Windows and Linux, start wgpu with the DX12 -> Vulkan -> GL fallback chain unless
+/// `WGPU_BACKEND` says otherwise, so a machine with a broken DX12 or Vulkan driver falls to the
+/// next backend instead of exiting at launch. The selector picks the first adapter in that order
+/// (hardware before software) and logs it; when none qualifies it fails with the reason.
 fn configure_graphics(options: &mut eframe::NativeOptions) {
-    if cfg!(windows)
+    if cfg!(any(windows, target_os = "linux"))
         && std::env::var_os("WGPU_BACKEND").is_none()
         && let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup
     {
-        create.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+        let mut backends = eframe::wgpu::Backends::VULKAN | eframe::wgpu::Backends::GL;
+        if cfg!(windows) {
+            backends |= eframe::wgpu::Backends::DX12;
+        }
+        create.instance_descriptor.backends = backends;
+        create.native_adapter_selector = Some(std::sync::Arc::new(select_graphics_adapter));
     }
+}
+
+/// The `native_adapter_selector`: map every adapter to its info, pick the first in the
+/// DX12 -> Vulkan -> GL order with [`pick_adapter`], log the pick, and fail with the reason when
+/// no adapter in the chain qualifies.
+fn select_graphics_adapter(
+    adapters: &[eframe::wgpu::Adapter],
+    _surface: Option<&eframe::wgpu::Surface<'_>>,
+) -> Result<eframe::wgpu::Adapter, String> {
+    let infos: Vec<eframe::wgpu::AdapterInfo> = adapters.iter().map(|adapter| adapter.get_info()).collect();
+    match pick_adapter(&infos) {
+        Some(at) => {
+            log_selected_adapter(&infos[at]);
+            Ok(adapters[at].clone())
+        }
+
+        None => Err("no DX12, Vulkan or GL graphics adapter is available; the graphics driver may be missing or broken".to_owned()),
+    }
+}
+
+/// The fallback order over the enumerated adapters: hardware adapters (any `DeviceType` but `Cpu`)
+/// first, and among those DX12, then Vulkan, then GL; software (`Cpu`) adapters, such as WARP or
+/// llvmpipe, only when no hardware one is left, in the same backend order. Within one backend and
+/// kind the first listed wins. Metal, WebGPU and Noop are never picked; `None` when nothing
+/// qualifies. The list is left as it is.
+fn pick_adapter(infos: &[eframe::wgpu::AdapterInfo]) -> Option<usize> {
+    use eframe::wgpu::{Backend, DeviceType};
+    for hardware in [true, false] {
+        for backend in [Backend::Dx12, Backend::Vulkan, Backend::Gl] {
+            if let Some(at) = infos.iter().position(|info| info.backend == backend && (info.device_type != DeviceType::Cpu) == hardware) {
+                return Some(at);
+            }
+        }
+    }
+    None
+}
+
+/// One `info` line under the `wavcraft` target naming the selected adapter and its backend, so the
+/// default filter `warn,wavcraft=info` keeps it (egui-wgpu's own adapter line is under `egui_wgpu`
+/// and is dropped).
+fn log_selected_adapter(info: &eframe::wgpu::AdapterInfo) {
+    log::info!(target: "wavcraft", "graphics adapter: {} ({})", info.name, info.backend);
 }
 
 /// The command line.
