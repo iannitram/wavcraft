@@ -17368,3 +17368,7 @@ mod pr4_parity_tests;
 #[cfg(test)]
 #[path = "s5_6_recovery_roots_tests.rs"]
 mod s5_6_recovery_roots_tests;
+
+#[cfg(test)]
+#[path = "l5_5_find_tests.rs"]
+mod l5_5_find_tests;
