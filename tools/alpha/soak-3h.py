@@ -39,6 +39,9 @@ RATE = 48_000
 CHANNELS = 2
 SAMPLE_WIDTH = 2
 MAX_PEAK_RSS_MB = 1536.0
+# The budget is I7's "fits an 8 GB Mac", where the app's default block cache is 512 MB (1/16 of
+# physical memory, up to 1 GB). The run sets that size, so a bigger test machine measures the same.
+CACHE_MB = 512
 SILENCE_PAD = 480
 
 
@@ -189,11 +192,11 @@ def generate_wav_and_sidecar(wav_path, seconds):
 
 
 class Control:
-    def __init__(self, port, token):
+    def __init__(self, port, token, timeout):
         deadline = time.monotonic() + 60.0
         while time.monotonic() < deadline:
             try:
-                self.sock = socket.create_connection(("127.0.0.1", port), timeout=120)
+                self.sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
                 break
             except OSError:
                 time.sleep(0.1)
@@ -231,6 +234,14 @@ class Control:
         raise TimeoutError(f"timed out waiting for idle (last state: {st})")
 
 
+def keep_playing(c):
+    """Assert no underrun so far, and start playing the whole file again if playback has stopped."""
+    pb = parse_kv(c.ask("PLAYBACK"))
+    assert pb.get("underruns") == "0", pb
+    if pb.get("playing") != "1":
+        c.ask(f"PLAY 0 {c.state()['frames']}")
+
+
 def parse_kv(line):
     out = {}
     for tok in line.split()[1:]:
@@ -262,6 +273,10 @@ def main():
     peak_rss = 0.0
     t_total_start = time.monotonic()
 
+    def report(line):
+        """One step's PASS line, with the app's peak memory so far, so a step that grows it shows."""
+        print(f"{line} [peak_rss={peak_rss:.0f} MB]", flush=True)
+
     def sample_rss():
         nonlocal peak_rss
         if proc is not None:
@@ -278,7 +293,7 @@ def main():
         t0 = time.monotonic()
         generate_wav_and_sidecar(in_wav, seconds)
         expected_frames = seconds * RATE
-        print(f"PASS generate {seconds}s 48kHz stereo WAV ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS generate {seconds}s 48kHz stereo WAV ({time.monotonic() - t0:.2f}s)")
 
         env = dict(
             os.environ,
@@ -295,7 +310,7 @@ def main():
         )
 
         t0 = time.monotonic()
-        proc = subprocess.Popen([exe, in_wav], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen([exe], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 60.0
         while not os.path.isfile(token_path) and time.monotonic() < deadline:
             if proc.poll() is not None:
@@ -305,13 +320,18 @@ def main():
             raise TimeoutError("control token file was not created")
 
         with open(token_path, encoding="utf-8") as tf:
-            c = Control(port, tf.read().strip())
+            # Some verbs (MATCH) answer only when done, so the socket waits as long as a scan may take.
+            c = Control(port, tf.read().strip(), scan_timeout)
 
+        # With no settings folder the answer is an ERR that says the setting still applies.
+        c.ask_raw(f"PREF set cache_mb {CACHE_MB}")
+        assert c.ask("PREF get cache_mb").split()[-1] == str(CACHE_MB)
+        c.ask(f"OPEN {in_wav}")
         st = c.wait_idle(io_timeout, expected_frames=expected_frames)
         assert st.get("rate") == str(RATE), st
         assert st.get("channels") == str(CHANNELS), st
         sample_rss()
-        print(f"PASS open {expected_frames} frames ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS open {expected_frames} frames ({time.monotonic() - t0:.2f}s)")
 
         # Start playback during work so underruns are exercised on the audio callback.
         t0 = time.monotonic()
@@ -320,7 +340,7 @@ def main():
         pb = parse_kv(c.ask("PLAYBACK"))
         assert pb.get("playing") == "1", pb
         assert pb.get("underruns") == "0", pb
-        print(f"PASS playback started pos={pb.get('pos')} underruns=0 ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS playback started pos={pb.get('pos')} underruns=0 ({time.monotonic() - t0:.2f}s)")
 
         # 50 edits on small slices near the tail (22s..28s) so 0..20s test fixtures stay intact.
         t0 = time.monotonic()
@@ -337,17 +357,15 @@ def main():
                 c.ask("EFFECT invert")
             if i % 10 == 9:
                 sample_rss()
-                pb = parse_kv(c.ask("PLAYBACK"))
-                assert pb.get("underruns") == "0", pb
-                if pb.get("playing") != "1":
-                    c.ask(f"PLAY 0 {expected_frames}")
+                keep_playing(c)
         st = c.wait_idle(io_timeout)
         steps1 = int(st["steps"])
         assert steps1 == steps0 + 50, f"expected {steps0 + 50} steps, got {steps1}"
         assert st.get("unsaved") == "1", st
         sample_rss()
-        print(f"PASS 50 edits steps={steps0}->{steps1} ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS 50 edits steps={steps0}->{steps1} ({time.monotonic() - t0:.2f}s)")
 
+        keep_playing(c)
         # Noise Reduction on a selection: capture noise print from 0.5s..2.5s, apply to 6s..10s.
         t0 = time.monotonic()
         c.ask(f"SELECT {RATE // 2} {5 * RATE // 2}")
@@ -360,8 +378,9 @@ def main():
         st = c.wait_idle(io_timeout)
         assert int(st["steps"]) == steps1 + 1, st
         sample_rss()
-        print(f"PASS noise reduction on selection ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS noise reduction on selection ({time.monotonic() - t0:.2f}s)")
 
+        keep_playing(c)
         # 3-slot Effects Rack on selection 6s..10s.
         t0 = time.monotonic()
         steps_before_rack = int(c.state()["steps"])
@@ -375,20 +394,23 @@ def main():
         st = c.wait_idle(io_timeout)
         assert int(st["steps"]) == steps_before_rack + 1, st
         sample_rss()
-        print(f"PASS 3-slot effects rack ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS 3-slot effects rack ({time.monotonic() - t0:.2f}s)")
 
+        keep_playing(c)
         # Match Loudness (-16 LUFS / -1 dBTP).
         t0 = time.monotonic()
         match_reply = c.ask("MATCH target=-16 tp=-1")
         st = c.wait_idle(scan_timeout)
-        loud = parse_kv(c.ask("LOUDNESS"))
+        loud = parse_kv(c.ask(f"LOUDNESS 0 {st['frames']}"))
         integrated = float(loud["integrated"])
         true_peak = float(loud["true_peak"])
-        assert -17.5 <= integrated <= -14.5, f"integrated={integrated} ({match_reply}, {loud})"
+        assert abs(integrated - -16.0) <= 0.5, f"integrated={integrated} ({match_reply}, {loud})"
+        # The -1 dBTP ceiling is aimed at by an approximate limiter; core tests accept some overshoot.
         assert true_peak <= -0.8, f"true_peak={true_peak} ({match_reply}, {loud})"
         sample_rss()
-        print(f"PASS match loudness integrated={integrated:.2f} LUFS true_peak={true_peak:.2f} dBTP ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS match loudness integrated={integrated:.2f} LUFS true_peak={true_peak:.2f} dBTP ({time.monotonic() - t0:.2f}s)")
 
+        keep_playing(c)
         # Filler removal on sidecar transcript (before FakeEngine overwrites it).
         t0 = time.monotonic()
         fl_list = parse_kv(c.ask("FILLERS list"))
@@ -402,8 +424,9 @@ def main():
         frames_after_shorten = int(c.state()["frames"])
         assert frames_before_shorten - frames_after_shorten == 72_000
         sample_rss()
-        print(f"PASS filler removal removed=3 shortened_frames={removed_frames} ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS filler removal removed=3 shortened_frames={removed_frames} ({time.monotonic() - t0:.2f}s)")
 
+        keep_playing(c)
         # Fake Transcribe (WAVCRAFT_FAKE_SPEECH=1).
         t0 = time.monotonic()
         c.ask("TRANSCRIPT run")
@@ -419,8 +442,9 @@ def main():
         words_count = int(tr.get("words", "0"))
         assert words_count >= 1, tr
         sample_rss()
-        print(f"PASS fake transcribe words={words_count} ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS fake transcribe words={words_count} ({time.monotonic() - t0:.2f}s)")
 
+        keep_playing(c)
         # Episode Check.
         t0 = time.monotonic()
         c.ask("ACTION check.run")
@@ -438,10 +462,13 @@ def main():
         chk_list = c.ask("CHECK list")
         assert chk_list.startswith("OK rows="), chk_list
         sample_rss()
-        print(f"PASS episode check findings={findings} ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS episode check findings={findings} ({time.monotonic() - t0:.2f}s)")
 
+        keep_playing(c)
         # Save WAV & MP3.
         t0 = time.monotonic()
+        c.ask("SELECT 0 0")
+        stats_before = c.ask("STATS")
         c.ask(f"SAVE {out_wav}")
         st = c.wait_idle(io_timeout)
         assert os.path.isfile(out_wav) and os.path.getsize(out_wav) > 44
@@ -451,7 +478,7 @@ def main():
         c.wait_idle(io_timeout)
         assert os.path.isfile(out_mp3) and os.path.getsize(out_mp3) > 0
         sample_rss()
-        print(f"PASS save wav ({os.path.getsize(out_wav)} B) & mp3 ({os.path.getsize(out_mp3)} B) ({time.monotonic() - t0:.2f}s)")
+        report(f"PASS save wav ({os.path.getsize(out_wav)} B) & mp3 ({os.path.getsize(out_mp3)} B) ({time.monotonic() - t0:.2f}s)")
 
         # Reopen parity check: stream saved WAV to compute per-channel min/max/RMS,
         # then reopen in wavcraft and verify length and STATS match what was saved.
@@ -486,12 +513,20 @@ def main():
         disk_rms_db = [10.0 * math.log10(max(sq / disk_frames, 1e-24)) for sq in ch_sq]
         disk_peak_db = [20.0 * math.log10(max(abs(ch_min[i]), abs(ch_max[i]), 1e-12)) for i in range(2)]
 
+        pb_final = parse_kv(c.ask("PLAYBACK"))
+        underruns = int(pb_final.get("underruns", "-1"))
+        assert underruns == 0, pb_final
+        c.ask("PLAYBACK STOP")
+        # Close first: each open document keeps its own cache.
+        c.ask("CLOSE discard")
         c.ask(f"OPEN {out_wav}")
         st_reopen = c.wait_idle(io_timeout, expected_frames=expected_saved_frames)
         assert st_reopen.get("rate") == str(RATE), st_reopen
         assert st_reopen.get("channels") == str(CHANNELS), st_reopen
         stats_reply = c.ask("STATS")
         ch_blocks = stats_reply.split("ch")
+        before_blocks = stats_before.split("ch")
+        assert len(before_blocks) == len(ch_blocks), (stats_before, stats_reply)
         assert len(ch_blocks) >= 3, stats_reply
         for ch_idx in range(2):
             kv = parse_kv("ok " + ch_blocks[ch_idx + 1])
@@ -499,23 +534,22 @@ def main():
             app_rms_db = float(kv["rms_avg_db"])
             app_min = float(kv["min"])
             app_max = float(kv["max"])
+            was = parse_kv("ok " + before_blocks[ch_idx + 1])
+            # 16-bit saving moves a sample by a few steps of 1/32768 at most (dither).
+            assert abs(app_min - float(was["min"])) < 2e-4, (ch_idx, app_min, was["min"])
+            assert abs(app_max - float(was["max"])) < 2e-4, (ch_idx, app_max, was["max"])
+            assert abs(app_rms_db - float(was["rms_avg_db"])) < 0.05, (ch_idx, app_rms_db, was["rms_avg_db"])
             assert abs(app_min - ch_min[ch_idx]) < 1e-4, (ch_idx, app_min, ch_min[ch_idx])
             assert abs(app_max - ch_max[ch_idx]) < 1e-4, (ch_idx, app_max, ch_max[ch_idx])
             assert abs(app_peak_db - disk_peak_db[ch_idx]) < 0.02, (ch_idx, app_peak_db, disk_peak_db[ch_idx])
             assert abs(app_rms_db - disk_rms_db[ch_idx]) < 0.5, (ch_idx, app_rms_db, disk_rms_db[ch_idx])
         sample_rss()
-        print(
+        report(
             f"PASS reopen parity frames={expected_saved_frames} "
             f"rms_db=({disk_rms_db[0]:.2f},{disk_rms_db[1]:.2f}) ({time.monotonic() - t0:.2f}s)"
         )
 
-        # Final playback underrun and peak RSS assertions.
-        pb_final = parse_kv(c.ask("PLAYBACK"))
-        underruns = int(pb_final.get("underruns", "-1"))
-        assert underruns == 0, pb_final
-        if pb_final.get("playing") == "1":
-            c.ask("PLAYBACK STOP")
-
+        # Final peak RSS assertion.
         sample_rss()
         assert peak_rss > 0.0, "could not measure peak RSS"
         assert peak_rss < MAX_PEAK_RSS_MB, f"peak RSS {peak_rss:.1f} MB >= {MAX_PEAK_RSS_MB} MB"
@@ -523,7 +557,7 @@ def main():
         c.ask("QUIT discard")
         proc.wait(timeout=30)
         total_s = time.monotonic() - t_total_start
-        print(f"PASS soak complete: peak_rss={peak_rss:.1f} MB (< {MAX_PEAK_RSS_MB:.0f} MB), underruns={underruns}, total={total_s:.2f}s")
+        report(f"PASS soak complete: peak_rss={peak_rss:.1f} MB (< {MAX_PEAK_RSS_MB:.0f} MB), underruns={underruns}, total={total_s:.2f}s")
 
     finally:
         if proc is not None and proc.poll() is None:
