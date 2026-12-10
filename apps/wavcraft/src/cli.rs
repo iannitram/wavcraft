@@ -1,5 +1,6 @@
-//! The command line: `wavcraft [--session-dir DIR] [--reset-preferences] [FILE]` opens the window, and the
-//! subcommands `run`, `convert`, `inspect` and `mcp` work without one. A pure parser: it opens no file and prints nothing.
+//! The command line: `wavcraft [--session-dir DIR] [--reset-preferences] [FILE]` opens the window,
+//! `--version` prints the version and the commit, and the subcommands `run`, `convert`, `inspect` and `mcp` work
+//! without one. A pure parser: it opens no file and prints nothing.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -11,6 +12,8 @@ use crate::Args;
 pub enum Command {
     /// No subcommand: the window, with today's arguments.
     Window(Args),
+    /// `--version`: print the version and the commit, then exit.
+    Version,
     /// `run <script> [FILE] [-o OUT]`.
     Run { script: PathBuf, file: Option<PathBuf>, out: Option<PathBuf>, session_dir: Option<PathBuf> },
     /// `convert <in> <out>`.
@@ -21,7 +24,7 @@ pub enum Command {
     Mcp { attach: bool },
 }
 
-const WINDOW_USAGE: &str = "usage: wavcraft [--session-dir DIR] [--reset-preferences] [FILE]";
+const WINDOW_USAGE: &str = "usage: wavcraft [--session-dir DIR] [--reset-preferences] [--version] [FILE]";
 const RUN_USAGE: &str = "usage: wavcraft run <script> [FILE] [-o OUT]";
 const CONVERT_USAGE: &str = "usage: wavcraft convert <in> <out>";
 const INSPECT_USAGE: &str = "usage: wavcraft inspect <file>";
@@ -140,7 +143,9 @@ fn window(args: &[OsString]) -> Result<Command, String> {
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let text = arg.to_string_lossy();
-        if text == "--session-dir" {
+        if text == "--version" {
+            return Ok(Command::Version);
+        } else if text == "--session-dir" {
             rest.next(); // its value, which may look like a flag
         } else if is_flag(&text) && text != "--reset-preferences" && !text.starts_with("--session-dir=") {
             return Err(format!("unknown option '{text}'\n{WINDOW_USAGE}"));
@@ -273,6 +278,12 @@ mod tests {
     #[test]
     fn a_missing_operand_is_an_error() {
         assert!(err(&["convert", "a.wav"]).contains("convert <in> <out>"));
+    }
+
+    #[test]
+    fn version_is_a_command() {
+        assert_eq!(parse(argv(&["--version"])), Ok(Command::Version));
+        assert_eq!(parse(argv(&["--session-dir", "D", "--version"])), Ok(Command::Version));
     }
 
     #[test]
