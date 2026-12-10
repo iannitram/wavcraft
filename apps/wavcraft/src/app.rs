@@ -1030,6 +1030,16 @@ pub struct WaveApp {
     /// The width in pixels of the transcript lane as last laid out (L2.6); `TRANSCRIPT lane`
     /// reports it, and before the first drawing it is the waveform lane's default width.
     transcript_lane_width: u32,
+    /// The Transcript panel's search (L5.5): the query in the search box, set by `TRANSCRIPT find`
+    /// and by typing; its matches are highlighted and Next and Previous walk them.
+    transcript_query: String,
+    /// The index in the query's matches of the match the cursor is on (L5.5); `None` when no match
+    /// is chosen yet, so the first Next goes to the first match and the first Previous to the last.
+    transcript_find_row: Option<usize>,
+    /// Whether the Transcript panel's search box is open (Ctrl+F opens it).
+    transcript_search_open: bool,
+    /// Whether the search box takes the keyboard focus on the next frame that draws it (L5.5).
+    transcript_search_focus: bool,
     /// View › Time Display (kept in the settings file).
     time_format: TimeFormat,
     /// The open document's tempo and time signature (Bars and Beats).
@@ -1304,6 +1314,10 @@ impl WaveApp {
             transcript_tracked: false,
             transcript_current: None,
             transcript_lane_width: 800,
+            transcript_query: String::new(),
+            transcript_find_row: None,
+            transcript_search_open: false,
+            transcript_search_focus: false,
             raw_import: None,
             mix_paste: None,
             custom_fps_dialog: None,
@@ -1756,15 +1770,21 @@ impl WaveApp {
         self.sync_input();
     }
 
-    /// Check whether a background transcription finished; if so, push its result as a "Transcribe" step.
+    /// Check whether a background transcription finished; if so, fold any shifts made since the
+    /// run started and push the result as a "Transcribe" step.
     fn poll_transcript(&mut self) {
-        if let Some((scanned_state, transcript)) = self.transcript_run.poll() {
-            let Some(editor) = self.editor.as_mut() else { return };
-            if Arc::ptr_eq(&scanned_state, editor.history.current()) {
-                editor.history.push_transcript("Transcribe", Arc::new(transcript));
-            } else {
-                log::warn!(target: "wavcraft", "transcript discarded: document changed while transcribing");
+        if let Some((doc_id, start_step, transcript)) = self.transcript_run.poll() {
+            if doc_id != self.doc_id {
+                log::warn!(target: "wavcraft", "transcript discarded: document closed or switched while transcribing");
+                return;
             }
+            let Some(editor) = self.editor.as_mut() else { return };
+            let Some(shifts) = editor.history.shifts_since(start_step) else {
+                log::warn!(target: "wavcraft", "transcript discarded: starting step no longer reachable");
+                return;
+            };
+            let folded = wavcraft_core::transcript::fold_shifts(&transcript, &shifts);
+            editor.history.push_transcript("Transcribe", Arc::new(folded));
         }
     }
 
@@ -1851,6 +1871,88 @@ impl WaveApp {
         let end = (range.end as usize).min(frames);
         self.selection = Selection { anchor: start, head: end };
         format!("OK selection={start}-{end}")
+    }
+
+    /// The L5.5 search: the query's matches in the open document's transcript, as word-index
+    /// ranges in [`wavcraft_core::transcript::search::find`]'s order. Empty with no file or no
+    /// transcript, so a cleared query highlights nothing.
+    fn transcript_matches(&self) -> Vec<Range<usize>> {
+        self.editor
+            .as_ref()
+            .and_then(|e| e.history.current().transcript())
+            .map_or_else(Vec::new, |t| wavcraft_core::transcript::search::find(t, &self.transcript_query))
+    }
+
+    /// Per word, whether it is in one of the query's matches (L5.5): what the Transcript panel
+    /// highlights.
+    fn transcript_matched(&self) -> Vec<bool> {
+        let words = self.editor.as_ref().map_or(0, |e| e.history.current().transcript().map_or(0, |t| t.words.len()));
+        let mut matched = vec![false; words];
+        for m in self.transcript_matches() {
+            for i in m {
+                if let Some(slot) = matched.get_mut(i) {
+                    *slot = true;
+                }
+            }
+        }
+        matched
+    }
+
+    /// The answer to `TRANSCRIPT find <text>` (L5.5): the query's match count, and the panel's
+    /// query set to it, so the matches are highlighted and the chosen match cleared (the first
+    /// Next goes to the first match, the first Previous to the last).
+    fn transcript_find(&mut self, query: &str) -> String {
+        if self.editor.is_none() {
+            return "ERR no file is open".to_string();
+        }
+        if self.editor.as_ref().and_then(|e| e.history.current().transcript()).is_none() {
+            return "ERR the document has no transcript".to_string();
+        }
+        let count = self
+            .editor
+            .as_ref()
+            .and_then(|e| e.history.current().transcript())
+            .map_or(0, |t| wavcraft_core::transcript::search::find(t, query).len());
+        self.transcript_query = query.to_string();
+        self.transcript_find_row = None;
+        format!("OK matches={count}")
+    }
+
+    /// `transcript.find_next` (`forward`) or `transcript.find_prev` (L5.5): put the cursor at the
+    /// next or previous match's first word's start. With no match chosen yet, Next goes to the
+    /// first match and Previous to the last; at either end the walk wraps.
+    fn transcript_find_nav(&mut self, forward: bool) -> Result<bool, String> {
+        let Some(transcript) = self.editor.as_ref().and_then(|e| e.history.current().transcript()).cloned() else {
+            return Err("the document has no transcript".to_string());
+        };
+        let matches = wavcraft_core::transcript::search::find(&transcript, &self.transcript_query);
+        if matches.is_empty() {
+            return Err("no matches to go to".to_string());
+        }
+        let target = match self.transcript_find_row {
+            None => {
+                if forward {
+                    0
+                } else {
+                    matches.len() - 1
+                }
+            }
+            Some(row) => {
+                let from = matches[row.min(matches.len() - 1)].start;
+                if forward {
+                    wavcraft_core::transcript::search::next_match(&matches, from).unwrap_or(0)
+                } else {
+                    wavcraft_core::transcript::search::prev_match(&matches, from).unwrap_or(matches.len() - 1)
+                }
+            }
+        };
+        let Some(word) = transcript.words.get(matches[target].start) else {
+            return Err("no matches to go to".to_string());
+        };
+        let frames = self.doc.as_ref().map_or(0, Document::frames);
+        self.selection = Selection::at((word.start as usize).min(frames));
+        self.transcript_find_row = Some(target);
+        Ok(false)
     }
 
     /// The open document's transcript as plain text (`srt` false) or SubRip subtitles (L5.6),
@@ -4736,7 +4838,17 @@ impl WaveApp {
     /// The answer to `PANELS` and `PANEL …`: which panels are shown, then the zones.
     fn panels_report(&self) -> String {
         let kind = self.float_kind.map_or(String::new(), |k| format!(" float_window={k}"));
-        format!("OK {} levels={} {}{kind}", self.panels.report(), u8::from(self.meters.show_levels), self.layout.report(&self.panels))
+        // The Podcast face has no dock zones or floating panels: report the zones of a set with every
+        // movable panel hidden. The user's own set and layout stay as they are.
+        let mut docked = self.panels.clone();
+        let mut kind = kind;
+        if self.face == settings::Face::Podcast {
+            for p in panels::REGISTRY.iter().filter(|p| panels::is_movable(p.id)) {
+                docked.set(p.id, false);
+            }
+            kind.clear();
+        }
+        format!("OK {} levels={} {}{kind}", self.panels.report(), u8::from(self.meters.show_levels), self.layout.report(&docked))
     }
 
     /// The body of a docked panel.
@@ -4786,10 +4898,23 @@ impl WaveApp {
                     ui.label("Run Transcribe to see the transcript.");
                     return;
                 };
+                // L5.5: the search box, opened by Ctrl+F, holding the query; typing in it starts a
+                // new search, so the chosen match is cleared.
+                if self.transcript_search_open {
+                    let focus = std::mem::take(&mut self.transcript_search_focus);
+                    let response = ui.text_edit_singleline(&mut self.transcript_query);
+                    if focus {
+                        response.request_focus();
+                    }
+                    if response.changed() {
+                        self.transcript_find_row = None;
+                    }
+                }
+                let matched = self.transcript_matched();
                 let current = self.transcript_current;
                 let (clicked, drag) = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| crate::transcript_panel::show_with_drag(ui, &transcript.words, current))
+                    .show(ui, |ui| crate::transcript_panel::show_with_matches(ui, &transcript.words, current, &matched))
                     .inner;
                 if let Some(index) = clicked {
                     let _ = self.control_request(&format!("TRANSCRIPT click {index}"), ui.ctx());
@@ -4830,14 +4955,7 @@ impl WaveApp {
                 })
                 .sum();
             let tab_needed = labels_w + item_space * tabs.len().saturating_sub(1) as f32 + 20.0;
-            let body_needed = match front {
-                "rack" => 460.0,
-                "match" => 340.0,
-                "findings" | "transcript" => 320.0,
-                "playlist" => 280.0,
-                _ => 240.0,
-            };
-            let needed = tab_needed.max(body_needed);
+            let needed = tab_needed.max(panel_body_width(front));
             size.max(needed).min(max_w)
         } else {
             size
@@ -4887,6 +5005,19 @@ impl WaveApp {
         }
     }
 
+    /// The Podcast face's one panel beside the editor: the current step's own (none at Record and
+    /// Clean). It has no tab, menu or divider, and nothing about it is saved.
+    fn step_panel(&mut self, ui: &mut egui::Ui) {
+        let shown = faces::panels_shown(self.face, self.step);
+        let Some(&id) = shown.get(1) else { return };
+        egui::Panel::right("step-panel").resizable(false).exact_size(panel_body_width(id)).show(ui, |ui| {
+            ui.set_min_height(ui.available_height());
+            ui.strong(panels::by_id(id).map_or(id, |p| p.title));
+            ui.separator();
+            self.panel_body(id, ui);
+        });
+    }
+
     /// Two-pane workbench layout: menu bar, single compact toolbar (Waveform / Multitrack switcher,
     /// tools, quick theme & layout toggle), full-height two-pane left column (Files/History/Favorites
     /// over Markers/Properties/Effects Rack, no right dock), and full-width center column with
@@ -4894,6 +5025,8 @@ impl WaveApp {
     /// Selection/View bottom strip.
     fn ui_workbench(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        // The Podcast face draws the editor and the step's own panel only (M1.6).
+        let studio = self.face == settings::Face::Studio;
         let m = theme::metrics();
         egui::Panel::top("menu").show(ui, |ui| self.menu(ui));
         self.editor_screen_rect = None;
@@ -4906,7 +5039,7 @@ impl WaveApp {
         }
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
 
-        if self.meters.show_stats {
+        if studio && self.meters.show_stats {
             let target = self.editor.as_ref().map(|e| {
                 let state = e.history.current().clone();
                 let (range, scope) = if self.selection.is_empty() {
@@ -4930,7 +5063,7 @@ impl WaveApp {
         if let Some(shot) = &session_shot {
             self.sync_session_video(&shot.path, &ctx);
         }
-        if self.show_video && self.video.is_some() {
+        if studio && self.show_video && self.video.is_some() {
             let secs = if session_shot.is_some() { session_shot.as_ref().map(|s| s.movie_secs) } else { self.playhead_secs() };
             if let Some(v) = self.video.as_mut() {
                 if let Some(secs) = secs {
@@ -4939,7 +5072,7 @@ impl WaveApp {
                 egui::Panel::right("video").default_size(m.video_panel_width).show(ui, |ui| v.ui(ui));
             }
         }
-        if self.show_metadata {
+        if studio && self.show_metadata {
             egui::Panel::right("metadata").default_size(m.metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
         }
         self.new_session_dialog(&ctx);
@@ -4975,14 +5108,18 @@ impl WaveApp {
         let max_left_w = (total_w * 0.45).max(m.workbench_left_width).min((total_w - m.float_min_width).max(m.float_min_width));
         let gutter_stroke = Stroke::new(m.space_xs, theme::pal().well);
         let left_frame = egui::Frame::NONE.fill(ui.visuals().panel_fill).stroke(gutter_stroke).inner_margin(egui::Margin::symmetric(6, 4));
-        egui::Panel::left("workbench-left")
-            .frame(left_frame)
-            .resizable(true)
-            .default_size(m.workbench_left_width)
-            .size_range(min_left_w..=max_left_w)
-            .show(ui, |ui| {
-                self.workbench_left_panel(ui);
-            });
+        if studio {
+            egui::Panel::left("workbench-left")
+                .frame(left_frame)
+                .resizable(true)
+                .default_size(m.workbench_left_width)
+                .size_range(min_left_w..=max_left_w)
+                .show(ui, |ui| {
+                    self.workbench_left_panel(ui);
+                });
+        } else {
+            self.step_panel(ui);
+        }
 
         // Main center-right area: Editor/Mixer tabs at top, Transport + Levels/Selection at bottom.
         let panel_bg = egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::same(1));
@@ -4995,10 +5132,11 @@ impl WaveApp {
                     } else {
                         self.doc.as_ref().map_or_else(|| "Editor".to_string(), |d| format!("Editor: {}", d.name()))
                     };
-                    if workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Editor, &editor_title).clicked() {
+                    if workbench_tab(ui, !studio || self.workbench_center_tab == WorkbenchCenterTab::Editor, &editor_title).clicked() {
                         self.workbench_center_tab = WorkbenchCenterTab::Editor;
                     }
-                    if v1::offered(Feature::Multitrack)
+                    if studio
+                        && v1::offered(Feature::Multitrack)
                         && workbench_tab(ui, self.workbench_center_tab == WorkbenchCenterTab::Mixer, "Mixer").clicked()
                     {
                         self.mtv.ensure_session();
@@ -5011,7 +5149,7 @@ impl WaveApp {
                 });
             });
 
-            if self.meters.show_levels {
+            if studio && self.meters.show_levels {
                 let outer_bottom = egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::same(0));
                 let pane_frame = egui::Frame::NONE
                     .fill(ui.visuals().panel_fill)
@@ -5053,7 +5191,7 @@ impl WaveApp {
             });
 
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(ui.visuals().panel_fill)).show(ui, |ui| {
-                if self.workbench_center_tab == WorkbenchCenterTab::Mixer && v1::offered(Feature::Multitrack) {
+                if studio && self.workbench_center_tab == WorkbenchCenterTab::Mixer && v1::offered(Feature::Multitrack) {
                     self.mixer.show(ui, self.mtv.mt.as_mut().map(|mt| &mut mt.session));
                     self.mtv.sync_live_playback();
                 } else if self.cdv.show {
@@ -5540,7 +5678,11 @@ impl WaveApp {
     /// has more than one (the viewport), else egui's in-window floating window (the same call
     /// falls back by itself). Closing the window docks the panel back where it came from.
     fn floating_windows(&mut self, ctx: &egui::Context) {
-        let floats: Vec<panels::Float> = self.layout.floats(&self.panels).into_iter().cloned().collect();
+        let mut floats: Vec<panels::Float> = self.layout.floats(&self.panels).into_iter().cloned().collect();
+        // The Podcast face draws no floating panel (M1.6); each keeps its place for Studio.
+        if self.face == settings::Face::Podcast {
+            floats.clear();
+        }
         let mut dock_back: Vec<String> = Vec::new();
         self.float_typing = false;
         self.float_other_focus = false;
@@ -7017,8 +7159,8 @@ impl WaveApp {
             return Ok(false);
         }
         if id == ActionId::TranscriptRun {
-            let Some(state) = self.editor.as_ref().map(|e| e.history.current().clone()) else { return Err("no file is open".to_string()) };
-            self.transcript_run.start(state, ctx);
+            let Some(editor) = self.editor.as_ref() else { return Err("no file is open".to_string()) };
+            self.transcript_run.start(editor.history.current().clone(), self.doc_id, editor.history.current_id(), ctx);
             return Ok(false);
         }
         if id == ActionId::EpisodeCheck {
@@ -7371,6 +7513,16 @@ impl WaveApp {
             // f79: next to the file, as <name>_L.wav, <name>_R.wav (the menu and the control channel).
             ActionId::ExtractChannels => return self.start_extract(ctx).map(|()| false),
             ActionId::ExportRanges => return Err("Export Audio of Range Markers needs a folder: use the menu, or EXPORT_RANGES <folder>".to_string()),
+            // L5.5: the transcript search. Find opens the panel's search box and gives it the
+            // keyboard focus on the next frame; Next and Previous walk the query's matches, putting
+            // the cursor at each match's first word.
+            ActionId::TranscriptFind => {
+                self.transcript_search_open = true;
+                self.transcript_search_focus = true;
+                return Ok(false);
+            }
+            ActionId::TranscriptFindNext => return self.transcript_find_nav(true),
+            ActionId::TranscriptFindPrev => return self.transcript_find_nav(false),
             // L5.6: the transcript as text or SRT: a save dialog, then an atomic write.
             ActionId::TranscriptExportText | ActionId::TranscriptExportSrt => {
                 return self.export_transcript(id == ActionId::TranscriptExportSrt).map(|()| false);
@@ -10424,7 +10576,14 @@ impl WaveApp {
                     // and the word boxes the visible frames give it (L2.6). The width is the stored
                     // one, so the query works with no drawing yet.
                     "lane" => self.transcript_lane_reply(),
-                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|select <i> <j>|lane|export txt|srt <path>".to_string(),
+                    // `TRANSCRIPT find <text>` (L5.5): the query's match count, and the panel's
+                    // query set to it, so the matches are highlighted. The text runs to the line's
+                    // end, so a phrase can hold spaces.
+                    "find" => {
+                        let query = rest.trim().strip_prefix("find").map_or("", str::trim);
+                        self.transcript_find(query)
+                    }
+                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|select <i> <j>|lane|find <text>|export txt|srt <path>".to_string(),
                 }
             }
             "CHECK" => match rest.trim() {
@@ -13861,7 +14020,9 @@ impl WaveApp {
         if self.doc.is_none()
             || self.mtv.show
             || self.cdv.show
-            || (self.settings.layout_style == settings::LayoutStyle::Workbench && self.workbench_center_tab == WorkbenchCenterTab::Mixer)
+            || (self.face == settings::Face::Studio
+                && self.settings.layout_style == settings::LayoutStyle::Workbench
+                && self.workbench_center_tab == WorkbenchCenterTab::Mixer)
         {
             return;
         }
@@ -13964,6 +14125,10 @@ impl WaveApp {
     /// Whether an editor display (waveform, spectral) is drawn: shown, and not hidden by another
     /// panel being maximised.
     fn editor_shows(&self, id: &str) -> bool {
+        // The Podcast face draws the waveform only, whatever Studio has maximised, closed or shown.
+        if self.face == settings::Face::Podcast {
+            return id == "waveform";
+        }
         match self.layout.maximized(&self.panels) {
             Some(m) if !panels::is_movable(m) => m == id || m == panels::EDITOR,
             Some(_) => false,
@@ -14774,7 +14939,9 @@ impl WaveApp {
 
         let mut show_spec = self.panels.is_shown("spectral");
         let mut split_pct = self.settings.spec_split_pct;
-        let mut divider = spectral::divider(ui, body, self.editor_shows("waveform"), &mut show_spec, &mut split_pct);
+        // No divider in the Podcast face: there is no spectral display to size or bring back.
+        let dividable = self.editor_shows("waveform") && self.face == settings::Face::Studio;
+        let mut divider = spectral::divider(ui, body, dividable, &mut show_spec, &mut split_pct);
         if show_spec != self.panels.is_shown("spectral") {
             self.panels.set("spectral", show_spec);
             self.spectral_dirty = true;
@@ -15096,7 +15263,7 @@ impl WaveApp {
                 }
             }
         }
-        divider.draw(&painter, body, self.editor_shows("waveform"));
+        divider.draw(&painter, body, self.editor_shows("waveform") && self.face == settings::Face::Studio);
 
         // Selection, cursor and playhead over everything.
         if !self.selection.is_empty() {
@@ -15185,6 +15352,17 @@ impl WaveApp {
         {
             self.notice = Some(e);
         }
+    }
+}
+
+/// The width a panel's body needs to show whole in a side column, in points.
+fn panel_body_width(id: &str) -> f32 {
+    match id {
+        "rack" => 460.0,
+        "match" => 340.0,
+        "findings" | "transcript" => 320.0,
+        "playlist" => 280.0,
+        _ => 240.0,
     }
 }
 
@@ -15500,7 +15678,8 @@ impl eframe::App for WaveApp {
             }
             self.mtv.drop_hover_pos = None;
         }
-        let dropped_on_files = self.settings.layout_style == settings::LayoutStyle::Workbench
+        let dropped_on_files = self.face == settings::Face::Studio
+            && self.settings.layout_style == settings::LayoutStyle::Workbench
             && self.workbench_left_top == WorkbenchLeftTop::Files
             && pointer_pos.is_some_and(|p| self.workbench_files_rect.is_some_and(|r| r.contains(p)));
         if let Some(sess_path) = dropped_all.iter().find(|p| wavcraft_core::sesx::is_session_path(p)).cloned()
@@ -15558,13 +15737,15 @@ impl eframe::App for WaveApp {
                 egui::Panel::top("step_bar").show(ui, |ui| self.step_bar(ui));
             }
             egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
-            if self.meters.show_levels {
+            // The Podcast face draws the editor and the step's own panel only (M1.6).
+            let studio = self.face == settings::Face::Studio;
+            if studio && self.meters.show_levels {
                 egui::Panel::bottom("levels").resizable(true).show(ui, |ui| {
                     self.input_strip(ui);
                     self.meters.panel(ui);
                 });
             }
-            if self.meters.show_stats {
+            if studio && self.meters.show_stats {
                 let target = self.editor.as_ref().map(|e| {
                     let state = e.history.current().clone();
                     let (range, scope) = if self.selection.is_empty() {
@@ -15592,7 +15773,7 @@ impl eframe::App for WaveApp {
             if let Some(shot) = &session_shot {
                 self.sync_session_video(&shot.path, &ctx);
             }
-            if self.show_video && self.video.is_some() {
+            if studio && self.show_video && self.video.is_some() {
                 let secs = if session_shot.is_some() { session_shot.as_ref().map(|s| s.movie_secs) } else { self.playhead_secs() };
                 if let Some(v) = self.video.as_mut() {
                     if let Some(secs) = secs {
@@ -15601,14 +15782,16 @@ impl eframe::App for WaveApp {
                     egui::Panel::right("video").default_size(theme::metrics().video_panel_width).show(ui, |ui| v.ui(ui));
                 }
             }
-            if self.show_metadata {
-                egui::Panel::right("metadata").default_size(theme::metrics().metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
-            }
-            if self.show_mixer && v1::offered(Feature::Multitrack) {
-                egui::Panel::bottom("mixer")
-                    .resizable(true)
-                    .default_size(theme::metrics().mixer_panel_height)
-                    .show(ui, |ui| self.mixer.show(ui, self.mtv.mt.as_mut().map(|m| &mut m.session)));
+            if studio {
+                if self.show_metadata {
+                    egui::Panel::right("metadata").default_size(theme::metrics().metadata_panel_width).show(ui, |ui| self.metadata_panel(ui));
+                }
+                if self.show_mixer && v1::offered(Feature::Multitrack) {
+                    egui::Panel::bottom("mixer")
+                        .resizable(true)
+                        .default_size(theme::metrics().mixer_panel_height)
+                        .show(ui, |ui| self.mixer.show(ui, self.mtv.mt.as_mut().map(|m| &mut m.session)));
+                }
             }
             self.new_session_dialog(&ctx);
             self.mtv.props_ui(&ctx);
@@ -15633,7 +15816,7 @@ impl eframe::App for WaveApp {
             self.tab_rects.clear();
             self.zone_rects.clear();
             self.hover_next = None;
-            let maximized = self.layout.maximized(&self.panels).filter(|id| panels::is_movable(id)).map(String::from);
+            let maximized = self.layout.maximized(&self.panels).filter(|id| studio && panels::is_movable(id)).map(String::from);
             if let Some(id) = maximized {
                 // One docked panel fills the window; the tab strips are not drawn.
                 egui::CentralPanel::default().show(ui, |ui| {
@@ -15650,7 +15833,9 @@ impl eframe::App for WaveApp {
                     }
                 });
             } else {
-                if self.layout.maximized(&self.panels).is_none() {
+                if !studio {
+                    self.step_panel(ui);
+                } else if self.layout.maximized(&self.panels).is_none() {
                     self.dock_zone(ui, DockSide::Left);
                     self.dock_zone(ui, DockSide::Right);
                     self.dock_zone(ui, DockSide::Bottom);
@@ -15721,7 +15906,7 @@ impl eframe::App for WaveApp {
         self.metadata_display_dialog(&ctx);
         self.batch.ui(&ctx);
         self.draw_hud(&ctx);
-        {
+        if self.face == settings::Face::Studio {
             let current = self.editor.as_ref().map(|e| e.history.current().clone());
             let scope = (!self.selection.is_empty()).then(|| self.selection_range());
             let (scan, nav) = self.stats.ui(&ctx, current.as_ref(), scope);
@@ -15736,7 +15921,8 @@ impl eframe::App for WaveApp {
             }
         }
         self.dock_drag(&ctx);
-        self.hover = self.hover_next;
+        // No panel is under the pointer in the Podcast face, so Ctrl+W cannot close a Studio panel.
+        self.hover = self.hover_next.filter(|_| self.face == settings::Face::Studio);
         if self.layout_dirty && !ctx.input(|i| i.pointer.any_down()) {
             self.save_panels();
         }
@@ -16996,6 +17182,10 @@ mod m1_face_tests;
 mod m1_4_face_switch_tests;
 
 #[cfg(test)]
+#[path = "m1_6_layout_tests.rs"]
+mod m1_6_layout_tests;
+
+#[cfg(test)]
 #[path = "n1_parity_tests.rs"]
 mod n1_parity_tests;
 
@@ -17022,6 +17212,14 @@ mod l4_4_fix_tests;
 #[cfg(test)]
 #[path = "l1_18_status_tests.rs"]
 mod l1_18_status_tests;
+
+#[cfg(test)]
+#[path = "l1_19_apply_tests.rs"]
+mod l1_19_apply_tests;
+
+#[cfg(test)]
+#[path = "l1_19_unknown_shift_tests.rs"]
+mod l1_19_unknown_shift_tests;
 
 #[cfg(test)]
 #[path = "l2_4_panel_tests.rs"]
@@ -17368,3 +17566,7 @@ mod pr4_parity_tests;
 #[cfg(test)]
 #[path = "s5_6_recovery_roots_tests.rs"]
 mod s5_6_recovery_roots_tests;
+
+#[cfg(test)]
+#[path = "l5_5_find_tests.rs"]
+mod l5_5_find_tests;
