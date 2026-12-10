@@ -1,5 +1,11 @@
 //! The Podcast face: its steps and the tools each step offers.
 
+use wavcraft_core::settings::Face;
+
+/// The face switch's choices, in the order the View menu's radios and the toolbar's two-way switch
+/// show them: Studio first, then Podcast. The window's set-face function carries the choice out.
+pub const FACE_SWITCH: [(Face, &str); 2] = [(Face::Studio, "Studio"), (Face::Podcast, "Podcast")];
+
 /// One step of the Podcast face, in the order the user goes through them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
