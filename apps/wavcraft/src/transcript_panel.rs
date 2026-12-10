@@ -95,7 +95,6 @@ mod tests {
         assert_eq!(click_at(&ctx, &words, empty), None);
     }
 
-
     /// One frame of `show_with_drag` with `events`: the `(clicked, dragged)` it reports.
     ///
     /// `show_with_drag` is the L3.5 extension of `show` the issue names: the same drawing and

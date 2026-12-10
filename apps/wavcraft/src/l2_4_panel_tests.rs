@@ -341,7 +341,6 @@ fn the_current_word_is_highlighted() {
     assert_eq!(others[0], others[1], "a word other than the current one is highlighted too");
 }
 
-
 // L3.5 (#1663): the `TRANSCRIPT select <i> <j>` control verb sets the time selection to the
 // words' `range_of`, so the ordinary edits then run on it: Delete removes the dragged words as
 // one undo step and Undo brings them back. The panel's word drag (L3.5) reaches the same
