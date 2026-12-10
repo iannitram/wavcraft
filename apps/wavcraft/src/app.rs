@@ -16758,6 +16758,10 @@ mod l4_4_fix_tests;
 mod l1_18_status_tests;
 
 #[cfg(test)]
+#[path = "l2_4_panel_tests.rs"]
+mod l2_4_panel_tests;
+
+#[cfg(test)]
 #[path = "a3_mp3_tests.rs"]
 mod a3_mp3_tests;
 #[cfg(test)]
