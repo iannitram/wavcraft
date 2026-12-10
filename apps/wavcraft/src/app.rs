@@ -1833,6 +1833,22 @@ impl WaveApp {
         }
     }
 
+    /// The L3.5 select shared by `TRANSCRIPT select <i> <j>` and a drag over the panel's words:
+    /// set the time selection to the words' `range_of` (the first word's start to the last word's
+    /// end, the indices in either order), so Delete and Cut run on it as the ordinary edits.
+    /// Starts no playback and moves no cursor.
+    fn transcript_select(&mut self, first: usize, last: usize) -> String {
+        let Some(transcript) = self.editor.as_ref().and_then(|e| e.history.current().transcript()) else {
+            return "ERR no transcript".to_string();
+        };
+        let range = transcript.range_of(first, last);
+        let frames = self.doc.as_ref().map_or(0, Document::frames);
+        let start = (range.start as usize).min(frames);
+        let end = (range.end as usize).min(frames);
+        self.selection = Selection { anchor: start, head: end };
+        format!("OK selection={start}-{end}")
+    }
+
     /// The open document's transcript as plain text (`srt` false) or SubRip subtitles (L5.6),
     /// or why there is none to export.
     fn transcript_export_text(&self, srt: bool) -> Result<String, String> {
@@ -4745,12 +4761,15 @@ impl WaveApp {
                     return;
                 };
                 let current = self.transcript_current;
-                let clicked = egui::ScrollArea::vertical()
+                let (clicked, drag) = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| crate::transcript_panel::show(ui, &transcript.words, current))
+                    .show(ui, |ui| crate::transcript_panel::show_with_drag(ui, &transcript.words, current))
                     .inner;
                 if let Some(index) = clicked {
                     let _ = self.control_request(&format!("TRANSCRIPT click {index}"), ui.ctx());
+                }
+                if let Some((first, last)) = drag {
+                    let _ = self.control_request(&format!("TRANSCRIPT select {first} {last}"), ui.ctx());
                 }
             }
             "rack" => {
@@ -10365,11 +10384,20 @@ impl WaveApp {
                         };
                         self.transcript_click(i)
                     }
+                    "select" => {
+                        let Some(first) = args.next().and_then(|w| w.parse::<usize>().ok()) else {
+                            return "ERR TRANSCRIPT select <i> <j>".to_string();
+                        };
+                        let Some(last) = args.next().and_then(|w| w.parse::<usize>().ok()) else {
+                            return "ERR TRANSCRIPT select <i> <j>".to_string();
+                        };
+                        self.transcript_select(first, last)
+                    }
                     // `TRANSCRIPT lane`: the transcript lane's pixel width used for the last layout
                     // and the word boxes the visible frames give it (L2.6). The width is the stored
                     // one, so the query works with no drawing yet.
                     "lane" => self.transcript_lane_reply(),
-                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|lane|export txt|srt <path>".to_string(),
+                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|select <i> <j>|lane|export txt|srt <path>".to_string(),
                 }
             }
             "CHECK" => match rest.trim() {
