@@ -779,6 +779,9 @@ pub struct WaveApp {
     /// The interface's face (M1): studio or podcast, loaded from the settings file and changed by
     /// the `FACE` control verb (which writes the setting).
     face: settings::Face,
+    /// The Podcast face's current step (M1.5): the step bar's selected button, moved by the `STEP`
+    /// control verb and by a click on the bar. Every session starts at Record.
+    step: faces::Step,
     /// The settings file (`None` when the system has no config folder).
     settings_path: Option<PathBuf>,
     fit_on_next_frame: bool,
@@ -1233,6 +1236,7 @@ impl WaveApp {
             notice: reset_note,
             time_format: settings.time_display,
             face: settings.face,
+            step: faces::Step::Record,
             tempo: Tempo::default(),
             tempo_dialog: None,
             sessions,
@@ -4810,6 +4814,10 @@ impl WaveApp {
         self.toolbar_rect = None;
         let toolbar = egui::Panel::top("workbench-toolbar").show(ui, |ui| self.workbench_toolbar(ui));
         self.toolbar_rect = Some(toolbar.response.rect);
+        // The Podcast face's step bar (M1.5): four step buttons under the toolbar.
+        if self.face == settings::Face::Podcast {
+            egui::Panel::top("step_bar").show(ui, |ui| self.step_bar(ui));
+        }
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
 
         if self.meters.show_stats {
@@ -7870,6 +7878,22 @@ impl WaveApp {
         }
     }
 
+    /// The Podcast face's step bar (M1.5): Record, Clean, Check, Publish on one row, the current
+    /// step selected. A click moves the step, as the `STEP` control verb does.
+    fn step_bar(&mut self, ui: &mut egui::Ui) {
+        let mut chosen = None;
+        ui.horizontal(|ui| {
+            for step in faces::Step::ALL {
+                if ui.selectable_label(self.step == step, step.label()).clicked() {
+                    chosen = Some(step);
+                }
+            }
+        });
+        if let Some(step) = chosen {
+            self.step = step;
+        }
+    }
+
     /// Whether a toolbar button represents a currently active state.
     fn toolbar_item_on(item: &Item, playing: bool, snap_on: bool) -> bool {
         (item.cmd == Cmd::PlayStop && playing) || (item.name == "view.snap.toggle" && snap_on)
@@ -10397,6 +10421,41 @@ impl WaveApp {
                 Some(face) => self.set_face(face).map_or_else(|e| format!("ERR {e}"), |()| format!("OK face={}", face.name())),
                 None => "ERR FACE studio|podcast".to_string(),
             },
+            // `STEP <name>`: move the Podcast face's step bar (M1.5). The studio face has no steps,
+            // and an unknown name leaves the step where it was.
+            "STEP" => {
+                if self.face != settings::Face::Podcast {
+                    "ERR STEP needs the Podcast face".to_string()
+                } else {
+                    match faces::Step::from_name(rest.trim()) {
+                        Some(step) => {
+                            self.step = step;
+                            format!("OK step={}", step.name())
+                        }
+                        None => "ERR STEP record|clean|check|publish".to_string(),
+                    }
+                }
+            }
+            // `STEPTOOL <tool name>`: run a tool of the Podcast face's current step (M1.5). A tool
+            // of another step, or of no step, answers ERR and leaves the document alone.
+            "STEPTOOL" => {
+                let name = rest.trim();
+                if self.face != settings::Face::Podcast {
+                    "ERR STEPTOOL needs the Podcast face".to_string()
+                } else {
+                    match faces::step_of(name) {
+                        Some(step) if step == self.step => match actions::id_by_name(name) {
+                            Some(id) => match self.run_action(id, ctx) {
+                                Ok(_) => format!("OK step={} tool={}", self.step.name(), name),
+                                Err(e) => format!("ERR {e}"),
+                            },
+                            None => format!("ERR no action named {name:?}"),
+                        },
+                        Some(step) => format!("ERR {name} is a {} tool; the step is {}", step.name(), self.step.name()),
+                        None => format!("ERR no tool named {name:?} in the Podcast steps"),
+                    }
+                }
+            }
             "STATE" => {
                 let busy = self.op_running()
                     || self.opening.is_some()
@@ -10453,7 +10512,7 @@ impl WaveApp {
                     Some(e) => {
                         let doc = e.history.current();
                         format!(
-                            "OK frames={} channels={} rate={} selection={} selch={} steps={} cursor={} busy={} meta={} progress={progress} unsaved={unsaved}{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text={} metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame={} cursor_text={} clipboard={} clip_frames={} msel={} labels={} active={} undo={} redo={} band={} face={} path={}",
+                            "OK frames={} channels={} rate={} selection={} selch={} steps={} cursor={} busy={} meta={} progress={progress} unsaved={unsaved}{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text={} metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame={} cursor_text={} clipboard={} clip_frames={} msel={} labels={} active={} undo={} redo={} band={} face={} step={} path={}",
                             doc.len_frames(),
                             doc.channel_count(),
                             doc.sample_rate(),
@@ -10496,11 +10555,12 @@ impl WaveApp {
                             e.history.redo_label().unwrap_or("-"),
                             self.band_text(),
                             self.face.name(),
+                            self.step.name(),
                             self.doc_path.display()
                         )
                     }
                     None => format!(
-                        "OK frames=0 channels=0 rate=0 selection=0-0 selch=- steps=0 cursor=0 busy={} meta={} progress={progress} unsaved=0{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text=- metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame=0 cursor_text=- clipboard=1 clip_frames=0 msel=- labels=- active=- undo=- redo=- band={} face={} path=",
+                        "OK frames=0 channels=0 rate=0 selection=0-0 selch=- steps=0 cursor=0 busy={} meta={} progress={progress} unsaved=0{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text=- metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame=0 cursor_text=- clipboard=1 clip_frames=0 msel=- labels=- active=- undo=- redo=- band={} face={} step={} path=",
                         u8::from(busy),
                         u8::from(self.include_meta),
                         u8::from(self.player.is_playing()),
@@ -10522,7 +10582,8 @@ impl WaveApp {
                         "",
                         self.settings.custom_fps,
                         self.band_text(),
-                        self.face.name()
+                        self.face.name(),
+                        self.step.name()
                     ),
                 }
             }
@@ -15380,6 +15441,10 @@ impl eframe::App for WaveApp {
             let toolbar = egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
             self.toolbar_rect = Some(toolbar.response.rect);
             egui::Panel::top("tools").show(ui, |ui| self.tools_bar(ui));
+            // The Podcast face's step bar (M1.5): four step buttons under the toolbar.
+            if self.face == settings::Face::Podcast {
+                egui::Panel::top("step_bar").show(ui, |ui| self.step_bar(ui));
+            }
             egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
             if self.meters.show_levels {
                 egui::Panel::bottom("levels").resizable(true).show(ui, |ui| {
