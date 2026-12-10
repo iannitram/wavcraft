@@ -1229,7 +1229,7 @@ Verbs marked "not in header" have a match arm but no line in the `control.rs` he
 | `DELETE_SILENCE [threshold_db= min_len_ms= keep_ms=]` | Remove silent stretches as one undo step | app.rs |
 | `MIXPASTE mode= ...` | Mix Paste at the cursor, from the clipboard or a file | app.rs, parsing in mixpaste.rs |
 | `OSCLIP [set <path>]` | What is on the system clipboard, or put a file there | app.rs, oscb.rs |
-| `MARKER rename, move, select, merge, color, desc, info` | Edit one marker by its position in `MARKERS`. `select` goes to the marker as a double-click in the Markers panel does: its span becomes the selection, play stops and the view shows the start (not in header) | app.rs (`control_marker`, `go_to_marker_span`) |
+| `MARKER rename, move, type, select, merge, color, desc, info` | Edit one marker by its position in `MARKERS`. `select` goes to the marker as a double-click in the Markers panel does: its span becomes the selection, play stops and the view shows the start (not in header). `type <i> start\|end <time>` types the panel's time text into the marker's Start or End cell through the same path as the cell: one "Move Marker" step, undoable; text that does not parse or is out of range is refused with `ERR` and adds no step | app.rs (`control_marker`, `go_to_marker_span`) |
 | `HISTORY <step>` | Go to a history step | app.rs |
 | `HISTORY_DELETE <step>` | Remove a step and every later one | app.rs |
 | `HISTORY_CLEAR` | Clear the history | app.rs |
