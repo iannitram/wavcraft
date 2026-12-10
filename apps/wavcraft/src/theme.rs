@@ -15,6 +15,7 @@
 use egui::{Color32, CornerRadius, Stroke};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(not(test))]
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 /// One set of design values. Field docs say what the role is for.
@@ -330,23 +331,41 @@ pub const CHANNEL: [Color32; 4] =
     [Color32::from_rgb(64, 200, 140), Color32::from_rgb(90, 160, 235), Color32::from_rgb(235, 190, 80), Color32::from_rgb(220, 110, 200)];
 
 /// Which palette set is showing. The app sets it every frame.
+#[cfg(not(test))]
 static ACTIVE_SET: AtomicU8 = AtomicU8::new(ThemeSet::Dark as u8);
 /// Whether the UI uses green accents instead of blue.
+#[cfg(not(test))]
 static GREEN_ACCENT: AtomicBool = AtomicBool::new(false);
+
+#[cfg(test)]
+thread_local! {
+    static ACTIVE_SET: std::cell::Cell<u8> = const { std::cell::Cell::new(ThemeSet::Dark as u8) };
+    static GREEN_ACCENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static LARGE_SHOWING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 /// Show the chosen palette set (`Dark`, `Light`, `Charcoal`, or `Classic`).
 pub fn set_theme(set: ThemeSet) {
+    #[cfg(not(test))]
     ACTIVE_SET.store(set as u8, Ordering::Relaxed);
+    #[cfg(test)]
+    ACTIVE_SET.with(|s| s.set(set as u8));
 }
 
 /// Switch the UI accent between green (`true`) and blue (`false`).
 pub fn set_green_accent(green: bool) {
+    #[cfg(not(test))]
     GREEN_ACCENT.store(green, Ordering::Relaxed);
+    #[cfg(test)]
+    GREEN_ACCENT.with(|g| g.set(green));
 }
 
 /// Whether the green UI accent is active.
 pub fn green_accent() -> bool {
-    GREEN_ACCENT.load(Ordering::Relaxed)
+    #[cfg(not(test))]
+    return GREEN_ACCENT.load(Ordering::Relaxed);
+    #[cfg(test)]
+    GREEN_ACCENT.with(std::cell::Cell::get)
 }
 
 /// Show the dark set (`true`) or the light set (`false`).
@@ -357,7 +376,11 @@ pub fn set_dark(dark: bool) {
 
 /// The palette set currently active.
 pub fn active_set() -> ThemeSet {
-    ThemeSet::from_u8(ACTIVE_SET.load(Ordering::Relaxed))
+    #[cfg(not(test))]
+    let v = ACTIVE_SET.load(Ordering::Relaxed);
+    #[cfg(test)]
+    let v = ACTIVE_SET.with(std::cell::Cell::get);
+    ThemeSet::from_u8(v)
 }
 
 /// The set that is showing now. Panels call this when they paint.
@@ -731,16 +754,24 @@ pub fn metrics_for(large: bool) -> Metrics {
 }
 
 /// Whether Large controls is on. The app sets it from the setting.
+#[cfg(not(test))]
 static LARGE_SHOWING: AtomicBool = AtomicBool::new(false);
 
 /// Turn Large controls on or off for everything that reads [`metrics`].
 pub fn set_large(large: bool) {
+    #[cfg(not(test))]
     LARGE_SHOWING.store(large, Ordering::Relaxed);
+    #[cfg(test)]
+    LARGE_SHOWING.with(|l| l.set(large));
 }
 
 /// The sizes in use now. Panels call this when they lay out or hit-test.
 pub fn metrics() -> Metrics {
-    metrics_for(LARGE_SHOWING.load(Ordering::Relaxed))
+    #[cfg(not(test))]
+    let large = LARGE_SHOWING.load(Ordering::Relaxed);
+    #[cfg(test)]
+    let large = LARGE_SHOWING.with(std::cell::Cell::get);
+    metrics_for(large)
 }
 
 /// Maximum size of a single OS fallback font file we read into memory (64 MiB).
