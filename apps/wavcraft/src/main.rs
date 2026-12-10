@@ -289,3 +289,7 @@ mod tests {
         assert!(vp.icon.is_some());
     }
 }
+
+#[cfg(test)]
+#[path = "s5_4_wgpu_fallback_tests.rs"]
+mod s5_4_wgpu_fallback_tests;
