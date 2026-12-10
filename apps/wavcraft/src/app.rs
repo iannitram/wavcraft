@@ -1756,15 +1756,21 @@ impl WaveApp {
         self.sync_input();
     }
 
-    /// Check whether a background transcription finished; if so, push its result as a "Transcribe" step.
+    /// Check whether a background transcription finished; if so, fold any shifts made since the
+    /// run started and push the result as a "Transcribe" step.
     fn poll_transcript(&mut self) {
-        if let Some((scanned_state, transcript)) = self.transcript_run.poll() {
-            let Some(editor) = self.editor.as_mut() else { return };
-            if Arc::ptr_eq(&scanned_state, editor.history.current()) {
-                editor.history.push_transcript("Transcribe", Arc::new(transcript));
-            } else {
-                log::warn!(target: "wavcraft", "transcript discarded: document changed while transcribing");
+        if let Some((doc_id, start_step, transcript)) = self.transcript_run.poll() {
+            if doc_id != self.doc_id {
+                log::warn!(target: "wavcraft", "transcript discarded: document closed or switched while transcribing");
+                return;
             }
+            let Some(editor) = self.editor.as_mut() else { return };
+            let Some(shifts) = editor.history.shifts_since(start_step) else {
+                log::warn!(target: "wavcraft", "transcript discarded: starting step no longer reachable");
+                return;
+            };
+            let folded = wavcraft_core::transcript::fold_shifts(&transcript, &shifts);
+            editor.history.push_transcript("Transcribe", Arc::new(folded));
         }
     }
 
@@ -7017,8 +7023,8 @@ impl WaveApp {
             return Ok(false);
         }
         if id == ActionId::TranscriptRun {
-            let Some(state) = self.editor.as_ref().map(|e| e.history.current().clone()) else { return Err("no file is open".to_string()) };
-            self.transcript_run.start(state, ctx);
+            let Some(editor) = self.editor.as_ref() else { return Err("no file is open".to_string()) };
+            self.transcript_run.start(editor.history.current().clone(), self.doc_id, editor.history.current_id(), ctx);
             return Ok(false);
         }
         if id == ActionId::EpisodeCheck {

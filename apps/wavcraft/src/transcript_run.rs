@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use wavcraft_core::DocState;
+use wavcraft_core::doc::history::StepId;
 use wavcraft_core::transcript::{FakeEngine, Transcript, transcribe};
 
 /// The user-facing status a scan shows when it cannot start. `feature_compiled` says whether the
@@ -26,7 +27,8 @@ struct Job {
     result: Receiver<Result<Option<Transcript>, String>>,
     progress: Arc<AtomicU32>,
     cancel: Arc<AtomicBool>,
-    state: Arc<DocState>,
+    doc_id: u64,
+    start_step: StepId,
 }
 
 /// The transcription run: at most one scan at a time.
@@ -37,19 +39,19 @@ pub struct TranscriptRun {
 }
 
 impl TranscriptRun {
-    /// Start transcribing `state` on a worker thread. A running scan is cancelled.
-    pub fn start(&mut self, state: Arc<DocState>, ctx: &egui::Context) {
+    /// Start transcribing `state` (from `doc_id` at `start_step`) on a worker thread. A running scan is cancelled.
+    pub fn start(&mut self, state: Arc<DocState>, doc_id: u64, start_step: StepId, ctx: &egui::Context) {
         let fake = std::env::var("WAVCRAFT_FAKE_SPEECH").as_deref() == Ok("1");
-        self.start_with(state, ctx, fake);
+        self.start_with(state, doc_id, start_step, ctx, fake);
     }
 
     /// [`TranscriptRun::start`] with the engine chosen by the caller (`fake` selects the fake engine).
-    pub fn start_with(&mut self, state: Arc<DocState>, ctx: &egui::Context, fake: bool) {
+    pub fn start_with(&mut self, state: Arc<DocState>, doc_id: u64, start_step: StepId, ctx: &egui::Context, fake: bool) {
         self.cancel();
         let (tx, rx) = channel();
         let progress = Arc::new(AtomicU32::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
-        let (s, p, c, ctx) = (state.clone(), progress.clone(), cancel.clone(), ctx.clone());
+        let (p, c, ctx) = (progress.clone(), cancel.clone(), ctx.clone());
         let spawned = std::thread::Builder::new().name("transcribe".into()).spawn(move || {
             let mut report = |f: f64| {
                 let step = (f.clamp(0.0, 1.0) * f64::from(STEPS)) as u32;
@@ -59,7 +61,7 @@ impl TranscriptRun {
             };
             let out = if fake {
                 let mut engine = FakeEngine;
-                transcribe(&s, &mut engine, &c, &mut report).map_err(|e| e.to_string())
+                transcribe(&state, &mut engine, &c, &mut report).map_err(|e| e.to_string())
             } else {
                 Err(unavailable_status(cfg!(feature = "whisper")).to_string())
             };
@@ -69,7 +71,7 @@ impl TranscriptRun {
         match spawned {
             Ok(_) => {
                 self.error = None;
-                self.job = Some(Job { result: rx, progress, cancel, state });
+                self.job = Some(Job { result: rx, progress, cancel, doc_id, start_step });
             }
             Err(e) => self.error = Some(format!("could not start transcription: {e}")),
         }
@@ -95,14 +97,14 @@ impl TranscriptRun {
         self.error.as_deref()
     }
 
-    /// Take a finished scan's result. Returns `Some((scanned_state, transcript))` when a run ended successfully with a transcript.
-    pub fn poll(&mut self) -> Option<(Arc<DocState>, Transcript)> {
+    /// Take a finished scan's result. Returns `Some((doc_id, start_step, transcript))` when a run ended successfully with a transcript.
+    pub fn poll(&mut self) -> Option<(u64, StepId, Transcript)> {
         let job = self.job.as_ref()?;
         match job.result.try_recv() {
             Ok(Ok(Some(transcript))) => {
                 if let Some(j) = self.job.take() {
                     log::info!(target: "wavcraft", "transcription finished: {} words", transcript.words.len());
-                    return Some((j.state, transcript));
+                    return Some((j.doc_id, j.start_step, transcript));
                 }
                 None
             }
@@ -130,6 +132,7 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use std::time::{Duration, Instant};
+    use wavcraft_core::doc::history::History;
     use wavcraft_core::doc::{Channel, Piece, SourceFormat};
     use wavcraft_core::store::{BLOCK_FRAMES, Store, StoreOptions};
 
@@ -150,7 +153,7 @@ mod tests {
         }
     }
 
-    fn test_doc(dir: &TempDir, seconds: usize) -> Arc<DocState> {
+    fn test_doc(dir: &TempDir, seconds: usize) -> (Arc<DocState>, StepId) {
         let n = seconds * RATE as usize;
         let tone: Vec<f32> = (0..n).map(|i| (0.25 * (2.0 * std::f64::consts::PI * 220.0 * i as f64 / f64::from(RATE)).sin()) as f32).collect();
         let store = Store::create_with(&dir.0, StoreOptions::default()).unwrap();
@@ -158,15 +161,16 @@ mod tests {
             .iter()
             .map(|c| Channel::from_pieces(c.chunks(BLOCK_FRAMES).map(|b| Piece::whole(store.append(b).unwrap()).unwrap())))
             .collect();
-        Arc::new(DocState::new(store, channels, RATE, SourceFormat::synthetic(RATE, 2)).unwrap())
+        let history = History::new(DocState::new(store, channels, RATE, SourceFormat::synthetic(RATE, 2)).unwrap(), 0);
+        (history.current().clone(), history.current_id())
     }
 
     #[test]
     fn a_run_with_fake_engine_ends_with_transcript() {
         let dir = TempDir::new("fake");
-        let state = test_doc(&dir, 65);
+        let (state, start_step) = test_doc(&dir, 65);
         let mut run = TranscriptRun::default();
-        run.start_with(state.clone(), &egui::Context::default(), true);
+        run.start_with(state, 7, start_step, &egui::Context::default(), true);
         assert!(run.running());
         let until = Instant::now() + Duration::from_secs(60);
         let mut result = None;
@@ -179,8 +183,9 @@ mod tests {
         }
         assert!(!run.running());
         assert_eq!(run.error(), None);
-        let (done_state, transcript) = result.unwrap();
-        assert!(Arc::ptr_eq(&done_state, &state));
+        let (done_doc, done_step, transcript) = result.unwrap();
+        assert_eq!(done_doc, 7);
+        assert_eq!(done_step, start_step);
         assert_eq!(transcript.words.len(), 3);
         assert_eq!(transcript.words[0].start, 48_000);
         assert_eq!(transcript.words[0].end, 72_000);
@@ -189,9 +194,9 @@ mod tests {
     #[test]
     fn a_cancelled_run_returns_none() {
         let dir = TempDir::new("cancel");
-        let state = test_doc(&dir, 65);
+        let (state, start_step) = test_doc(&dir, 65);
         let mut run = TranscriptRun::default();
-        run.start_with(state, &egui::Context::default(), true);
+        run.start_with(state, 7, start_step, &egui::Context::default(), true);
         run.cancel();
         assert!(!run.running());
         assert_eq!(run.progress(), 0.0);
