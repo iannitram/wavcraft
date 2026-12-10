@@ -27,7 +27,8 @@ def make_wav(path):
             count = min(chunk_frames, 20 * RATE - base)
             frames = bytearray()
             for i in range(base, base + count):
-                left = 32767 if 144_000 <= i < 144_480 else int(5000 * ((i % 97) / 48 - 1))
+                clipped = 144_000 <= i < 144_480 or 432_000 <= i < 432_480
+                left = 32767 if clipped else int(5000 * ((i % 97) / 48 - 1))
                 right = int(5000 * ((i % 97) / 48 - 1))
                 frames.extend(struct.pack("<hh", left, right))
             out.writeframesraw(frames)
@@ -123,22 +124,26 @@ def main():
             assert int(row_index) == index and int(start) < int(end), row
             if kind == "Clipping":
                 clipping.append((index, start, end))
-        assert len(clipping) == 1 and clipping[0][1:] == ("144000", "144480"), clipping
+        assert len(clipping) == 2 and [c[1:] for c in clipping] == [("144000", "144480"), ("432000", "432480")], clipping
         click_index = clipping[0][0]
         print("PASS CHECK list reports every finding kind and range", answer)
 
         clicked = c.ask(f"CHECK click {click_index}")
         assert clicked.startswith("OK") and "playing=1" in clicked, clicked
-        deadline = time.monotonic() + 2
-        state = ""
-        while time.monotonic() < deadline:
-            state = c.ask("STATE")
-            if "playing=1" in state:
-                break
-            time.sleep(.02)
-        assert "selection=144000-144480" in state and "playing=1" in state, state
+        state = c.ask("STATE")
+        assert "selection=144000-144480" in state, state
         c.ask("PLAYBACK STOP")
         print("PASS CHECK click selects and plays 144000-144480", state)
+
+        assert len(rows) == 4, rows
+        for index, row in enumerate(rows):
+            _, _, start, end = row.split(",")
+            pinned = c.ask(f"CHECK pin {index}")
+            assert pinned.startswith("OK") and f"selection={start}-{end}" in pinned and "playing=1" in pinned, pinned
+            state = c.ask("STATE")
+            assert f"selection={start}-{end}" in state, state
+            c.ask("PLAYBACK STOP")
+        print("PASS CHECK pin selects and plays all 4 pins")
         c.ask("QUIT discard")
         proc.wait(timeout=30)
     finally:

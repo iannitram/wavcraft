@@ -25,7 +25,7 @@
 //! - `TRANSCRIPT run|cancel|state|click <i>` → start/cancel transcription; state reports `running=<0|1> words=<n> [first=<start>-<end>] [current=<i|->]` (`current` is the word under the playhead, `-` in a gap, left out until the first frame has tracked it); click puts the cursor at the start of word `<i>` and leaves playback alone
 //! - `TRANSCRIPT export txt|srt <path>` → write the document's transcript as plain text or SubRip subtitles to `path`, atomically (L5.6)
 //! - `TRANSCRIPT lane` → `OK width=<px> boxes=<n> [first=<x0>-<x1>]` (the transcript lane under the waveform: the lane width in pixels used for the last layout, the word boxes the visible frames give, and the first box's pixel span, left out when there are no boxes) (L2.6)
-//! - `CHECK run|cancel|state|list|click <row>|verify <mp3>` → start/cancel Episode Check; state reports `running=<0|1> progress=<0-100> findings=<n> stale=<0|1>`; list gives one `i,kind,start,end` row per finding; click selects and plays that row's range; verify measures an exported MP3's integrated loudness and true peak and reports whether it passes
+//! - `CHECK run|cancel|state|list|click <row>|pin <row>|verify <mp3>` → start/cancel Episode Check; state reports `running=<0|1> progress=<0-100> findings=<n> stale=<0|1>`; list gives one `i,kind,start,end` row per finding; click and pin select and play that row's range; verify measures an exported MP3's integrated loudness and true peak and reports whether it passes
 //! - `FILLERS list|remove all|<i,j>|shorten <ms>` → `OK fillers=<n> pauses=<n>` / `OK removed=<n>` /
 //!   `OK removed_frames=<n>` (the open transcript's fillers and 1.5 s+ pauses; Remove Fillers and
 //!   Shorten Pauses each one undo step; indices are 0-based into the filler list)
