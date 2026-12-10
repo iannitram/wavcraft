@@ -56,6 +56,7 @@ jobs:
           cache-bin: false
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p wavcraft --all-targets --features whisper -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features wavcraft/whisper -- -D warnings
 
   test:
     name: test (${{ matrix.os }})
@@ -79,6 +80,10 @@ jobs:
           cache-bin: false
       - run: cargo test --workspace
       - run: cargo test -p wavcraft --features whisper
+      # Only the wavcraft-core targets with whisper-gated tests: the lib unit tests and these two files.
+      # The other ~175 core test binaries already ran above; relinking each against candle with debug
+      # info filled the Linux runner's disk (ld Bus error, #1799). A new whisper-gated test file goes here.
+      - run: cargo test -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper
 
   build:
     name: build (${{ matrix.os }})
@@ -100,6 +105,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
+      - run: cargo build -p wavcraft
       - run: cargo build -p wavcraft --features whisper
 
   # S5.2 (#1695): the three repo checks the other jobs do not run. On Ubuntu only: python3 is not

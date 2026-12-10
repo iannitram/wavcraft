@@ -31,6 +31,8 @@ pub mod search;
 pub mod windows;
 
 pub use run::{FakeEngine, SpeechEngine, transcribe};
+#[cfg(feature = "whisper")]
+pub use run::{WhisperEngine, map_asr_words};
 
 /// The JSON layout this build writes and reads.
 pub const VERSION: u32 = 1;

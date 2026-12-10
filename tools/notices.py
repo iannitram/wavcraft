@@ -221,6 +221,12 @@ confirms, and check against a pinned SHA-256)
   tokenizer published at https://huggingface.co/openai/whisper-base are labelled Apache-2.0 on
   that model card. WavCraft uses the files as published, without modification.
 
+Shared Craft libraries (https://github.com/storytold/craft-libs, pinned commit dc2aee15d8d4a33f6e3d02248e25026208e4b07c)
+--------------------------------------------------------------------------------------------------------------------
+- craft-audio (MIT OR Apache-2.0): FLAC encoder.
+- craft-asr (MIT OR Apache-2.0, crates/asr, optional behind the `whisper` feature): Whisper
+  speech-to-text inference on candle.
+
 Code ported from a peer project (MIT)
 -------------------------------------
 - crates/core/src/cut_edges.rs: ported from toaster
