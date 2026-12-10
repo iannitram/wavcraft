@@ -160,7 +160,7 @@ fn podcast_shows_no_studio_panel() {
     for step in Step::ALL {
         let shown = panels_shown(Face::Podcast, step);
         for id in ["history", "files", "tools", "markers", "playlist"] {
-            assert!(!shown.iter().any(|s| *s == id), "Podcast {step:?} lists {id}");
+            assert!(!shown.contains(&id), "Podcast {step:?} lists {id}");
         }
         assert_eq!(shown.first().copied(), Some("waveform"), "Podcast {step:?} lists the editor first");
         assert!(shown.len() <= 2, "Podcast {step:?} lists the editor and its own panel only: {:?}", &shown[..]);
