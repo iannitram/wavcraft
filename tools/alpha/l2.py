@@ -122,6 +122,17 @@ def main():
         assert st.get("running") == "0" and st.get("words") == "3" and st.get("first") == "48000-72000", st
         print("PASS 65 s file transcribes to 3 words", st)
 
+        # 0. The transcript lane: view 0..96000 shows word 0, and its box runs from half to
+        # three quarters of the reported lane width (L2.6).
+        assert c.ask("NAV 0 96000").startswith("OK"), "the view is set to frames 0..96000"
+        lane = c.ask("TRANSCRIPT lane")
+        width = int(field(lane, "width") or 0)
+        first = field(lane, "first")
+        assert width > 0 and field(lane, "boxes") == "1" and first, lane
+        x0, x1 = (int(part) for part in first.split("-"))
+        assert abs(x0 - width // 2) <= 1 and abs(x1 - width * 3 // 4) <= 1, lane
+        print("PASS TRANSCRIPT lane boxes=1 first=%d-%d of %d" % (x0, x1, width), lane)
+
         # 1. click word 1: the cursor lands on its start frame and playback is left alone.
         click = c.ask("TRANSCRIPT click 1")
         assert "start=1488000" in click, click

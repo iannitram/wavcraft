@@ -1021,6 +1021,9 @@ pub struct WaveApp {
     transcript_tracked: bool,
     /// The word under the playhead (L2.3): its index, or `None` in a gap between words.
     transcript_current: Option<usize>,
+    /// The width in pixels of the transcript lane as last laid out (L2.6); `TRANSCRIPT lane`
+    /// reports it, and before the first drawing it is the waveform lane's default width.
+    transcript_lane_width: u32,
     /// View › Time Display (kept in the settings file).
     time_format: TimeFormat,
     /// The open document's tempo and time signature (Bars and Beats).
@@ -1292,6 +1295,7 @@ impl WaveApp {
             transcript_run: TranscriptRun::default(),
             transcript_tracked: false,
             transcript_current: None,
+            transcript_lane_width: 800,
             raw_import: None,
             mix_paste: None,
             custom_fps_dialog: None,
@@ -1756,6 +1760,39 @@ impl WaveApp {
         let playhead = if self.playhead_live() { self.player.position() } else { self.head_scrub.pos.unwrap_or(self.selection.start()) };
         let current = self.editor.as_ref().and_then(|e| e.history.current().transcript()).and_then(|t| t.word_at(playhead as u64));
         self.transcript_current = current;
+    }
+
+    /// The `TRANSCRIPT lane` reply (L2.6): the width of the lane as last drawn and the boxes the
+    /// current view's words get in it, in the order `lane_boxes` gives.
+    fn transcript_lane_reply(&self) -> String {
+        let width = self.transcript_lane_width.max(1);
+        let start = self.view.start.max(0.0).round() as u64;
+        let end = self.view.end(self.editor_width.max(1.0)).max(0.0).round() as u64;
+        let boxes = self
+            .editor
+            .as_ref()
+            .and_then(|e| e.history.current().transcript())
+            .map(|t| wavcraft_core::transcript::lane_boxes(&t.words, start, end, width))
+            .unwrap_or_default();
+        let first = boxes.first().map(|&(x0, x1, _)| format!(" first={x0}-{x1}")).unwrap_or_default();
+        format!("OK width={width} boxes={}{first}", boxes.len())
+    }
+
+    /// The L2.3 click shared by `TRANSCRIPT click <i>` and a click on a lane box: put the cursor at
+    /// the start of word `i`, mark it current, and leave playback alone.
+    fn transcript_click(&mut self, i: usize) -> String {
+        let found = self.editor.as_ref().and_then(|e| e.history.current().transcript()).map(|t| t.words.get(i).map(|w| (w.start, w.end)));
+        match found {
+            Some(Some((start, end))) => {
+                let frames = self.doc.as_ref().map_or(0, Document::frames);
+                self.selection = Selection::at((start as usize).min(frames));
+                self.transcript_tracked = true;
+                self.transcript_current = Some(i);
+                format!("OK word={i} start={start} end={end}")
+            }
+            Some(None) => format!("ERR no word {i}"),
+            None => "ERR no transcript".to_string(),
+        }
     }
 
     /// The open document's transcript as plain text (`srt` false) or SubRip subtitles (L5.6),
@@ -10136,21 +10173,13 @@ impl WaveApp {
                         let Some(i) = args.next().and_then(|w| w.parse::<usize>().ok()) else {
                             return "ERR TRANSCRIPT click <i>".to_string();
                         };
-                        let found =
-                            self.editor.as_ref().and_then(|e| e.history.current().transcript()).map(|t| t.words.get(i).map(|w| (w.start, w.end)));
-                        match found {
-                            Some(Some((start, end))) => {
-                                let frames = self.doc.as_ref().map_or(0, Document::frames);
-                                self.selection = Selection::at((start as usize).min(frames));
-                                self.transcript_tracked = true;
-                                self.transcript_current = Some(i);
-                                format!("OK word={i} start={start} end={end}")
-                            }
-                            Some(None) => format!("ERR no word {i}"),
-                            None => "ERR no transcript".to_string(),
-                        }
+                        self.transcript_click(i)
                     }
-                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|export txt|srt <path>".to_string(),
+                    // `TRANSCRIPT lane`: the transcript lane's pixel width used for the last layout
+                    // and the word boxes the visible frames give it (L2.6). The width is the stored
+                    // one, so the query works with no drawing yet.
+                    "lane" => self.transcript_lane_reply(),
+                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|lane|export txt|srt <path>".to_string(),
                 }
             }
             "CHECK" => match rest.trim() {
@@ -13936,6 +13965,7 @@ impl WaveApp {
         let rect = Rect::from_min_max(full.min, pos2(amp_col.left(), full.bottom()));
         let mut chosen_scale = None;
         let mut toggled = None;
+        let mut transcript_click = None;
         let chnames: Vec<String> = self.editor.as_ref().map(|e| e.history.current().source().meta.chnames.clone()).unwrap_or_default();
         let width = rect.width().max(1.0);
         self.editor_width = width;
@@ -14493,6 +14523,12 @@ impl WaveApp {
         let ppp = ui.ctx().pixels_per_point();
         let hair = display::hairline(ppp);
         if let Some(area) = wave_area {
+            // A transcript takes a strip under the waveform: the boxes and their words sit below
+            // the audio (L2.6). The waveform lanes shrink to leave it room.
+            let lane_h = theme::metrics().control_height;
+            let transcript_strip = (area.height() > lane_h * 2.0 && self.editor.as_ref().and_then(|e| e.history.current().transcript()).is_some())
+                .then(|| Rect::from_min_max(pos2(area.left(), area.bottom() - lane_h), area.max));
+            let area = transcript_strip.map_or(area, |strip| Rect::from_min_max(area.min, pos2(area.right(), strip.top())));
             let cols = display::physical_columns(area.width(), ppp);
             let [r, g, b] = self.settings.colors.waveform.unwrap_or_else(|| self.settings.waveform_rgb());
             let wave = theme::rgb(r, g, b);
@@ -14638,6 +14674,14 @@ impl WaveApp {
             if frames > 0 {
                 let range = wavcraft_core::fade_handles::active_fade_range(&self.selection, frames);
                 draw_fade_handles(&painter, area, &self.view, range, self.fade_drag, fade_preview.as_ref());
+            }
+            if let Some(strip) = transcript_strip {
+                self.transcript_lane_width = strip.width().max(1.0).round() as u32;
+                transcript_click = self
+                    .editor
+                    .as_ref()
+                    .and_then(|e| e.history.current().transcript())
+                    .and_then(|t| draw_transcript_lane(ui, &painter, strip, &self.view, &t.words, self.transcript_lane_width));
             }
         }
         painter.rect_filled(
@@ -14805,6 +14849,9 @@ impl WaveApp {
             ui.ctx().request_repaint();
         }
 
+        if let Some(i) = transcript_click {
+            self.transcript_click(i);
+        }
         if let Some(scale) = chosen_scale {
             self.set_amp_scale(scale);
         }
@@ -15829,6 +15876,48 @@ fn chip_label(user_or_ixml: Option<&str>, mask_label: &str) -> String {
 fn lane(area: Rect, ch: usize, channels: usize) -> Rect {
     let h = area.height() / channels.max(1) as f32;
     Rect::from_min_max(pos2(area.left(), area.top() + h * ch as f32), pos2(area.right(), area.top() + h * (ch + 1) as f32))
+}
+
+/// The transcript lane under the waveform (L2.6): one box per word in the view with the word's
+/// text inside, and the index of the box a click landed on.
+fn draw_transcript_lane(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    strip: Rect,
+    view: &Viewport,
+    words: &[wavcraft_core::transcript::Word],
+    width_px: u32,
+) -> Option<usize> {
+    painter.rect_filled(strip, 0.0, theme::pal().well);
+    painter.line_segment(
+        [pos2(strip.left(), strip.top()), pos2(strip.right(), strip.top())],
+        Stroke::new(theme::metrics().line_width, theme::pal().divider),
+    );
+    let view_start = view.start.max(0.0).round() as u64;
+    let view_end = view.end(strip.width().max(1.0)).max(0.0).round() as u64;
+    let mut clicked = None;
+    for (x0, x1, index) in wavcraft_core::transcript::lane_boxes(words, view_start, view_end, width_px) {
+        let box_rect = Rect::from_min_max(
+            pos2(strip.left() + x0 as f32, strip.top() + theme::metrics().line_width),
+            pos2(strip.left() + x1.max(x0 + 1) as f32, strip.bottom()),
+        );
+        let resp = ui.interact(box_rect, ui.id().with(("transcript-box", index)), Sense::click());
+        painter.rect_filled(box_rect, 2.0, if resp.hovered() { theme::pal().accent_fill } else { theme::pal().well });
+        painter.rect_stroke(box_rect, 2.0, Stroke::new(theme::metrics().line_width, theme::pal().divider), egui::StrokeKind::Inside);
+        if let Some(w) = words.get(index) {
+            painter.text(
+                pos2(box_rect.left() + theme::metrics().space_xs, box_rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                &w.text,
+                egui::FontId::proportional(theme::metrics().text_12),
+                theme::pal().text_dim,
+            );
+        }
+        if resp.clicked() {
+            clicked = Some(index);
+        }
+    }
+    clicked
 }
 
 /// The amplitude ruler for one lane: marks and numbers on both sides of the centre line, at the
