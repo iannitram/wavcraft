@@ -1,9 +1,12 @@
 //! Window › Transcript (L2.4): draws the open document's transcript words wrapped in order,
 //! highlights the current word, and reports a clicked word's index. A drag over words (L3.5,
 //! #1663) reports the first and last word indices dragged over, so `app.rs` can set the time
-//! selection to the words' `range_of` (`TRANSCRIPT select <i> <j>`).
+//! selection to the words' `range_of` (`TRANSCRIPT select <i> <j>`). The filler and pause finder
+//! (L4.5, #1665) is drawn under the words: [`finder_rows`] works the rows out of the transcript,
+//! [`show_finder`] draws them with the window's [`Finder`] state and reports what was asked for.
 
-use wavcraft_core::transcript::Word;
+use wavcraft_core::check::list::time_text;
+use wavcraft_core::transcript::{Transcript, Word, filler};
 
 /// Draw `words` wrapped in order, highlighting `current` if set. Returns the index of the word
 /// clicked this frame, if any.
@@ -56,6 +59,90 @@ pub fn show_with_drag(ui: &mut egui::Ui, words: &[Word], current: Option<usize>)
     });
 
     (clicked, drag)
+}
+
+/// One row of the filler and pause finder (L4.5): the filler word's text or `"Pause"`, and where
+/// it starts.
+pub struct FinderRow {
+    /// The filler word's text, or `"Pause"`.
+    pub label: String,
+    /// Where the filler or the pause starts, as `m:ss.mmm` ([`wavcraft_core::check::list::time_text`]).
+    pub time: String,
+}
+
+/// One row per filler of `t` ([`filler::fillers`] with [`filler::DEFAULT_FILLERS`], in word order),
+/// then one per pause ([`filler::pauses`] with [`filler::default_pause_frames`], in time order). A
+/// filler's time is its word's start; a pause's time is where it starts.
+pub fn finder_rows(t: &Transcript) -> Vec<FinderRow> {
+    let rate = t.sample_rate;
+    let mut rows: Vec<FinderRow> = filler::fillers(t, &filler::DEFAULT_FILLERS)
+        .into_iter()
+        .map(|index| {
+            let word = &t.words[index];
+            FinderRow { label: word.text.clone(), time: time_text(word.start, rate) }
+        })
+        .collect();
+    rows.extend(
+        filler::pauses(t, filler::default_pause_frames(rate))
+            .into_iter()
+            .map(|range| FinderRow { label: "Pause".to_string(), time: time_text(range.start, rate) }),
+    );
+    rows
+}
+
+/// The finder's state, kept by the window from frame to frame: the ticks and the Shorten Pauses To
+/// value.
+#[derive(Default)]
+pub struct Finder {
+    /// One tick per row; [`show_finder`] resizes it to the row count.
+    pub ticked: Vec<bool>,
+    /// The Shorten Pauses To field, in milliseconds.
+    pub shorten_ms: u64,
+}
+
+/// What the finder asked for this frame.
+#[derive(Debug, PartialEq, Eq)]
+pub enum FinderAction {
+    /// Remove the listed rows, in row order: the ticked rows (Remove Selected) or every row
+    /// (Remove All).
+    Remove(Vec<usize>),
+    /// Shorten every pause longer than the field's milliseconds.
+    Shorten(u64),
+}
+
+/// Draw the finder: a checkbox row per row with its time, then the Remove Selected and Remove All
+/// buttons and the Shorten Pauses To field showing `finder.shorten_ms`. Resizes `finder.ticked`
+/// to the row count. Returns [`FinderAction::Remove`] for the ticked rows in row order (Remove
+/// Selected) or every row (Remove All), [`FinderAction::Shorten`] when the field is committed,
+/// and `None` otherwise.
+pub fn show_finder(ui: &mut egui::Ui, rows: &[FinderRow], finder: &mut Finder) -> Option<FinderAction> {
+    finder.ticked.resize(rows.len(), false);
+    let mut action = None;
+    for (index, row) in rows.iter().enumerate() {
+        let mut ticked = finder.ticked[index];
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut ticked, &row.label);
+            ui.label(&row.time);
+        });
+        finder.ticked[index] = ticked;
+    }
+    ui.horizontal(|ui| {
+        if ui.button("Remove Selected").clicked() {
+            let chosen: Vec<usize> = (0..rows.len()).filter(|&i| finder.ticked[i]).collect();
+            action = Some(FinderAction::Remove(chosen));
+        }
+        if ui.button("Remove All").clicked() {
+            action = Some(FinderAction::Remove((0..rows.len()).collect()));
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label("Shorten Pauses To");
+        let field = ui.add(egui::DragValue::new(&mut finder.shorten_ms).suffix(" ms"));
+        if field.drag_stopped() || field.lost_focus() {
+            action = Some(FinderAction::Shorten(finder.shorten_ms));
+        }
+    });
+    action
 }
 
 #[cfg(test)]

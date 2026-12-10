@@ -2,6 +2,7 @@
 
 use crate::check_panel::CheckRun;
 use crate::theme;
+use crate::transcript_panel::{Finder, FinderAction};
 use crate::transcript_run::TranscriptRun;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -1030,6 +1031,9 @@ pub struct WaveApp {
     /// The width in pixels of the transcript lane as last laid out (L2.6); `TRANSCRIPT lane`
     /// reports it, and before the first drawing it is the waveform lane's default width.
     transcript_lane_width: u32,
+    /// The filler and pause finder (L4.5): the ticks and the Shorten Pauses To value, kept by the
+    /// window between frames.
+    finder: Finder,
     /// View › Time Display (kept in the settings file).
     time_format: TimeFormat,
     /// The open document's tempo and time signature (Bars and Beats).
@@ -1304,6 +1308,7 @@ impl WaveApp {
             transcript_tracked: false,
             transcript_current: None,
             transcript_lane_width: 800,
+            finder: Finder::default(),
             raw_import: None,
             mix_paste: None,
             custom_fps_dialog: None,
@@ -4787,15 +4792,24 @@ impl WaveApp {
                     return;
                 };
                 let current = self.transcript_current;
+                let mut finder_action = None;
                 let (clicked, drag) = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| crate::transcript_panel::show_with_drag(ui, &transcript.words, current))
+                    .show(ui, |ui| {
+                        let outcome = crate::transcript_panel::show_with_drag(ui, &transcript.words, current);
+                        let rows = crate::transcript_panel::finder_rows(&transcript);
+                        finder_action = crate::transcript_panel::show_finder(ui, &rows, &mut self.finder);
+                        outcome
+                    })
                     .inner;
                 if let Some(index) = clicked {
                     let _ = self.control_request(&format!("TRANSCRIPT click {index}"), ui.ctx());
                 }
                 if let Some((first, last)) = drag {
                     let _ = self.control_request(&format!("TRANSCRIPT select {first} {last}"), ui.ctx());
+                }
+                if let Some(action) = finder_action {
+                    self.finder_action(action, &transcript, ui.ctx());
                 }
             }
             "rack" => {
@@ -10358,6 +10372,67 @@ impl WaveApp {
                 format!("OK removed_frames={removed_frames}")
             }
             _ => bad,
+        }
+    }
+
+    /// The Transcript panel's finder action (L4.5): `Remove` deletes the chosen rows as one
+    /// History step — a filler row is a word of `filler::fillers` (the rows below the filler
+    /// count, mapped to word indices as `FILLERS remove <i,j>` maps its indices), a pause row a
+    /// range of `filler::pauses`, all cut through `transcript::delete_ranges`; `Shorten` runs the
+    /// `FILLERS shorten <ms>` logic on the field's milliseconds.
+    fn finder_action(&mut self, action: FinderAction, transcript: &wavcraft_core::transcript::Transcript, ctx: &egui::Context) {
+        use wavcraft_core::transcript::{self, filler};
+        let rate = transcript.sample_rate;
+        match action {
+            FinderAction::Remove(rows) => {
+                let words = filler::fillers(transcript, &filler::DEFAULT_FILLERS);
+                let pauses = filler::pauses(transcript, filler::default_pause_frames(rate));
+                let mut ranges: Vec<Range<u64>> = Vec::new();
+                for &row in &rows {
+                    if row < words.len() {
+                        let word = &transcript.words[words[row]];
+                        ranges.push(word.start..word.end);
+                    } else if let Some(range) = pauses.get(row - words.len()) {
+                        ranges.push(range.clone());
+                    }
+                }
+                let Some(editor) = self.editor.as_ref() else { return };
+                let doc = editor.history.current();
+                let edit = transcript::delete_ranges(doc, &ranges, editor.crossfades, "Remove Fillers");
+                match edit {
+                    Ok(edit) => {
+                        if !edit.is_noop() {
+                            if let Some(editor) = self.editor.as_mut() {
+                                editor.history.push_edit(edit);
+                            }
+                            self.rebuild(ctx);
+                        }
+                    }
+                    Err(e) => self.error = Some(format!("Remove Fillers: {e}")),
+                }
+            }
+            FinderAction::Shorten(ms) => {
+                let keep_frames = ms.saturating_mul(u64::from(rate)) / 1000;
+                let pauses = filler::pauses(transcript, filler::default_pause_frames(rate));
+                let cuts = filler::plan_shortens(&pauses, keep_frames);
+                if cuts.is_empty() {
+                    return;
+                }
+                let Some(editor) = self.editor.as_ref() else { return };
+                let doc = editor.history.current();
+                let edit = transcript::delete_ranges(doc, &cuts, editor.crossfades, "Shorten Pauses");
+                match edit {
+                    Ok(edit) => {
+                        if !edit.is_noop() {
+                            if let Some(editor) = self.editor.as_mut() {
+                                editor.history.push_edit(edit);
+                            }
+                            self.rebuild(ctx);
+                        }
+                    }
+                    Err(e) => self.error = Some(format!("Shorten Pauses: {e}")),
+                }
+            }
         }
     }
 
