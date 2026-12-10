@@ -13938,9 +13938,9 @@ impl WaveApp {
     /// Whether an editor display (waveform, spectral) is drawn: shown, and not hidden by another
     /// panel being maximised.
     fn editor_shows(&self, id: &str) -> bool {
-        // The Podcast face always draws the waveform, whatever Studio has maximised or closed.
+        // The Podcast face draws the waveform only, whatever Studio has maximised, closed or shown.
         if self.face == settings::Face::Podcast {
-            return id == "waveform" || self.panels.is_shown(id);
+            return id == "waveform";
         }
         match self.layout.maximized(&self.panels) {
             Some(m) if !panels::is_movable(m) => m == id || m == panels::EDITOR,
@@ -14752,7 +14752,9 @@ impl WaveApp {
 
         let mut show_spec = self.panels.is_shown("spectral");
         let mut split_pct = self.settings.spec_split_pct;
-        let mut divider = spectral::divider(ui, body, self.editor_shows("waveform"), &mut show_spec, &mut split_pct);
+        // No divider in the Podcast face: there is no spectral display to size or bring back.
+        let dividable = self.editor_shows("waveform") && self.face == settings::Face::Studio;
+        let mut divider = spectral::divider(ui, body, dividable, &mut show_spec, &mut split_pct);
         if show_spec != self.panels.is_shown("spectral") {
             self.panels.set("spectral", show_spec);
             self.spectral_dirty = true;
@@ -15074,7 +15076,7 @@ impl WaveApp {
                 }
             }
         }
-        divider.draw(&painter, body, self.editor_shows("waveform"));
+        divider.draw(&painter, body, self.editor_shows("waveform") && self.face == settings::Face::Studio);
 
         // Selection, cursor and playhead over everything.
         if !self.selection.is_empty() {
