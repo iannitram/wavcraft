@@ -2,7 +2,7 @@
 
 Run by a person on a real device. Tick each box with what you saw. If a check fails, open a separate bug issue and link it here. No episode names or library paths go in this file.
 
-## Preconditions (checked on origin/main, 8e4a168)
+## Preconditions (checked on origin/main, 9a77414)
 
 - Met: the viewer fixes from 2026-10-12 are merged (commit 57cd94e, "Viewer fixes from the 2026-10-12 review", is an ancestor of origin/main). The code for each fix is still present in `apps/wavcraft/src/app.rs` and `apps/wavcraft/src/player.rs`:
   - drag anchor at press origin (`press_origin` in `app.rs`);
