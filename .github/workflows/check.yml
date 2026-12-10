@@ -101,3 +101,19 @@ jobs:
         with:
           cache-bin: false
       - run: cargo build -p wavcraft --features whisper
+
+  # S5.2 (#1695): the three repo checks the other jobs do not run. On Ubuntu only: python3 is not
+  # reliable on the Windows runners, and the 1003 check needs cargo for its panels tests.
+  repo-checks:
+    name: repo checks (ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: false
+      - run: python3 tools/notices.py --check
+      - run: node --test tools/abx/abx.test.js
+      - run: bash tools/checks/1003-panels-doc-lists-tools.sh

@@ -1,0 +1,135 @@
+name: Release
+
+# S5.2 (#1695): the three release bundles, their SHA-256 sums, and the headless CLI/MCP smoke
+# runs. The pull_request trigger is a dry run: every pull request builds the bundles, writes
+# SHA256SUMS and runs the smoke steps, so this workflow itself is checked on the PR. Nothing
+# publishes here: a v* tag push produces the same read-only artifacts. A publishing step, when it
+# comes, must be tag-gated and run in the `release` environment (the locked tests require it).
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: bundle (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux system libraries
+        # alsa-sys (cpal) and wayland-sys (winit) find their libraries through pkg-config at build time.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libwayland-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: false
+      - run: cargo build --release -p wavcraft
+      - name: Smoke the release binary (inspect and mcp)
+        run: |
+          python3 -c 'import struct; d = 4800 * 4; open("smoke.wav", "wb").write(b"RIFF" + struct.pack("<I", 36 + d) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 2, 48000, 192000, 4, 16) + b"data" + struct.pack("<I", d) + bytes(d))'
+          ./target/release/wavcraft inspect smoke.wav | grep -q 'Sample rate: 48000 Hz'
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | ./target/release/wavcraft mcp | grep -q '"id":1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wavcraft-linux
+          path: target/release/wavcraft
+
+  macos:
+    name: bundle (macOS)
+    # MAC_RUNNER (owner ruling 2026-12-09), as in check.yml: the macOS leg runs on the owner's
+    # self-hosted Mac mini; pull requests from forks use GitHub's hosted macOS.
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS"]') || 'macos-latest' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: false
+      - name: Build and bundle WavCraft.app
+        run: bash tools/macos/bundle.sh
+      - name: Smoke the bundle (inspect and mcp)
+        run: |
+          python3 -c 'import struct; d = 4800 * 4; open("smoke.wav", "wb").write(b"RIFF" + struct.pack("<I", 36 + d) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 2, 48000, 192000, 4, 16) + b"data" + struct.pack("<I", d) + bytes(d))'
+          ./target/release/WavCraft.app/Contents/MacOS/WavCraft inspect smoke.wav | grep -q 'Sample rate: 48000 Hz'
+          echo '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | ./target/release/WavCraft.app/Contents/MacOS/WavCraft mcp | grep -q '"id":1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WavCraft-app
+          path: target/release/WavCraft.app
+
+  windows:
+    name: bundle (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: false
+      - run: cargo build --release -p wavcraft
+      - name: Ship the console companion as wavcraft.com
+        run: Copy-Item target\release\wavcraft_com.exe target\release\wavcraft.com
+      - name: Smoke the release binaries (inspect and mcp through wavcraft.com)
+        run: |
+          $data = 4800 * 4
+          $writer = [System.IO.BinaryWriter]::new([System.IO.File]::Create('smoke.wav'))
+          $ascii = [System.Text.Encoding]::ASCII
+          $writer.Write($ascii.GetBytes('RIFF'))
+          $writer.Write([uint32]($data + 36))
+          $writer.Write($ascii.GetBytes('WAVE'))
+          $writer.Write($ascii.GetBytes('fmt '))
+          $writer.Write([uint32]16)
+          $writer.Write([uint16]1)
+          $writer.Write([uint16]2)
+          $writer.Write([uint32]48000)
+          $writer.Write([uint32]192000)
+          $writer.Write([uint16]4)
+          $writer.Write([uint16]16)
+          $writer.Write($ascii.GetBytes('data'))
+          $writer.Write([uint32]$data)
+          $writer.Write([byte[]]::new($data))
+          $writer.Dispose()
+          $rows = .\target\release\wavcraft.com inspect smoke.wav
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not ($rows -match 'Sample rate: 48000 Hz')) { exit 1 }
+          $reply = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' | .\target\release\wavcraft.com mcp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not ($reply -match '"id":1')) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wavcraft-windows
+          path: |
+            target\release\wavcraft.exe
+            target\release\wavcraft.com
+
+  sums:
+    name: SHA-256 sums
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Write SHA256SUMS
+        run: |
+          cd dist
+          find . -type f -print0 | sort -z | xargs -0 sha256sum > ../SHA256SUMS
+          cd ..
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: SHA256SUMS
