@@ -19,7 +19,9 @@ mod convert_ui;
 mod diagnostics_panel;
 mod display;
 mod doclist;
+mod effect_bodies;
 mod effect_dialog;
+mod effect_frame;
 mod effect_preview;
 #[allow(dead_code)]
 mod faces;
@@ -54,6 +56,7 @@ mod shortcut_editor;
 mod spectrum;
 mod statspanel;
 mod theme;
+mod transcript_panel;
 mod transcript_run;
 mod v1;
 mod video;
@@ -126,18 +129,31 @@ fn main() -> eframe::Result {
     selflog::install();
     let mut options = eframe::NativeOptions { viewport: viewport_builder().with_drag_and_drop(true), ..Default::default() };
     configure_graphics(&mut options);
-    eframe::run_native(
-        "WavCraft",
-        options,
-        Box::new(move |cc| {
-            let open_empty = file.is_none();
-            let mut app = app::WaveApp::new(cc, file, session_dir, reset_preferences);
-            if open_empty {
-                app.apply_startup_view();
-            }
-            Ok(Box::new(app))
-        }),
-    )
+    let first = eframe::run_native("WavCraft", options, app_creator(file.clone(), session_dir.clone(), reset_preferences));
+    match first {
+        // PM decision 2026-12-09: GL never shares a wgpu instance with DX12 or Vulkan, so the GL
+        // retry is a second launch with a GL-only instance, once, and only for a graphics error.
+        Err(e) if graphics_fallback_applies() && should_retry_with_gl(&e) => {
+            log_gl_fallback(&e);
+            let mut retry = eframe::NativeOptions { viewport: viewport_builder().with_drag_and_drop(true), ..Default::default() };
+            configure_gl_fallback(&mut retry);
+            eframe::run_native("WavCraft", retry, app_creator(file, session_dir, reset_preferences))
+        }
+        other => other,
+    }
+}
+
+/// The app creator for `eframe::run_native`. The closure is `FnOnce`, so the GL retry in `main`
+/// builds a second one from here.
+fn app_creator(file: Option<PathBuf>, session_dir: Option<PathBuf>, reset_preferences: bool) -> eframe::AppCreator<'static> {
+    Box::new(move |cc| {
+        let open_empty = file.is_none();
+        let mut app = app::WaveApp::new(cc, file, session_dir, reset_preferences);
+        if open_empty {
+            app.apply_startup_view();
+        }
+        Ok(Box::new(app))
+    })
 }
 
 fn viewport_builder() -> egui::ViewportBuilder {
@@ -229,16 +245,93 @@ fn serve(backend: &mut impl wavcraft_automation::Backend) -> Result<(), String> 
     Ok(())
 }
 
-/// On Windows, start wgpu with DirectX 12 only unless `WGPU_BACKEND` says otherwise. SoundCraft
-/// does the same: letting wgpu also create an OpenGL instance crashes some graphics drivers
-/// before the window appears.
+/// Whether wavcraft manages the graphics fallback itself: Windows or Linux, and `WGPU_BACKEND`
+/// (which overrides the backends on purpose) is unset.
+fn graphics_fallback_applies() -> bool {
+    cfg!(any(windows, target_os = "linux")) && std::env::var_os("WGPU_BACKEND").is_none()
+}
+
+/// The first launch's graphics configuration, on Windows and Linux unless `WGPU_BACKEND` says
+/// otherwise. PM decision 2026-12-09: GL never shares a wgpu instance with DX12 or Vulkan, because
+/// wgpu initialises an OpenGL instance for every enabled GL bit and that crashes some drivers
+/// before the window appears. So Windows gets DX12 + Vulkan and no GL; Linux keeps the backends
+/// egui-wgpu sets (Vulkan + GL today). Both set the selector, which picks the first adapter in the
+/// DX12 -> Vulkan -> GL order (hardware before software) and logs it; when none qualifies it fails
+/// with the reason, and `main` retries once with [`configure_gl_fallback`].
 fn configure_graphics(options: &mut eframe::NativeOptions) {
-    if cfg!(windows)
-        && std::env::var_os("WGPU_BACKEND").is_none()
+    if graphics_fallback_applies()
         && let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup
     {
-        create.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+        if cfg!(windows) {
+            create.instance_descriptor.backends = eframe::wgpu::Backends::DX12 | eframe::wgpu::Backends::VULKAN;
+        }
+        create.native_adapter_selector = Some(std::sync::Arc::new(select_graphics_adapter));
     }
+}
+
+/// The GL retry's configuration: a fresh instance with the GL bit alone (PM decision 2026-12-09:
+/// GL never shares a wgpu instance with DX12 or Vulkan), and the same selector as the first
+/// launch, so the GL adapter it lands on is logged.
+fn configure_gl_fallback(options: &mut eframe::NativeOptions) {
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut options.wgpu_options.wgpu_setup {
+        create.instance_descriptor.backends = eframe::wgpu::Backends::GL;
+        create.native_adapter_selector = Some(std::sync::Arc::new(select_graphics_adapter));
+    }
+}
+
+/// Whether a failed first launch is worth the GL retry: only a graphics error
+/// (`eframe::Error::Wgpu`, such as the selector's "no adapter" or no usable surface format).
+/// Anything else, such as `AppCreation`, happened after graphics came up, and a GL relaunch
+/// would not help.
+fn should_retry_with_gl(error: &eframe::Error) -> bool {
+    matches!(error, eframe::Error::Wgpu(_))
+}
+
+/// One `warn!` line under the `wavcraft` target naming the first launch's error and the GL retry.
+fn log_gl_fallback(error: &eframe::Error) {
+    log::warn!(target: "wavcraft", "the first graphics launch failed ({error}); retrying once with OpenGL (GL) only");
+}
+
+/// The `native_adapter_selector`: map every adapter to its info, pick the first in the
+/// DX12 -> Vulkan -> GL order with [`pick_adapter`], log the pick, and fail with the reason when
+/// no adapter in the chain qualifies.
+fn select_graphics_adapter(
+    adapters: &[eframe::wgpu::Adapter],
+    _surface: Option<&eframe::wgpu::Surface<'_>>,
+) -> Result<eframe::wgpu::Adapter, String> {
+    let infos: Vec<eframe::wgpu::AdapterInfo> = adapters.iter().map(|adapter| adapter.get_info()).collect();
+    match pick_adapter(&infos) {
+        Some(at) => {
+            log_selected_adapter(&infos[at]);
+            Ok(adapters[at].clone())
+        }
+
+        None => Err("no DX12, Vulkan or GL graphics adapter is available; the graphics driver may be missing or broken".to_owned()),
+    }
+}
+
+/// The fallback order over the enumerated adapters: hardware adapters (any `DeviceType` but `Cpu`)
+/// first, and among those DX12, then Vulkan, then GL; software (`Cpu`) adapters, such as WARP or
+/// llvmpipe, only when no hardware one is left, in the same backend order. Within one backend and
+/// kind the first listed wins. Metal, WebGPU and Noop are never picked; `None` when nothing
+/// qualifies. The list is left as it is.
+fn pick_adapter(infos: &[eframe::wgpu::AdapterInfo]) -> Option<usize> {
+    use eframe::wgpu::{Backend, DeviceType};
+    for hardware in [true, false] {
+        for backend in [Backend::Dx12, Backend::Vulkan, Backend::Gl] {
+            if let Some(at) = infos.iter().position(|info| info.backend == backend && (info.device_type != DeviceType::Cpu) == hardware) {
+                return Some(at);
+            }
+        }
+    }
+    None
+}
+
+/// One `info` line under the `wavcraft` target naming the selected adapter and its backend, so the
+/// default filter `warn,wavcraft=info` keeps it (egui-wgpu's own adapter line is under `egui_wgpu`
+/// and is dropped).
+fn log_selected_adapter(info: &eframe::wgpu::AdapterInfo) {
+    log::info!(target: "wavcraft", "graphics adapter: {} ({})", info.name, info.backend);
 }
 
 /// The command line.
@@ -297,3 +390,7 @@ mod tests {
         assert!(vp.icon.is_some());
     }
 }
+
+#[cfg(test)]
+#[path = "s5_4_wgpu_fallback_tests.rs"]
+mod s5_4_wgpu_fallback_tests;

@@ -95,6 +95,13 @@ impl CheckRun {
         }
     }
 
+    /// Drop any running scan and any finished report (when a document closes).
+    pub fn forget(&mut self) {
+        self.cancel();
+        self.checked = None;
+        self.error = None;
+    }
+
     pub fn running(&self) -> bool {
         self.job.is_some()
     }

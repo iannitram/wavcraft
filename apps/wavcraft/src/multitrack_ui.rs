@@ -579,7 +579,7 @@ impl MtView {
         if selected_only && self.sel_clips.is_empty() {
             return Err(MtError("no clips are selected: click clips in the Multitrack editor first".into()));
         }
-        Ok((mt.session.clone(), wavcraft_core::mixdown::MixdownOptions { only_clips, normalize_db, range: None }))
+        Ok((mt.session.clone(), wavcraft_core::mixdown::MixdownOptions { only_clips, normalize_db, range: None, ..Default::default() }))
     }
 
     /// Open the New Multitrack Session dialog (as Audition's: the name starts empty, OK waits for one,

@@ -152,6 +152,14 @@ impl DiagPanel {
         }
     }
 
+    /// Drop any running scan and any finished scan (when a document closes).
+    pub fn forget(&mut self) {
+        self.cancel();
+        self.found = None;
+        self.selected.clear();
+        self.message.clear();
+    }
+
     /// Take a finished scan in; a control-channel scan waiting for it gets its answer.
     pub fn poll(&mut self) {
         let Some(r) = self.running.as_ref() else { return };

@@ -1121,7 +1121,7 @@ impl MtView {
                     MixScope::SelectedClipsInTimeSelection => (Some(sel.clone()), sel_range),
                     MixScope::SelectedClips | MixScope::EntireSession => (Some(sel.clone()), None),
                 };
-                let opts = MixdownOptions { only_clips, normalize_db: None, range };
+                let opts = MixdownOptions { only_clips, normalize_db: None, range, ..MixdownOptions::default() };
                 let (planes, at) = render_to_buffer(&mt.session, &opts, MAX_IMPORT_SAMPLES).map_err(e)?;
                 let format = match planes.len() {
                     1 => ChannelFormat::Mono,

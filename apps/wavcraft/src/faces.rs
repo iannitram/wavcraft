@@ -28,6 +28,21 @@ impl Step {
             Step::Publish => "Publish",
         }
     }
+
+    /// The step's name as the control channel's `STEP` verb and `STATE`'s `step=` spell it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Step::Record => "record",
+            Step::Clean => "clean",
+            Step::Check => "check",
+            Step::Publish => "publish",
+        }
+    }
+
+    /// The step the name stands for (`None` for anything else).
+    pub fn from_name(name: &str) -> Option<Step> {
+        Step::ALL.into_iter().find(|step| step.name() == name)
+    }
 }
 
 /// The tool names for a step. The Clean and Check names are action-table rows that resolve with
@@ -40,6 +55,12 @@ pub fn tools(step: Step) -> &'static [&'static str] {
         Step::Check => &["check.run"],
         Step::Publish => &["match.run", "file.saveAsMp3"],
     }
+}
+
+/// The step a tool name belongs to, or `None` when no step offers it (M1.5's `STEPTOOL` refuses
+/// a tool of another step and one that belongs to no step).
+pub fn step_of(tool: &str) -> Option<Step> {
+    Step::ALL.into_iter().find(|step| tools(*step).contains(&tool))
 }
 
 #[cfg(test)]
