@@ -17161,6 +17161,10 @@ fn parse_lasso_points(tokens: &[&str], total: usize) -> Option<Vec<(usize, f32)>
 mod k3_4_check_nav_tests;
 
 #[cfg(test)]
+#[path = "k3_7_pin_tests.rs"]
+mod k3_7_pin_tests;
+
+#[cfg(test)]
 #[path = "check_verify_boundary_tests.rs"]
 mod check_verify_boundary_tests;
 
