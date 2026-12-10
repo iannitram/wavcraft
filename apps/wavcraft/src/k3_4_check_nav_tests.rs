@@ -16,9 +16,9 @@ const RATE: u32 = 48_000;
 /// 12 s at 48 kHz.
 const FRAMES: u32 = 12 * RATE;
 /// The four rows `CHECK list` gives for the test file: a Clipping and a True peak row per clip.
-const ROWS: &str = "OK rows=4 0,Clipping,144000,144480;1,True peak,144000,144480;2,Clipping,432000,432480;3,True peak,432000,432480";
-const CLIP_1: &str = "144000-144480";
-const CLIP_2: &str = "432000-432480";
+const ROWS: &str = "OK rows=4 0,Clipping,144000,153600;1,True peak,144000,153600;2,Clipping,432000,441600;3,True peak,432000,441600";
+const CLIP_1: &str = "144000-153600";
+const CLIP_2: &str = "432000-441600";
 
 /// True when this is the parent run: it ran `name` in a child with the silent output, and the
 /// caller returns.
@@ -36,7 +36,9 @@ fn ran_in_silent_child(name: &str) -> bool {
 }
 
 /// A 16-bit 48 kHz stereo WAV, 12 s of a quiet sawtooth, the left channel at full scale for
-/// 480 frames at 3.0 s (144000) and at 9.0 s (432000).
+/// 200 ms at 3.0 s (144000) and at 9.0 s (432000): long enough that a play of either is still running
+/// when the test reads `playing=` just after starting it. The sign flips every 48 samples, so the
+/// stretch is clipped but has no DC offset (which would add a finding).
 fn write_wav(path: &Path) {
     let data_len = FRAMES * 4;
     let mut out = Vec::with_capacity(44 + data_len as usize);
@@ -48,8 +50,8 @@ fn write_wav(path: &Path) {
     }
     for i in 0..FRAMES {
         let base = (5000.0 * (f64::from(i % 97) / 48.0 - 1.0)) as i16;
-        let clipped = (144_000..144_480).contains(&i) || (432_000..432_480).contains(&i);
-        out.extend_from_slice(&(if clipped { 32767 } else { base }).to_le_bytes());
+        let clipped = (144_000..153_600).contains(&i) || (432_000..441_600).contains(&i);
+        out.extend_from_slice(&(if clipped { if (i / 48) % 2 == 0 { 32767 } else { -32767 } } else { base }).to_le_bytes());
         out.extend_from_slice(&base.to_le_bytes());
     }
     std::fs::write(path, out).expect("write the test WAV");
@@ -186,7 +188,7 @@ fn check_click_sets_the_current_row() {
         return;
     }
     let mut app = checked(&scratch("click"));
-    assert!(ask(&mut app, "CHECK click 2").starts_with("OK selection=432000-432480 "));
+    assert!(ask(&mut app, "CHECK click 2").starts_with("OK selection=432000-441600 "));
     assert!(ask(&mut app, "CHECK state").ends_with(" row=2"));
     assert_eq!(press(&mut app, "F6"), at("3", CLIP_2));
 }
