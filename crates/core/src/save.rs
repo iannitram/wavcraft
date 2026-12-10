@@ -28,13 +28,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
+use craft_audio::flac::{Encoder as FlacEncoder, EncoderConfig as FlacEncoderConfig, STREAMINFO_OFFSET};
 use craft_mp3::{Encoder as Mp3Encoder, EncoderConfig};
 use soundcraft_audio_io::SampleFormat;
 
 use crate::dither::{DitherSettings, Ditherer};
 use crate::doc::edit::ChannelMask;
 use crate::doc::{ChunkInfo, DocState, SourceFormat};
-use crate::flac_enc::{BLOCK_SIZE, Encoder};
 use crate::meta::Bext;
 use crate::mp3_options::{Mp3Options, mp3_check, mp3_target_rate};
 use crate::resample::{Quality as ResampleQuality, Resampler};
@@ -1024,20 +1024,30 @@ fn write_stream(
         }
         SaveFormat::Flac => {
             let bits = if ty == SampleType::Int16 { 16 } else { 24 };
-            let mut enc = Encoder::new(&mut out, channels, doc.sample_rate(), bits, frames)?;
+            let ch8 = check_flac_params(channels, doc.sample_rate(), bits, frames)?;
+            let cfg = flac_config(doc.sample_rate(), ch8, bits as u8);
+            let block_size = usize::from(cfg.block_size);
+            let mut enc = FlacEncoder::new(cfg).map_err(|e| invalid(&e.to_string()))?;
+            out.write_all(&enc.header(&[]))?;
             let mut dithers: Vec<Ditherer> = (0..channels).map(|ch| Ditherer::new(&hooks.dither.unwrap_or(doc.source().dither), ch)).collect();
+            let mut planar = vec![Vec::with_capacity(block_size); channels];
             stream_samples(doc, part, progress, hooks, |bufs, n| {
-                for start in (0..n).step_by(BLOCK_SIZE) {
-                    let end = (start + BLOCK_SIZE).min(n);
-                    let block: Vec<Vec<i64>> = bufs
-                        .iter()
-                        .zip(dithers.iter_mut())
-                        .map(|(b, d)| b[start..end].iter().map(|&x| i64::from(d.quantize(x, bits))).collect())
-                        .collect();
-                    enc.write_block(&mut out, &block)?;
+                for start in (0..n).step_by(block_size) {
+                    let end = (start + block_size).min(n);
+                    for ((b, d), p) in bufs.iter().zip(dithers.iter_mut()).zip(planar.iter_mut()) {
+                        p.clear();
+                        p.extend(b[start..end].iter().map(|&x| d.quantize(x, bits)));
+                    }
+                    let refs: Vec<&[i32]> = planar.iter().map(Vec::as_slice).collect();
+                    let bytes = enc.encode(&refs).map_err(|e| invalid(&e.to_string()))?;
+                    out.write_all(&bytes)?;
                 }
                 Ok(())
             })?;
+            out.write_all(&enc.finish())?;
+            out.flush()?;
+            out.seek(SeekFrom::Start(STREAMINFO_OFFSET))?;
+            out.write_all(&enc.streaminfo())?;
         }
         SaveFormat::Vorbis => return Err(invalid("Vorbis has its own writer")),
         SaveFormat::Mp3 => return Err(invalid("MP3 has its own writer")),
@@ -1582,30 +1592,57 @@ pub fn estimate_size(doc: &DocState, format: SaveFormat, ty: SampleType, kind: A
         return Ok(SizeEstimate { bytes: pcm_size(doc, format, ty, kind)?, exact: true });
     }
     let bits = if ty == SampleType::Int16 { 16 } else { 24 };
-    let mut head = Counter(0);
-    let mut enc = Encoder::new(&mut head, channels, rate, bits, frames)?;
+    let ch8 = check_flac_params(channels, rate, bits, frames)?;
+    let cfg = flac_config(rate, ch8, bits as u8);
+    let block_size = usize::from(cfg.block_size);
+    let mut enc = FlacEncoder::new(cfg).map_err(|e| invalid(&e.to_string()))?;
+    let header_len = enc.header(&[]).len() as u64;
     if frames == 0 {
-        return Ok(SizeEstimate { bytes: head.0, exact: false });
+        return Ok(SizeEstimate { bytes: header_len, exact: false });
     }
-    let n = frames.min(BLOCK_SIZE as u64);
+    let n = frames.min(block_size as u64);
     let spots = 16u64.min(frames / n).max(1);
     let (mut sampled_frames, mut sampled_bytes) = (0u64, 0u64);
-    let mut body = Counter(0);
     let mut buf = vec![0f32; n as usize];
     for i in 0..spots {
         let at = if spots == 1 { 0 } else { (frames - n) * i / (spots - 1) };
         let mut block = Vec::with_capacity(channels);
         for ch in 0..channels {
             let got = doc.read(ch, at, &mut buf)?;
-            block.push(buf[..got].iter().map(|&x| i64::from(quantize(x, bits))).collect::<Vec<i64>>());
+            block.push(buf[..got].iter().map(|&x| quantize(x, bits)).collect::<Vec<i32>>());
         }
-        let before = body.0;
-        enc.write_block(&mut body, &block)?;
-        sampled_bytes += body.0 - before;
+        let refs: Vec<&[i32]> = block.iter().map(Vec::as_slice).collect();
+        let encoded = enc.encode(&refs).map_err(|e| invalid(&e.to_string()))?;
+        sampled_bytes += encoded.len() as u64;
         sampled_frames += n;
     }
+    sampled_bytes += enc.finish().len() as u64;
     let per_frame = sampled_bytes as f64 / sampled_frames as f64;
-    Ok(SizeEstimate { bytes: head.0 + (per_frame * frames as f64).round() as u64, exact: false })
+    Ok(SizeEstimate { bytes: header_len + (per_frame * frames as f64).round() as u64, exact: false })
+}
+
+fn flac_config(sample_rate: u32, channels: u8, bits: u8) -> FlacEncoderConfig {
+    let mut cfg = FlacEncoderConfig::new(sample_rate, channels, bits);
+    // Level 0 skips LPC and stereo search (~3x faster than default level 5, closest to the old encoder).
+    cfg.level = 0;
+    cfg
+}
+
+/// Validates FLAC stream parameters against RFC 9639 / decoder limits before encoding.
+fn check_flac_params(channels: usize, sample_rate: u32, bits: u32, frames: u64) -> io::Result<u8> {
+    if channels == 0 || channels > 8 {
+        return Err(invalid(&format!("FLAC supports 1 to 8 channels, not {channels}")));
+    }
+    if sample_rate == 0 || sample_rate > 655_350 {
+        return Err(invalid(&format!("FLAC cannot store a sample rate of {sample_rate} Hz")));
+    }
+    if !matches!(bits, 16 | 24) {
+        return Err(invalid("FLAC is written as 16 or 24 bit"));
+    }
+    if frames >= 1u64 << 36 {
+        return Err(invalid("too many frames for FLAC"));
+    }
+    Ok(channels as u8)
 }
 
 /// The size of an MP3 save of `doc` with `options` at constant bit rate: bit rate times duration

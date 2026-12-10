@@ -4,8 +4,8 @@
     python3 tools/alpha/f124.py --exe <path to the release wavcraft> [--port 47224]
 
 A 4 s synthetic mono file holding one impulse (1.0 at 0.5 s) is opened. Checked via STATE and a
-saved copy read back: EFFECT lists Reverb and Delay; Delay (200 ms, feedback 50 %, wet 50 %) on
-the whole file puts echoes at +200 ms and +400 ms at 0.5 and 0.25; Reverb (decay 1 s, wet 100 %)
+saved copy read back: EFFECT lists Reverb and Delay; Delay (200 ms, mix 50 %, no feedback) on
+the whole file puts 0.5 dry at the impulse and a single 0.5 copy at +200 ms; Reverb (decay 1 s, wet 100 %)
 on 0 to 3 s rings after the impulse and nothing is written past 3 s; bad settings answer ERR;
 the app's log holds no ERROR line.
 """
@@ -70,9 +70,9 @@ def main():
         check("the file opens", st["frames"] == str(n) and st["steps"] == "1", st)
         listing = c.ask("EFFECT")
         check("EFFECT lists Reverb and Delay", "reverb [" in listing and "delay [" in listing, listing)
-        bad = [c.ask("EFFECT delay time=99999"), c.ask("EFFECT reverb decay=0"), c.ask("EFFECT delay feedback=120")]
+        bad = [c.ask("EFFECT delay left_ms=99999"), c.ask("EFFECT reverb decay=0"), c.ask("EFFECT delay left_mix=120")]
         check("bad settings answer ERR and add no step", all(b.startswith("ERR") for b in bad) and c.state()["steps"] == "1", bad)
-        a = c.ask("EFFECT delay time=200ms feedback=50% wet=50%")
+        a = c.ask("EFFECT delay left_ms=200 left_mix=50 right_ms=200 right_mix=50")
         st = c.state()
         check("Delay runs on the whole file as one step", a.endswith("changed=1") and st["undo"] == "Delay" and st["steps"] == "2", f"{a}; {st}")
         c.ask(f"SELECT 0 {3 * RATE}")
@@ -82,8 +82,8 @@ def main():
         c.ask(f"SAVE {saved}")
         st = c.state()
         check("save finished", os.path.exists(saved) and st.get("busy") == "0", st)
-        # The reverb ran over the delay's output, so check the tail of the reverb, then undo it for the echoes.
-        rev_tail = max(abs(sample(saved, f)[0]) for f in range(int(1.0 * RATE), int(1.5 * RATE), 7))
+        # The reverb ran over the delay's output (impulses at 0.5 s and 0.7 s, silent after); check its tail, then undo.
+        rev_tail = max(abs(sample(saved, f)[0]) for f in range(int(0.75 * RATE), int(1.25 * RATE), 7))
         check("Reverb rings after the impulse", rev_tail > 1e-3, rev_tail)
         check("Reverb writes nothing past the selection's end (Delay's echoes there are untouched)",
               abs(sample(saved, 3 * RATE + 100)[0]) < 1e-4, sample(saved, 3 * RATE + 100))
@@ -97,8 +97,8 @@ def main():
         def area(f):
             return sum(sample(saved2, f + k)[0] for k in range(-3, 5))
         e0, e1, e2 = area(at), area(at + RATE // 5), area(at + 2 * RATE // 5)
-        check("Delay: dry 0.5, echoes at +200 ms 0.5 and +400 ms 0.25",
-              abs(e0 - 0.5) < 0.03 and abs(e1 - 0.5) < 0.03 and abs(e2 - 0.25) < 0.03, (e0, e1, e2))
+        check("Delay: dry 0.5, single copy at +200 ms 0.5, nothing at +400 ms",
+              abs(e0 - 0.5) < 0.03 and abs(e1 - 0.5) < 0.03 and abs(e2) < 0.03, (e0, e1, e2))
         c.ask("QUIT discard")
         proc.wait(timeout=30)
     finally:

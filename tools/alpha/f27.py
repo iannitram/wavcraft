@@ -4,7 +4,7 @@
     python3 tools/alpha/f27.py --exe <path to the release wavcraft> [--port 47127]
 
 A synthetic mono file of five 1 s segments (0.5 amplitude sines) is opened:
-  0: 1 kHz   -> EFFECT notch freq=1000 q=10 depth_db=40       (RMS must fall by about 40 dB)
+  0: 1 kHz   -> EFFECT notch freq1=1000 gain1=-40 width=1 on2..6=off (RMS must fall by about 40 dB)
   1: 100 Hz  -> EFFECT high_pass cutoff=1000 slope=24         (RMS must fall by over 40 dB)
   2: 8 kHz   -> EFFECT low_pass cutoff=1000 slope=24          (RMS must fall by over 40 dB)
   3: 1 kHz + 0.25 DC -> EFFECT dc_offset                      (mean must go to about 0)
@@ -91,10 +91,10 @@ def main():
         listing = c.ask("EFFECT")
         for name in ("parametric_eq", "high_pass", "low_pass", "notch", "dc_offset"):
             check(f"EFFECT lists {name}", name in listing, listing)
-        bad = [c.ask("EFFECT notch depth_db=90"), c.ask("EFFECT high_pass slope=36"), c.ask("EFFECT low_pass cutoff=3")]
+        bad = [c.ask("EFFECT notch gain1=-100"), c.ask("EFFECT high_pass slope=36"), c.ask("EFFECT low_pass cutoff=3")]
         check("bad settings answer ERR and add no step", all(b.startswith("ERR") for b in bad) and c.state()["steps"] == "1", bad)
         jobs = [
-            (0, "EFFECT notch freq=1000 q=10 depth_db=40", "Notch Filter"),
+            (0, "EFFECT notch freq1=1000 gain1=-40 width=1 on2=off on3=off on4=off on5=off on6=off", "Notch Filter"),
             (1, "EFFECT high_pass cutoff=1000 slope=24", "High-Pass Filter"),
             (2, "EFFECT low_pass cutoff=1000 slope=24", "Low-Pass Filter"),
             (3, "EFFECT dc_offset", "Remove DC Offset"),

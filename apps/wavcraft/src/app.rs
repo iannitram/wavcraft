@@ -779,6 +779,9 @@ pub struct WaveApp {
     /// The interface's face (M1): studio or podcast, loaded from the settings file and changed by
     /// the `FACE` control verb (which writes the setting).
     face: settings::Face,
+    /// The Podcast face's current step (M1.5): the step bar's selected button, moved by the `STEP`
+    /// control verb and by a click on the bar. Every session starts at Record.
+    step: faces::Step,
     /// The settings file (`None` when the system has no config folder).
     settings_path: Option<PathBuf>,
     fit_on_next_frame: bool,
@@ -1233,6 +1236,7 @@ impl WaveApp {
             notice: reset_note,
             time_format: settings.time_display,
             face: settings.face,
+            step: faces::Step::Record,
             tempo: Tempo::default(),
             tempo_dialog: None,
             sessions,
@@ -1784,6 +1788,32 @@ impl WaveApp {
             .unwrap_or_default();
         let first = boxes.first().map(|&(x0, x1, _)| format!(" first={x0}-{x1}")).unwrap_or_default();
         format!("OK width={width} boxes={}{first}", boxes.len())
+    }
+
+    /// Select and play finding `row_index` from the finished Episode Check (shared by `CHECK click`,
+    /// `CHECK pin`, and clicking a finding pin on the Episode Map).
+    fn select_and_play_finding(&mut self, verb: &str, row_index: Option<usize>) -> String {
+        let Some(doc) = self.doc.as_ref() else {
+            return format!("ERR CHECK {verb} needs a file open");
+        };
+        let Some(report) = self.check_run.report() else {
+            return format!("ERR CHECK {verb} needs a finished check");
+        };
+        let rows = wavcraft_core::check::list::rows(report, doc.sample_rate());
+        let Some(row) = row_index.and_then(|i| rows.get(i)) else {
+            let last = rows.len().checked_sub(1).map_or_else(|| "-1".to_string(), |i| i.to_string());
+            return format!("ERR CHECK {verb} <row>, 0 to {last}");
+        };
+        let frames = doc.frames() as u64;
+        let start = row.range.start.min(frames) as usize;
+        let end = row.range.end.min(frames) as usize;
+        self.selection = Selection { anchor: start, head: end };
+        self.check_row = row_index;
+        if self.player.is_playing() {
+            self.stop_play();
+        }
+        self.start_play();
+        format!("OK selection={}-{} playing={}", self.selection.start(), self.selection.end(), u8::from(self.player.is_playing()))
     }
 
     /// The L2.3 click shared by `TRANSCRIPT click <i>` and a click on a lane box: put the cursor at
@@ -4708,6 +4738,21 @@ impl WaveApp {
                     let _ = self.control_request(&format!("CHECK click {index}"), ui.ctx());
                 }
             }
+            "transcript" => {
+                let transcript = self.editor.as_ref().and_then(|e| e.history.current().transcript()).cloned();
+                let Some(transcript) = transcript else {
+                    ui.label("Run Transcribe to see the transcript.");
+                    return;
+                };
+                let current = self.transcript_current;
+                let clicked = egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| crate::transcript_panel::show(ui, &transcript.words, current))
+                    .inner;
+                if let Some(index) = clicked {
+                    let _ = self.control_request(&format!("TRANSCRIPT click {index}"), ui.ctx());
+                }
+            }
             "rack" => {
                 if self.mtv.show {
                     self.mtv.rack_ui(ui);
@@ -4810,6 +4855,10 @@ impl WaveApp {
         self.toolbar_rect = None;
         let toolbar = egui::Panel::top("workbench-toolbar").show(ui, |ui| self.workbench_toolbar(ui));
         self.toolbar_rect = Some(toolbar.response.rect);
+        // The Podcast face's step bar (M1.5): four step buttons under the toolbar.
+        if self.face == settings::Face::Podcast {
+            egui::Panel::top("step_bar").show(ui, |ui| self.step_bar(ui));
+        }
         egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
 
         if self.meters.show_stats {
@@ -7870,6 +7919,22 @@ impl WaveApp {
         }
     }
 
+    /// The Podcast face's step bar (M1.5): Record, Clean, Check, Publish on one row, the current
+    /// step selected. A click moves the step, as the `STEP` control verb does.
+    fn step_bar(&mut self, ui: &mut egui::Ui) {
+        let mut chosen = None;
+        ui.horizontal(|ui| {
+            for step in faces::Step::ALL {
+                if ui.selectable_label(self.step == step, step.label()).clicked() {
+                    chosen = Some(step);
+                }
+            }
+        });
+        if let Some(step) = chosen {
+            self.step = step;
+        }
+    }
+
     /// Whether a toolbar button represents a currently active state.
     fn toolbar_item_on(item: &Item, playing: bool, snap_on: bool) -> bool {
         (item.cmd == Cmd::PlayStop && playing) || (item.name == "view.snap.toggle" && snap_on)
@@ -8359,6 +8424,7 @@ impl WaveApp {
     /// Draw the effect dialog, if up, and carry out its answer.
     fn effect_dialog_ui(&mut self, ctx: &egui::Context) {
         let Some(dialog) = self.effect_dialog.as_mut() else { return };
+        dialog.io_channels = self.doc.as_ref().map_or(2, |d| d.channels());
         match dialog.show(ctx, self.rack.preset_store()) {
             Some(Answer::Preview) => {
                 if let Err(why) = self.start_preview() {
@@ -8384,6 +8450,9 @@ impl WaveApp {
             let changed = dialog.take_changed_values();
             if let (Some(values), Some(preview)) = (changed, self.effect_preview.as_ref()) {
                 preview.set_params(values);
+            }
+            if let (Some(power), Some(preview)) = (dialog.take_changed_power(), self.effect_preview.as_ref()) {
+                preview.set_bypass(!power);
             }
         }
         // The preview loops while the dialog is up.
@@ -8451,6 +8520,9 @@ impl WaveApp {
         if let Err(why) = self.player.set_monitor(Some((preview.ring(), preview.out_rate()))) {
             preview.stop();
             return Err(why);
+        }
+        if !dialog.power() {
+            preview.set_bypass(true);
         }
         self.effect_preview = Some(preview);
         Ok(true)
@@ -8532,6 +8604,9 @@ impl WaveApp {
         }
         if dialog.generator {
             return self.run_generator(dialog.index, dialog.values, clock_seed(), ctx);
+        }
+        if !dialog.power() {
+            return Ok(false);
         }
         self.run_effect(dialog.index, dialog.values, ctx)
     }
@@ -10327,29 +10402,13 @@ impl WaveApp {
                         rows.iter().enumerate().map(|(i, row)| format!("{i},{},{},{}", row.kind, row.range.start, row.range.end)).collect::<Vec<_>>();
                     if items.is_empty() { "OK rows=0".to_string() } else { format!("OK rows={} {}", items.len(), items.join(";")) }
                 }
-                command if command.starts_with("click") => {
-                    let Some(doc) = self.doc.as_ref() else {
-                        return "ERR CHECK list|click needs a file open".to_string();
-                    };
-                    let Some(report) = self.check_run.report() else {
-                        return "ERR CHECK list|click needs a finished check".to_string();
-                    };
-                    let rows = wavcraft_core::check::list::rows(report, doc.sample_rate());
-                    let row_index = command.strip_prefix("click ").and_then(|value| value.parse::<usize>().ok());
-                    let Some(row) = row_index.and_then(|i| rows.get(i)) else {
-                        let last = rows.len().checked_sub(1).map_or_else(|| "-1".to_string(), |i| i.to_string());
-                        return format!("ERR CHECK click <row>, 0 to {last}");
-                    };
-                    let frames = doc.frames() as u64;
-                    let start = row.range.start.min(frames) as usize;
-                    let end = row.range.end.min(frames) as usize;
-                    self.selection = Selection { anchor: start, head: end };
-                    self.check_row = row_index;
-                    if self.player.is_playing() {
-                        self.stop_play();
-                    }
-                    self.start_play();
-                    format!("OK selection={}-{} playing={}", self.selection.start(), self.selection.end(), u8::from(self.player.is_playing()))
+                command if command == "click" || command.starts_with("click ") => {
+                    let row_index = command.strip_prefix("click ").and_then(|value| value.trim().parse::<usize>().ok());
+                    self.select_and_play_finding("click", row_index)
+                }
+                command if command == "pin" || command.starts_with("pin ") => {
+                    let row_index = command.strip_prefix("pin ").and_then(|value| value.trim().parse::<usize>().ok());
+                    self.select_and_play_finding("pin", row_index)
                 }
                 command if command == "verify" || command.starts_with("verify ") => {
                     let path = command.strip_prefix("verify").map(str::trim).filter(|p| !p.is_empty());
@@ -10361,7 +10420,7 @@ impl WaveApp {
                         Err(_) => "ERR CHECK verify <mp3>".to_string(),
                     }
                 }
-                _ => "ERR CHECK run|cancel|state|list|click <row>|verify <mp3>".to_string(),
+                _ => "ERR CHECK run|cancel|state|list|click <row>|pin <row>|verify <mp3>".to_string(),
             },
             "FILLERS" => self.control_fillers(rest, ctx),
             "RUN_SCRIPT" => {
@@ -10397,6 +10456,41 @@ impl WaveApp {
                 Some(face) => self.set_face(face).map_or_else(|e| format!("ERR {e}"), |()| format!("OK face={}", face.name())),
                 None => "ERR FACE studio|podcast".to_string(),
             },
+            // `STEP <name>`: move the Podcast face's step bar (M1.5). The studio face has no steps,
+            // and an unknown name leaves the step where it was.
+            "STEP" => {
+                if self.face != settings::Face::Podcast {
+                    "ERR STEP needs the Podcast face".to_string()
+                } else {
+                    match faces::Step::from_name(rest.trim()) {
+                        Some(step) => {
+                            self.step = step;
+                            format!("OK step={}", step.name())
+                        }
+                        None => "ERR STEP record|clean|check|publish".to_string(),
+                    }
+                }
+            }
+            // `STEPTOOL <tool name>`: run a tool of the Podcast face's current step (M1.5). A tool
+            // of another step, or of no step, answers ERR and leaves the document alone.
+            "STEPTOOL" => {
+                let name = rest.trim();
+                if self.face != settings::Face::Podcast {
+                    "ERR STEPTOOL needs the Podcast face".to_string()
+                } else {
+                    match faces::step_of(name) {
+                        Some(step) if step == self.step => match actions::id_by_name(name) {
+                            Some(id) => match self.run_action(id, ctx) {
+                                Ok(_) => format!("OK step={} tool={}", self.step.name(), name),
+                                Err(e) => format!("ERR {e}"),
+                            },
+                            None => format!("ERR no action named {name:?}"),
+                        },
+                        Some(step) => format!("ERR {name} is a {} tool; the step is {}", step.name(), self.step.name()),
+                        None => format!("ERR no tool named {name:?} in the Podcast steps"),
+                    }
+                }
+            }
             "STATE" => {
                 let busy = self.op_running()
                     || self.opening.is_some()
@@ -10453,7 +10547,7 @@ impl WaveApp {
                     Some(e) => {
                         let doc = e.history.current();
                         format!(
-                            "OK frames={} channels={} rate={} selection={} selch={} steps={} cursor={} busy={} meta={} progress={progress} unsaved={unsaved}{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text={} metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame={} cursor_text={} clipboard={} clip_frames={} msel={} labels={} active={} undo={} redo={} band={} face={} path={}",
+                            "OK frames={} channels={} rate={} selection={} selch={} steps={} cursor={} busy={} meta={} progress={progress} unsaved={unsaved}{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text={} metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame={} cursor_text={} clipboard={} clip_frames={} msel={} labels={} active={} undo={} redo={} band={} face={} step={} path={}",
                             doc.len_frames(),
                             doc.channel_count(),
                             doc.sample_rate(),
@@ -10496,11 +10590,12 @@ impl WaveApp {
                             e.history.redo_label().unwrap_or("-"),
                             self.band_text(),
                             self.face.name(),
+                            self.step.name(),
                             self.doc_path.display()
                         )
                     }
                     None => format!(
-                        "OK frames=0 channels=0 rate=0 selection=0-0 selch=- steps=0 cursor=0 busy={} meta={} progress={progress} unsaved=0{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text=- metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame=0 cursor_text=- clipboard=1 clip_frames=0 msel=- labels=- active=- undo=- redo=- band={} face={} path=",
+                        "OK frames=0 channels=0 rate=0 selection=0-0 selch=- steps=0 cursor=0 busy={} meta={} progress={progress} unsaved=0{rec_state} {win} playing={} position={} device={} reopens={} {view} vzoom={vzoom:.2} ampscale={ampscale} zfactor={zfactor:.2} layout={layout} {tstate} {spectral} time_display={} tempo={} meter={} selection_text=- metronome={} countin={} snap_frames={} snap={} snapzero={} snaprc={} snaprf={} snapedges={} snapmarkers={} enabled={} custom_fps={} cursor_frame=0 cursor_text=- clipboard=1 clip_frames=0 msel=- labels=- active=- undo=- redo=- band={} face={} step={} path=",
                         u8::from(busy),
                         u8::from(self.include_meta),
                         u8::from(self.player.is_playing()),
@@ -10522,7 +10617,8 @@ impl WaveApp {
                         "",
                         self.settings.custom_fps,
                         self.band_text(),
-                        self.face.name()
+                        self.face.name(),
+                        self.step.name()
                     ),
                 }
             }
@@ -13940,21 +14036,24 @@ impl WaveApp {
         // the alert colour and warnings in the caution colour. `EPISODEMAP` reports the count and spans.
         let mut pins = 0;
         let mut pin_spans = Vec::new();
+        let mut pin_hits = Vec::new();
         if let Some(report) = self.check_run.report() {
             pins = report.findings.len();
-            for finding in &report.findings {
+            for (index, finding) in report.findings.iter().enumerate() {
                 let colour = match finding.severity {
                     wavcraft_core::check::Severity::Error => theme::pal().alert,
                     wavcraft_core::check::Severity::Warning => theme::pal().caution,
                 };
                 let (a, b) = episode_map::span_x(finding.start, finding.end, frames as u64, nav_px);
                 let left = rect.left() + a;
-                let span = Rect::from_min_max(pos2(left, rect.top()), pos2((rect.left() + b).max(left + 1.0), rect.bottom()));
+                let right = (rect.left() + b).max(left + 1.0);
+                let span = Rect::from_min_max(pos2(left, rect.top()), pos2(right, rect.bottom()));
                 painter.rect_filled(span, 0.0, colour.gamma_multiply(0.55));
                 for x in [span.left(), span.right()] {
                     painter.line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.0, colour));
                 }
                 pin_spans.push((((a / nav_px) * 1000.0).round() as u64, ((b / nav_px) * 1000.0).round() as u64));
+                pin_hits.push((index, left, right));
             }
         }
         self.map_pins = pins;
@@ -13983,7 +14082,26 @@ impl WaveApp {
         if resp.drag_stopped() {
             self.nav_drag = None;
         }
-        if resp.clicked()
+        let clicked_pin = if resp.clicked()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            const PIN_HIT_SLACK: f32 = 4.0;
+            let x = pos.x;
+            pin_hits
+                .iter()
+                .filter(|&&(_, left, right)| x >= left - PIN_HIT_SLACK && x <= right + PIN_HIT_SLACK)
+                .min_by(|&&(_, l1, r1), &&(_, l2, r2)| {
+                    let d1 = (x - (l1 + r1) * 0.5).abs();
+                    let d2 = (x - (l2 + r2) * 0.5).abs();
+                    d1.total_cmp(&d2)
+                })
+                .map(|&(i, _, _)| i)
+        } else {
+            None
+        };
+        if let Some(index) = clicked_pin {
+            let _ = self.select_and_play_finding("pin", Some(index));
+        } else if resp.clicked()
             && let Some(pos) = resp.interact_pointer_pos()
             && nav_hit(handle, local_x(pos), theme::metrics().handle_grab).is_none()
         {
@@ -15380,6 +15498,10 @@ impl eframe::App for WaveApp {
             let toolbar = egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
             self.toolbar_rect = Some(toolbar.response.rect);
             egui::Panel::top("tools").show(ui, |ui| self.tools_bar(ui));
+            // The Podcast face's step bar (M1.5): four step buttons under the toolbar.
+            if self.face == settings::Face::Podcast {
+                egui::Panel::top("step_bar").show(ui, |ui| self.step_bar(ui));
+            }
             egui::Panel::bottom("status").show(ui, |ui| self.status(ui));
             if self.meters.show_levels {
                 egui::Panel::bottom("levels").resizable(true).show(ui, |ui| {
@@ -16847,6 +16969,10 @@ mod l4_4_fix_tests;
 mod l1_18_status_tests;
 
 #[cfg(test)]
+#[path = "l2_4_panel_tests.rs"]
+mod l2_4_panel_tests;
+
+#[cfg(test)]
 #[path = "l2_6_lane_tests.rs"]
 mod l2_6_lane_tests;
 
@@ -17159,6 +17285,10 @@ fn parse_lasso_points(tokens: &[&str], total: usize) -> Option<Vec<(usize, f32)>
 #[cfg(test)]
 #[path = "k3_4_check_nav_tests.rs"]
 mod k3_4_check_nav_tests;
+
+#[cfg(test)]
+#[path = "k3_7_pin_tests.rs"]
+mod k3_7_pin_tests;
 
 #[cfg(test)]
 #[path = "check_verify_boundary_tests.rs"]
