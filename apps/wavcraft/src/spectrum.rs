@@ -75,11 +75,12 @@ impl Renderer {
             let mut overviews: Option<Overviews> = None;
             // The overview of the step before the current one, kept for an undo or redo straight back.
             let mut retired: Option<Overviews> = None;
-            while let Ok(mut request) = inbox.recv() {
+            while let Ok(first) = inbox.recv() {
                 // The view moved on while the last picture was being made: only the newest counts.
-                while let Ok(newer) = inbox.try_recv() {
-                    request = newer;
-                }
+                let request = newest(first, inbox.try_iter(), || {
+                    overviews = None;
+                    retired = None;
+                });
                 let Some((job, state)) = request else {
                     overviews = None;
                     retired = None;
@@ -156,6 +157,20 @@ impl Renderer {
     }
 }
 
+/// The request to act on now: the last of `first` and what has `queued` up since. A `None` (a
+/// document closed: drop what is held for it) is never skipped over: `forget` runs before the
+/// request that follows it replaces it, and a final `None` is the caller's to act on.
+fn newest<T>(first: Option<T>, queued: impl Iterator<Item = Option<T>>, mut forget: impl FnMut()) -> Option<T> {
+    let mut request = first;
+    for newer in queued {
+        if request.is_none() {
+            forget();
+        }
+        request = newer;
+    }
+    request
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +188,46 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    #[test]
+    fn a_close_is_never_coalesced_into_a_later_render() {
+        for (first, queued, request, forgets) in [
+            (None, vec![Some(2)], Some(2), 1),
+            (Some(1), vec![None, Some(2)], Some(2), 1),
+            (Some(1), vec![None, Some(2), None, Some(3)], Some(3), 2),
+            (Some(1), vec![Some(2)], Some(2), 0),
+            // A close that is last stays the request: the worker forgets when it acts on it.
+            (Some(1), vec![None], None, 0),
+        ] {
+            let mut forgot = 0;
+            assert_eq!(newest(first, queued.clone().into_iter(), || forgot += 1), request, "{first:?} {queued:?}");
+            assert_eq!(forgot, forgets, "{first:?} {queued:?}");
+        }
+    }
+
+    #[test]
+    fn closing_while_a_picture_is_being_made_releases_the_closed_document() {
+        let rate = 8_000;
+        let file = |frames: u32| {
+            let wave: Vec<f32> = (0..frames).map(|i| (i as f32 * 0.37).sin()).collect();
+            Document::from_buffer(AudioBuffer { sample_rate: rate, channels: vec![wave] }).unwrap().state
+        };
+        let palette: Vec<Color32> = (0..=255).map(Color32::from_gray).collect();
+        let mut renderer = Renderer::new(&egui::Context::default(), palette);
+        let params = SpectrogramParams { fft_size: 256, ..SpectrogramParams::default() };
+        let job = |generation, end: f64, per_col| Job { generation, columns: Columns::covering(0.0, end, per_col, &params), rows: 48, params };
+
+        let (a, b) = (file(600_000), file(600_000));
+        let held = std::sync::Arc::downgrade(a.channel(0).unwrap());
+        picture(&mut renderer, job(1, 600_000.0, 4_700.0), &a);
+        // One more picture of A, A closed, B asked for, all before the worker can look again.
+        renderer.ask(job(1, 600_000.0, 700.0), &a);
+        renderer.clear();
+        renderer.ask(job(2, 600_000.0, 4_700.0), &b);
+        drop(a);
+        picture(&mut renderer, job(2, 600_000.0, 4_700.0), &b);
+        assert_eq!(held.strong_count(), 0, "the worker still holds the closed document");
     }
 
     #[test]
