@@ -85,3 +85,181 @@ fn switching_face_leaves_document_selection_and_history_unchanged() {
     assert_eq!(field(&after, "selection"), selection, "the selection is unchanged: {after}");
     assert_eq!(field(&after, "frames"), frames, "the frame count is unchanged: {after}");
 }
+
+/// A podcast window with a 1000-frame document open and frames 100 to 200 selected.
+fn a_podcast_window_with_a_selection(scratch: &Scratch) -> WaveApp {
+    let mut app = a_window(scratch);
+    let ctx = app.ctx.clone();
+    assert!(ask(&mut app, "FACE podcast").starts_with("OK"), "FACE podcast: the window must be in podcast");
+    let state = Document::from_buffer(AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.0; 1_000]] }).expect("a 1000 frame document").state;
+    app.add_document(state, &ctx);
+    finish(&mut app);
+    assert!(ask(&mut app, "SELECT 100 200").starts_with("OK"), "SELECT 100 200");
+    assert_eq!(field(&ask(&mut app, "STATE"), "frames"), "1000", "the document has 1000 frames");
+    app
+}
+
+/// Draw one whole frame of the window, the way eframe does, and read back the text it drew.
+fn drawn_text(app: &mut WaveApp) -> Vec<(String, egui::Rect)> {
+    let ctx = app.ctx.clone();
+    let mut frame = eframe::Frame::_new_kittest();
+    let mut texts = Vec::new();
+    // A window settles its size on the first frame and paints on the second, so run two.
+    for _ in 0..2 {
+        <WaveApp as eframe::App>::logic(app, &ctx, &mut frame);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| <WaveApp as eframe::App>::ui(app, ui, &mut frame));
+        output.textures_delta.clear();
+        texts.clear();
+        for shape in &output.shapes {
+            collect_text(&shape.shape, &mut texts);
+        }
+    }
+    texts
+}
+
+fn collect_text(shape: &egui::epaint::Shape, out: &mut Vec<(String, egui::Rect)>) {
+    match shape {
+        egui::epaint::Shape::Text(text) => {
+            out.push((text.galley.text().to_string(), egui::Rect::from_min_size(text.pos, text.galley.size())));
+        }
+        egui::epaint::Shape::Vec(shapes) => shapes.iter().for_each(|s| collect_text(s, out)),
+        _ => {}
+    }
+}
+
+/// M1.5: the Podcast step bar. `STEP <name>` moves the current step and `STATE` shows it as
+/// `step=`; an unknown step name, `STEP` in Studio, and a tool of another step all answer `ERR`.
+#[test]
+fn the_step_bar_moves_between_the_four_steps() {
+    // Catches: no step bar and no STEP or STEPTOOL verbs yet (both answer `ERR unknown request`),
+    // and no step= field in STATE (the step fields below read empty).
+    let scratch = Scratch::new("step-bar");
+    let mut app = a_window(&scratch);
+    assert!(ask(&mut app, "FACE podcast").starts_with("OK"), "FACE podcast: the window must be in podcast");
+
+    // In podcast, STEP clean moves the step bar, and STATE contains step=clean.
+    let moved = ask(&mut app, "STEP clean");
+    assert!(!moved.starts_with("ERR"), "STEP clean: {moved}");
+    let state = ask(&mut app, "STATE");
+    assert_eq!(field(&state, "step"), "clean", "STATE contains step=clean after STEP clean: {state}");
+
+    // STEP banana answers ERR, and the step stays where it was.
+    let banana = ask(&mut app, "STEP banana");
+    assert!(banana.starts_with("ERR"), "STEP banana answers ERR: {banana}");
+    let state = ask(&mut app, "STATE");
+    assert_eq!(field(&state, "step"), "clean", "STEP banana leaves the step at clean: {state}");
+
+    // In studio STEP answers ERR.
+    assert!(ask(&mut app, "FACE studio").starts_with("OK"), "FACE studio: the window must be in studio");
+    let studio = ask(&mut app, "STEP clean");
+    assert!(studio.starts_with("ERR"), "STEP in studio answers ERR: {studio}");
+
+    // A new podcast session starts at step=record.
+    let fresh = Scratch::new("step-bar-new-session");
+    let mut fresh_app = a_window(&fresh);
+    assert!(ask(&mut fresh_app, "FACE podcast").starts_with("OK"), "FACE podcast on the new window");
+    let fresh_state = ask(&mut fresh_app, "STATE");
+    assert_eq!(field(&fresh_state, "step"), "record", "a new podcast session starts at step=record: {fresh_state}");
+}
+
+/// M1.5: the bar has four steps, Record, Clean, Check, Publish, and STEP reaches each one.
+#[test]
+fn step_reaches_each_of_the_four_steps() {
+    // Catches: a STEP that knows only some of the four names, or a STATE that reports a fixed step.
+    let scratch = Scratch::new("step-all-four");
+    let mut app = a_window(&scratch);
+    assert!(ask(&mut app, "FACE podcast").starts_with("OK"), "FACE podcast: the window must be in podcast");
+    for name in ["clean", "check", "publish", "record", "publish", "clean"] {
+        let moved = ask(&mut app, &format!("STEP {name}"));
+        assert!(!moved.starts_with("ERR"), "STEP {name}: {moved}");
+        let state = ask(&mut app, "STATE");
+        assert_eq!(field(&state, "step"), name, "STATE after STEP {name}: {state}");
+    }
+}
+
+/// M1.5: STEPTOOL runs a tool of the current step and answers ERR for a tool of another step.
+#[test]
+fn steptool_runs_only_the_current_steps_tools() {
+    // Catches: a STEPTOOL that refuses everything (the ERR case alone passes), one that runs any
+    // tool whatever the step, and one that answers OK without running the tool.
+    let scratch = Scratch::new("steptool");
+    let mut app = a_podcast_window_with_a_selection(&scratch);
+    assert_eq!(field(&ask(&mut app, "STATE"), "step"), "record", "the window starts at step=record");
+
+    // At step=record, edit.delete (a Clean tool) answers ERR and deletes nothing, though a
+    // document and a selection are there for it.
+    let refused = ask(&mut app, "STEPTOOL edit.delete");
+    assert!(refused.starts_with("ERR"), "STEPTOOL edit.delete at step=record answers ERR: {refused}");
+    finish(&mut app);
+    let state = ask(&mut app, "STATE");
+    assert_eq!(field(&state, "frames"), "1000", "a refused STEPTOOL leaves the document alone: {state}");
+
+    // At step=clean, edit.delete runs: frames 100 to 200 are gone.
+    assert!(!ask(&mut app, "STEP clean").starts_with("ERR"), "STEP clean");
+    let ran = ask(&mut app, "STEPTOOL edit.delete");
+    assert!(!ran.starts_with("ERR"), "STEPTOOL edit.delete at step=clean runs the tool: {ran}");
+    finish(&mut app);
+    let state = ask(&mut app, "STATE");
+    assert_eq!(field(&state, "frames"), "900", "STEPTOOL edit.delete deleted the 100 selected frames: {state}");
+
+    // At step=check, the same Clean tool answers ERR again.
+    assert!(ask(&mut app, "SELECT 100 200").starts_with("OK"), "SELECT 100 200");
+    assert!(!ask(&mut app, "STEP check").starts_with("ERR"), "STEP check");
+    let refused = ask(&mut app, "STEPTOOL edit.delete");
+    assert!(refused.starts_with("ERR"), "STEPTOOL edit.delete at step=check answers ERR: {refused}");
+    finish(&mut app);
+    let state = ask(&mut app, "STATE");
+    assert_eq!(field(&state, "frames"), "900", "a refused STEPTOOL leaves the document alone: {state}");
+    assert_eq!(field(&state, "step"), "check", "STATE shows step=check with a document open: {state}");
+}
+
+/// M1.5: in Podcast the window draws a bar of four step buttons, Record, Clean, Check, Publish,
+/// left to right on one row; clicking Clean moves the step to clean.
+#[test]
+fn podcast_draws_the_four_step_buttons() {
+    // Catches: STEP and STATE done with no bar drawn, a bar missing a step, steps out of order,
+    // and buttons that do not move the step.
+    let scratch = Scratch::new("step-bar-drawn");
+    let mut app = a_window(&scratch);
+    assert!(ask(&mut app, "FACE podcast").starts_with("OK"), "FACE podcast: the window must be in podcast");
+    let texts = drawn_text(&mut app);
+    let labels = ["Record", "Clean", "Check", "Publish"];
+    // The bar is the one row where all four labels are drawn, in order, left to right.
+    let rects: Vec<egui::Rect> = labels
+        .iter()
+        .map(|label| {
+            texts.iter().filter(|(t, _)| t == label).map(|(_, r)| *r).find(|r| {
+                texts.iter().any(|(t, o)| t == "Record" && (o.center().y - r.center().y).abs() < 4.0)
+            })
+            .unwrap_or_else(|| panic!("podcast draws a {label} step button on the step bar's row; drawn: {texts:?}"))
+        })
+        .collect();
+    for pair in rects.windows(2) {
+        assert!(pair[0].center().x < pair[1].center().x, "the step buttons run Record, Clean, Check, Publish left to right: {rects:?}");
+    }
+
+    // Clicking the Clean button moves the step.
+    let ctx = app.ctx.clone();
+    let mut frame = eframe::Frame::_new_kittest();
+    let at = rects[1].center();
+    let screen = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0)));
+    let presses = [
+        vec![egui::Event::PointerMoved(at)],
+        vec![egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() }],
+        vec![egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() }],
+        vec![],
+    ];
+    for events in presses {
+        <WaveApp as eframe::App>::logic(&mut app, &ctx, &mut frame);
+        let mut output = ctx.run_ui(egui::RawInput { screen_rect: screen, events, ..Default::default() }, |ui| {
+            <WaveApp as eframe::App>::ui(&mut app, ui, &mut frame)
+        });
+        output.textures_delta.clear();
+    }
+    let state = ask(&mut app, "STATE");
+    assert_eq!(field(&state, "step"), "clean", "clicking the Clean step button moves the step: {state}");
+}
