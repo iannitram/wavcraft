@@ -95,6 +95,13 @@ pub fn shorten_cut(pause: Range<u64>, keep_frames: u64) -> Range<u64> {
     (pause.start + front)..(pause.end - back)
 }
 
+/// The cut for every pause in `pauses` that keeps `keep_frames` of it, in order. A pause no
+/// longer than `keep_frames` gives no cut and is left out. Each range is what
+/// [`shorten_cut`] returns, and the result is what `FILLERS shorten` removes.
+pub fn plan_shortens(pauses: &[Range<u64>], keep_frames: u64) -> Vec<Range<u64>> {
+    pauses.iter().map(|pause| shorten_cut(pause.start..pause.end, keep_frames)).filter(|cut| cut.start != cut.end).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

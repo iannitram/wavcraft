@@ -16,8 +16,6 @@ use super::{SpectrumCache, WaveApp};
 
 /// Decibel ranges the View menu offers (inside the preference's limits).
 const RANGES_DB: [u32; 7] = [40, 60, 80, 100, 120, 140, 160];
-/// How tall the draggable divider is, in points.
-const HANDLE: f32 = 8.0;
 
 /// The time from a document change to the first spectral picture of the new state (B2.5).
 #[derive(Debug, Default)]
@@ -349,8 +347,9 @@ pub fn divider(ui: &mut egui::Ui, body: Rect, show_waveform: bool, show_spectrum
     if !show_waveform {
         return out;
     }
-    out.y = if *show_spectrum { body.top() + body.height() * *split_pct as f32 / 100.0 } else { body.bottom() - HANDLE * 0.5 };
-    let handle = Rect::from_center_size(pos2(body.center().x, out.y), vec2(body.width(), HANDLE));
+    let handle_h = theme::metrics().spectral_divider_height;
+    out.y = if *show_spectrum { body.top() + body.height() * *split_pct as f32 / 100.0 } else { body.bottom() - handle_h * 0.5 };
+    let handle = Rect::from_center_size(pos2(body.center().x, out.y), vec2(body.width(), handle_h));
     let response = ui.interact(handle, ui.id().with("spectral-divider"), Sense::click_and_drag());
     let response =
         response.on_hover_cursor(CursorIcon::ResizeVertical).on_hover_text("Drag to resize. Double-click to hide or show the spectral display.");
@@ -396,12 +395,23 @@ pub(super) fn set_axis(params: &mut SpectrogramParams, spectrum: &mut Option<Spe
 pub(super) fn draw_freq_ruler(painter: &egui::Painter, lane: Rect, axis: &FreqAxis) {
     let painter = painter.with_clip_rect(lane);
     painter.rect_filled(lane, 0.0, theme::with_alpha(theme::pal().black, 170));
-    painter.line_segment([pos2(lane.right(), lane.top()), pos2(lane.right(), lane.bottom())], Stroke::new(1.0, theme::pal().divider));
+    // The ruler sits right of the spectral display (as in Audition), so the ticks face left.
+    painter.line_segment([pos2(lane.left(), lane.top()), pos2(lane.left(), lane.bottom())], Stroke::new(1.0, theme::pal().divider));
+    // A lane under 12 px has no room for a label (and clamping into it would panic: min > max).
+    if lane.height() < 12.0 {
+        return;
+    }
     for tick in axis.ticks(lane.height(), 26.0) {
         let y = lane.bottom() - tick.t * lane.height();
-        painter.line_segment([pos2(lane.right() - 5.0, y), pos2(lane.right(), y)], Stroke::new(1.0, theme::pal().text_dim));
+        painter.line_segment([pos2(lane.left(), y), pos2(lane.left() + 5.0, y)], Stroke::new(1.0, theme::pal().text_dim));
         // Keep the label inside the lane at the very top and bottom. The strip is black in both sets, so the label is white in both.
         let label_y = y.clamp(lane.top() + 6.0, lane.bottom() - 6.0);
-        painter.text(pos2(lane.right() - 8.0, label_y), egui::Align2::RIGHT_CENTER, tick.label, egui::FontId::monospace(10.0), theme::pal().white);
+        painter.text(
+            pos2(lane.right() - 3.0, label_y),
+            egui::Align2::RIGHT_CENTER,
+            tick.label,
+            egui::FontId::monospace(theme::metrics().text_10),
+            theme::pal().white,
+        );
     }
 }

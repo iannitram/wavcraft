@@ -124,17 +124,17 @@ def main():
         check("INTERPRET 48000 keeps the frames and changes the rate (one step)",
               ans == "OK" and (st["frames"], st["rate"], st["steps"], st["undo"]) == (str(n), "48000", "2", "Interpret Sample Rate"), f"{ans}; {st}")
 
-        listing = c.ask("PRESET list")
-        check("PRESET list shows the built-in presets", listing.startswith("OK ") and "Voice Mono 22.05 kHz 16-bit" in listing, listing[:200])
+        listing = c.ask("CONVPRESET list")
+        check("CONVPRESET list shows the built-in presets", listing.startswith("OK ") and "Voice Mono 22.05 kHz 16-bit" in listing, listing[:200])
         ans = c.ask("CONVERT preset=Voice Mono 22.05 kHz 16-bit")
         st = c.state()
         want = (n * 22050 + 24000) // 48000
         check("CONVERT preset=<name> applies it (48 kHz label to 22.05 kHz mono)", ans == "OK" and (st["frames"], st["rate"], st["channels"]) == (str(want), "22050", "1"), f"{ans}; {st}")
 
-        check("PRESET save stores a named setting", c.ask("PRESET save My phone memo | rate=16000 channels=1 bits=16 quality=normal") == "OK")
-        check("the saved preset is listed", "My phone memo | rate=16000 channels=1 bits=16 quality=normal" in c.ask("PRESET list"))
-        check("PRESET save refuses a built-in name", c.ask("PRESET save Voice Mono 22.05 kHz 16-bit | rate=8000").startswith("ERR"))
-        check("PRESET delete removes it", c.ask("PRESET delete My phone memo") == "OK" and "My phone memo" not in c.ask("PRESET list"))
+        check("CONVPRESET save stores a named setting", c.ask("CONVPRESET save My phone memo | rate=16000 channels=1 bits=16 quality=normal") == "OK")
+        check("the saved preset is listed", "My phone memo | rate=16000 channels=1 bits=16 quality=normal" in c.ask("CONVPRESET list"))
+        check("CONVPRESET save refuses a built-in name", c.ask("CONVPRESET save Voice Mono 22.05 kHz 16-bit | rate=8000").startswith("ERR"))
+        check("CONVPRESET delete removes it", c.ask("CONVPRESET delete My phone memo") == "OK" and "My phone memo" not in c.ask("CONVPRESET list"))
 
         ans = c.ask("CONVERT channels=2")
         st = c.state()

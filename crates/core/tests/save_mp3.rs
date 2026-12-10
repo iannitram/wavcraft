@@ -131,17 +131,121 @@ fn a_failed_mp3_save_leaves_the_target_whole() {
 }
 
 #[test]
-fn a_96k_file_is_refused() {
-    let dir = TempDir::new("rate");
-    let doc = doc_at(&dir.0, 96_000, &tone(96_000, 1000.0, 0.5, 96_000, 2));
+fn a_96k_stereo_tone_exports_to_48k_mp3() {
+    let dir = TempDir::new("rate-96k");
+    // 5 seconds at 96 kHz: 480,000 frames of 1 kHz stereo tone at 0.5 peak (-9.03 dBFS RMS).
+    let doc = doc_at(&dir.0, 96_000, &tone(96_000, 1000.0, 0.5, 480_000, 2));
+    let target = dir.0.join("out96.mp3");
+    save_mp3(&doc, &target, Mp3Options::default(), &mut |_| {}).unwrap();
+
+    let bytes = std::fs::read(&target).unwrap();
+    assert_eq!(&bytes[36..40], b"Info", "no Info tag at the start of the file");
+    let tag_frames = u32::from_be_bytes(bytes[44..48].try_into().unwrap());
+    assert!(tag_frames > 0, "Info tag still holds placeholder");
+
+    let sessions = dir.0.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let back = reopen(&target, &sessions);
+    assert_eq!(back.channel_count(), 2);
+    assert_eq!(back.sample_rate(), 48_000);
+    let frames = back.len_frames();
+    assert!((240_000..=243_500).contains(&frames), "{frames} frames");
+
+    for ch in 0..2 {
+        let mut middle = vec![0f32; 48_000];
+        assert_eq!(back.read(ch, 96_000, &mut middle).unwrap(), middle.len());
+        let mean_square = middle.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>() / middle.len() as f64;
+        let rms_db = 10.0 * mean_square.log10();
+        assert!((rms_db - (-9.03)).abs() <= 0.5, "ch {ch} middle-second RMS is {rms_db} dBFS");
+    }
+}
+
+#[test]
+fn an_88_2k_stereo_tone_exports_to_44_1k_mp3() {
+    let dir = TempDir::new("rate-88k2");
+    // 5 seconds at 88.2 kHz: 441,000 frames -> resampled to 44.1 kHz MP3.
+    let doc = doc_at(&dir.0, 88_200, &tone(88_200, 1000.0, 0.5, 441_000, 2));
+    let target = dir.0.join("out88.mp3");
+    save_mp3(&doc, &target, Mp3Options::default(), &mut |_| {}).unwrap();
+
+    let sessions = dir.0.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let back = reopen(&target, &sessions);
+    assert_eq!(back.channel_count(), 2);
+    assert_eq!(back.sample_rate(), 44_100);
+    let frames = back.len_frames();
+    assert!((220_500..=224_000).contains(&frames), "{frames} frames");
+
+    let mut middle = vec![0f32; 44_100];
+    assert_eq!(back.read(0, 88_200, &mut middle).unwrap(), middle.len());
+    let mean_square = middle.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>() / middle.len() as f64;
+    let rms_db = 10.0 * mean_square.log10();
+    assert!((rms_db - (-9.03)).abs() <= 0.5, "middle-second RMS is {rms_db} dBFS");
+}
+
+#[test]
+fn a_96k_stereo_tone_mixes_down_to_mono_48k_mp3() {
+    let dir = TempDir::new("rate-96k-mono");
+    let left = tone(96_000, 1000.0, 0.5, 480_000, 1).remove(0);
+    let right = vec![0.0_f32; 480_000];
+    let doc = doc_at(&dir.0, 96_000, &[left, right]);
+    let target = dir.0.join("out96-mono.mp3");
+    save_mp3(&doc, &target, Mp3Options { bitrate_kbps: 128, mono: true }, &mut |_| {}).unwrap();
+
+    let sessions = dir.0.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let back = reopen(&target, &sessions);
+    assert_eq!(back.channel_count(), 1);
+    assert_eq!(back.sample_rate(), 48_000);
+    let mut middle = vec![0f32; 48_000];
+    assert_eq!(back.read(0, 96_000, &mut middle).unwrap(), middle.len());
+    let mean_square = middle.iter().map(|x| f64::from(*x) * f64::from(*x)).sum::<f64>() / middle.len() as f64;
+    let rms_db = 10.0 * mean_square.log10();
+    assert!((rms_db - (-15.05)).abs() <= 0.5, "middle-second RMS is {rms_db} dBFS");
+}
+
+#[test]
+fn a_6_channel_file_is_refused() {
+    let dir = TempDir::new("channels");
+    let doc = doc_at(&dir.0, 48_000, &vec![vec![0.0_f32; 48_000]; 6]);
     let target = dir.0.join("out.mp3");
     let err = save_mp3(&doc, &target, Mp3Options::default(), &mut |_| {}).unwrap_err();
     match err {
-        SaveError::Unsupported(m) => assert!(m.contains("96000"), "{m}"),
+        SaveError::Unsupported(m) => assert!(m.contains("mono or stereo"), "{m}"),
         other => panic!("expected Unsupported, got {other:?}"),
     }
     assert!(!target.exists());
     assert!(temp_files(&target).is_empty());
+}
+
+#[test]
+fn save_mp3_streams_frames_to_temp_file_during_encode() {
+    let dir = TempDir::new("stream-disk");
+    // 10 seconds at 48 kHz (480,000 frames > 7 blocks of BLOCK_FRAMES) at 320 kbps (~400 KB).
+    let doc = doc_at(&dir.0, 48_000, &tone(48_000, 1000.0, 0.5, 480_000, 2));
+    let target = dir.0.join("streamed.mp3");
+    let mut mid_sizes = Vec::new();
+    save_mp3(&doc, &target, Mp3Options { bitrate_kbps: 320, mono: false }, &mut |p| {
+        if p > 0.1 && p < 0.99 {
+            let temps = temp_files(&target);
+            assert_eq!(temps.len(), 1, "expected one atomic temp file during encode");
+            let len = std::fs::metadata(&temps[0]).unwrap().len();
+            mid_sizes.push(len);
+        }
+    })
+    .unwrap();
+
+    assert!(mid_sizes.len() >= 3, "expected multiple mid-encode progress callbacks, got {}", mid_sizes.len());
+    assert!(mid_sizes.first().copied().unwrap_or(0) > 0, "expected bytes written to temp file mid-encode");
+    assert!(
+        mid_sizes.last().copied().unwrap_or(0) > mid_sizes.first().copied().unwrap_or(0),
+        "expected temp file to grow across blocks: {mid_sizes:?}"
+    );
+
+    let bytes = std::fs::read(&target).unwrap();
+    assert_eq!(&bytes[36..40], b"Info", "Info tag not patched at offset 0");
+    let tag_frames = u32::from_be_bytes(bytes[44..48].try_into().unwrap());
+    assert!(tag_frames > 0, "Info tag frame count was not patched");
 }
 
 #[test]
@@ -210,9 +314,13 @@ fn the_mp3_estimate_refuses_what_the_save_would() {
     let dir = std::env::temp_dir().join(format!("wavcraft-mp3-refuse-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    // 96 kHz is resampled to 48 kHz and keeps the same duration, so the CBR size estimate succeeds.
     let rate = silent_doc(&dir, 96_000, 96_000, 2);
-    let err = estimate_mp3_size(&rate, Mp3Options::default()).unwrap_err();
-    assert!(err.to_string().contains("96000"), "{err}");
+    let est = estimate_mp3_size(&rate, Mp3Options::default()).unwrap();
+    assert!((23_700..=24_300).contains(&est.bytes), "{}", est.bytes);
+    let six_ch = silent_doc(&dir, 48_000, 48_000, 6);
+    let err = estimate_mp3_size(&six_ch, Mp3Options::default()).unwrap_err();
+    assert!(err.to_string().contains("mono or stereo"), "{err}");
     let bitrate = silent_doc(&dir, 44_100, 44_100, 2);
     let err = estimate_mp3_size(&bitrate, Mp3Options { bitrate_kbps: 100, mono: false }).unwrap_err();
     assert!(err.to_string().contains("100 kbps"), "{err}");

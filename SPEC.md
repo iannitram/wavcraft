@@ -72,6 +72,7 @@ Each Must is one row of the v1 list. Its "Done looks like" and its check (a test
 | K3 | Findings panel and timeline pins | [v1.md K](docs/v1/v1.md#k-episode-check-added-2026-11-01-my-decision), row K3 | the check in that row |
 | K4 | Suggested fix with before/after | [v1.md K](docs/v1/v1.md#k-episode-check-added-2026-11-01-my-decision), row K4 | the check in that row |
 | K5 | Ready to publish summary | [v1.md K](docs/v1/v1.md#k-episode-check-added-2026-11-01-my-decision), row K5 | the check in that row |
+| L0 | Speech-to-text library, model and licence chosen and recorded | [v1.md L](docs/v1/v1.md#l-edit-by-transcript-added-2026-11-01-my-decision), row L0 | the check in that row |
 | L1 | Transcribe locally (cancellable, saved with the session) | [v1.md L](docs/v1/v1.md#l-edit-by-transcript-added-2026-11-01-my-decision), row L1 | the check in that row |
 | L2 | Transcript panel and lane, word timings | [v1.md L](docs/v1/v1.md#l-edit-by-transcript-added-2026-11-01-my-decision), row L2 | the check in that row |
 | L3 | Select text to select audio; text edits are audio edits | [v1.md L](docs/v1/v1.md#l-edit-by-transcript-added-2026-11-01-my-decision), row L3 | the check in that row |
@@ -82,6 +83,10 @@ Each Must is one row of the v1 list. Its "Done looks like" and its check (a test
 | M3 | One theme from named design values, dark and light | [v1.md M](docs/v1/v1.md#m-two-faces-studio-and-podcast-added-2026-11-01-my-decision), row M3 | the check in that row |
 | M4 | Large controls for the handhelds | [v1.md M](docs/v1/v1.md#m-two-faces-studio-and-podcast-added-2026-11-01-my-decision), row M4 | the check in that row |
 | M5 | Out-of-v1 panels hidden in release builds | [v1.md M](docs/v1/v1.md#m-two-faces-studio-and-podcast-added-2026-11-01-my-decision), row M5 | the check in that row |
+| N1 | Automation core: the control channel, with or without the window | [v1.md N](docs/v1/v1.md#n-automation-drive-wavcraft-without-the-window-added-2026-11-03-my-decision), row N1 | the check in that row |
+| N2 | Command line: `run`, `convert`, `inspect`, no window | [v1.md N](docs/v1/v1.md#n-automation-drive-wavcraft-without-the-window-added-2026-11-03-my-decision), row N2 | the check in that row |
+| N3 | MCP server (`wavcraft mcp`): an AI agent drives WavCraft | [v1.md N](docs/v1/v1.md#n-automation-drive-wavcraft-without-the-window-added-2026-11-03-my-decision), row N3 | the check in that row |
+| N4 | Scripts: a text file of commands, from the command line or File > Run Script | [v1.md N](docs/v1/v1.md#n-automation-drive-wavcraft-without-the-window-added-2026-11-03-my-decision), row N4 | the check in that row |
 
 ## Won'ts
 

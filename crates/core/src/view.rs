@@ -322,8 +322,9 @@ impl Default for AmpZoom {
 /// How the amplitude ruler labels the scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AmpScale {
-    Db,
+    /// The default, as in Audition: decibels from 0 dB at the lane edges.
     #[default]
+    Db,
     Percent,
     Samples,
     Normalized,
@@ -1106,6 +1107,34 @@ impl LassoSelection {
             feather_ms: clean_feather(feather_ms),
             rate,
         }
+    }
+
+    /// Time extent `(min_frame..max_frame)` of the outline, or `None` when fewer than 3 points.
+    pub fn time_range(&self) -> Option<Selection> {
+        if self.points.len() < 3 {
+            return None;
+        }
+        let mut lo = usize::MAX;
+        let mut hi = 0usize;
+        for &(frame, _) in &self.points {
+            lo = lo.min(frame);
+            hi = hi.max(frame);
+        }
+        Some(Selection { anchor: lo, head: hi })
+    }
+
+    /// Frequency extent `(min_hz, max_hz)` of the outline, or `None` when fewer than 3 points.
+    pub fn freq_bounds(&self) -> Option<(f32, f32)> {
+        if self.points.len() < 3 {
+            return None;
+        }
+        let mut lo = f32::INFINITY;
+        let mut hi = 0.0f32;
+        for &(_, hz) in &self.points {
+            lo = lo.min(hz);
+            hi = hi.max(hz);
+        }
+        Some((lo, hi))
     }
 
     /// How much of the audio at `frame` and `hz` the outline takes, 0 to 1: 1 inside it or on it,

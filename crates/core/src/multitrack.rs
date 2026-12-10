@@ -24,6 +24,7 @@ use crate::Document;
 
 pub mod automation;
 pub mod automation_shape;
+pub mod clip_ops;
 
 pub use soundcraft_model;
 pub mod marker_export;
@@ -40,10 +41,10 @@ pub mod split;
 
 pub mod master_mode;
 
-/// The most samples (frames times channels) one imported clip may hold in RAM: 128 MiB of `f32`.
-pub const MAX_IMPORT_SAMPLES: u64 = 32 * 1024 * 1024;
-/// The largest file read for an import (it is decoded whole): 64 MiB.
-pub const MAX_IMPORT_FILE_BYTES: u64 = 64 * 1024 * 1024;
+/// The most samples (frames times channels) one imported clip may hold in RAM: 256 MiB of `f32`.
+pub const MAX_IMPORT_SAMPLES: u64 = 64 * 1024 * 1024;
+/// The largest file read for an import (it is decoded whole): 256 MiB.
+pub const MAX_IMPORT_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Why a multitrack edit was refused. The text is shown to the user.
 #[derive(Debug, Clone, PartialEq)]
@@ -227,6 +228,9 @@ pub struct Multitrack {
     pub(crate) clip_types: HashMap<ClipId, AudioType>,
     /// Show only clips of this type in the Multitrack view (`None` shows all).
     pub type_filter: Option<AudioType>,
+    /// Preserved host-specific XML blocks when opened from a `.sesx` session, so saving back to
+    /// `.sesx` keeps plugin racks, device maps, and XMP metadata intact alongside edits.
+    pub sesx_meta: Option<crate::sesx::SesxPassthrough>,
 }
 
 /// A clip's tempo and beat metadata (roadmap C204): the tempo it was recorded at, how many
@@ -276,7 +280,16 @@ impl Multitrack {
         if let Some(o) = session.outputs.first_mut() {
             o.format = master;
         }
-        Ok(Multitrack { session, takes: Vec::new(), punch, tempo_meta: BTreeMap::new(), file: None, clip_types: HashMap::new(), type_filter: None })
+        Ok(Multitrack {
+            session,
+            takes: Vec::new(),
+            punch,
+            tempo_meta: BTreeMap::new(),
+            file: None,
+            clip_types: HashMap::new(),
+            type_filter: None,
+            sesx_meta: None,
+        })
     }
 
     /// The master's format (stereo or 5.1).
@@ -356,6 +369,80 @@ impl Multitrack {
             None => None,
         };
         Ok(self.session.add_track(TrackKind::Audio, format, name.as_deref()))
+    }
+
+    /// Bus (Aux) tracks in session order.
+    pub fn bus_track_ids(&self) -> Vec<TrackId> {
+        self.session.tracks.iter().filter(|t| t.kind == TrackKind::Aux).map(|t| t.id).collect()
+    }
+
+    /// Add a stereo/mono/5.1 Bus track (`TrackKind::Aux`) backed by a matching internal `Bus`.
+    pub fn add_bus_track(&mut self, name: Option<&str>, format: ChannelFormat) -> Result<(soundcraft_model::BusId, TrackId), MtError> {
+        if !TRACK_FORMATS.contains(&format) {
+            return err(format!("a bus track here is mono, stereo or 5.1, not {}", format.label()));
+        }
+        let base = match name {
+            Some(n) => clean_name(n)?,
+            None => {
+                let n = self.bus_track_ids().len() + 1;
+                format!("Bus {n}")
+            }
+        };
+        let unique = self.session.unique_track_name(&base);
+        let bus_id = self.session.add_bus(&unique, format);
+        let tid = self.session.add_track(TrackKind::Aux, format, Some(&unique));
+        if let Some(t) = self.session.track_mut(tid) {
+            t.mixer.input = soundcraft_model::Route::Bus(bus_id);
+            t.mixer.output = soundcraft_model::Route::Main;
+        }
+        Ok((bus_id, tid))
+    }
+
+    /// Route `track`'s output to `bus` (or `Route::Main` when `None`).
+    pub fn route_track_to_bus(&mut self, track: TrackId, bus: Option<soundcraft_model::BusId>) -> Result<(), MtError> {
+        if let Some(bid) = bus
+            && self.session.bus(bid).is_none()
+        {
+            return err("no such bus");
+        }
+        let Some(t) = self.session.track_mut(track) else { return err("no such track") };
+        if t.kind == TrackKind::Master {
+            return err("the master track always routes to Main");
+        }
+        if let Some(bid) = bus
+            && t.mixer.input == soundcraft_model::Route::Bus(bid)
+        {
+            return err("cannot route a bus directly into itself");
+        }
+        t.mixer.output = bus.map_or(soundcraft_model::Route::Main, soundcraft_model::Route::Bus);
+        Ok(())
+    }
+
+    /// Split `clip` on `track` at timeline sample `at`, returning the new right-hand clip's id.
+    pub fn split_clip(&mut self, track: TrackId, clip: ClipId, at: i64) -> Result<ClipId, MtError> {
+        let Some(orig) = self.session.track(track).and_then(|t| t.playlist()).and_then(|p| p.clip(clip)).cloned() else {
+            return err("no such clip");
+        };
+        if at <= orig.start || at >= orig.end() {
+            return err("playhead must be strictly inside the clip to split it");
+        }
+        let right_id = self.session.new_clip_id();
+        let mut right = orig.clone();
+        right.id = right_id;
+        right.trim_start_to(at);
+        if let Some(pl) = self.session.track_mut(track).and_then(|t| t.playlist_mut()) {
+            if let Some(left) = pl.clip_mut(clip) {
+                left.trim_end_to(at);
+            }
+            pl.clips.push(right);
+            pl.sort();
+        }
+        if let Some(meta) = self.sesx_meta.as_mut()
+            && let Some(rack) = meta.clip_racks.get(&clip).cloned()
+        {
+            meta.clip_racks.insert(right_id, rack);
+        }
+        Ok(right_id)
     }
 
     /// Add a Video track (it holds movie clips; the picture only, no audio).
@@ -638,6 +725,23 @@ impl Multitrack {
         Ok(())
     }
 
+    pub fn set_input_monitor(&mut self, id: TrackId, on: bool) -> Result<(), MtError> {
+        let Some(t) = self.session.track_mut(id) else { return err("no such track") };
+        t.mixer.input_monitor = on;
+        Ok(())
+    }
+
+    /// Snapshot side maps (`clip_types` and `tempo_meta`) for Multitrack Undo/Redo.
+    pub fn snapshot_extras(&self) -> (HashMap<ClipId, AudioType>, BTreeMap<ClipId, ClipTempo>) {
+        (self.clip_types.clone(), self.tempo_meta.clone())
+    }
+
+    /// Restore side maps (`clip_types` and `tempo_meta`) during Multitrack Undo/Redo.
+    pub fn restore_extras(&mut self, clip_types: HashMap<ClipId, AudioType>, tempo_meta: BTreeMap<ClipId, ClipTempo>) {
+        self.clip_types = clip_types;
+        self.tempo_meta = tempo_meta;
+    }
+
     pub fn set_solo(&mut self, id: TrackId, on: bool) -> Result<(), MtError> {
         let Some(t) = self.session.track_mut(id) else { return err("no such track") };
         t.mixer.solo = on;
@@ -654,8 +758,9 @@ impl Multitrack {
         Ok(())
     }
 
-    /// Put audio on a track as a clip starting `at_seconds` into the session. The audio is
-    /// checked first (the session's rate, the size cap); the clip is named `name`.
+    /// Put audio on a track as a clip starting `at_seconds` into the session. When the audio's
+    /// sample rate differs from the session's, it is resampled to match with a windowed-sinc
+    /// interpolator before placing the clip.
     pub fn add_clip_buffer(
         &mut self,
         track: TrackId,
@@ -668,14 +773,13 @@ impl Multitrack {
         if !at_seconds.is_finite() || at_seconds < 0.0 {
             return err("a clip's position is a number of seconds, 0 or more");
         }
-        if audio.sample_rate != self.rate() {
-            return err(format!(
-                "the audio is {} Hz and the session {} Hz; resampling on import is not built yet, so make the session {} Hz",
-                audio.sample_rate,
-                self.rate(),
-                audio.sample_rate
-            ));
+        if audio.sample_rate == 0 {
+            return err("the audio has an invalid sample rate (0 Hz)");
         }
+        if audio.frames() == 0 {
+            return err("the audio is empty");
+        }
+        let audio = resample_model_buffer(audio, self.rate())?;
         let frames = audio.frames();
         if frames == 0 {
             return err("the audio is empty");
@@ -720,6 +824,33 @@ impl Multitrack {
         let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         self.add_clip_buffer(track, &name, &abs.to_string_lossy(), audio, at_seconds)
     }
+}
+
+/// Convert `audio` to `target_rate` Hz using the windowed-sinc resampler when rates differ.
+pub(crate) fn resample_model_buffer(audio: ModelBuffer, target_rate: u32) -> Result<ModelBuffer, MtError> {
+    if audio.sample_rate == 0 || target_rate == 0 {
+        return err("sample rate must be greater than zero");
+    }
+    if audio.sample_rate == target_rate {
+        return Ok(audio);
+    }
+    let in_frames = audio.frames();
+    let resampler = crate::resample::Resampler::new(audio.sample_rate, target_rate, crate::resample::Quality::High);
+    let out_frames_u64 = resampler.out_frames(0.0, in_frames as f64);
+    let out_samples = out_frames_u64.saturating_mul(audio.num_channels() as u64);
+    if out_samples > MAX_IMPORT_SAMPLES {
+        return err(format!(
+            "the resampled audio is too long to hold in memory as a clip ({out_samples} samples; the limit is {MAX_IMPORT_SAMPLES}); long files wait for the disk-backed sources (issue #302)"
+        ));
+    }
+    let out_frames = usize::try_from(out_frames_u64).map_err(|_| MtError("resampled clip length overflows".to_string()))?;
+    let mut channels = Vec::with_capacity(audio.channels.len());
+    for ch in &audio.channels {
+        let mut out = vec![0.0f32; out_frames];
+        resampler.render(ch, 0.0, 0, &mut out);
+        channels.push(out);
+    }
+    Ok(ModelBuffer { sample_rate: target_rate, channels })
 }
 
 /// Decode an audio file whole for a clip, under the size caps.
@@ -1214,14 +1345,22 @@ mod tests {
     }
 
     #[test]
-    fn clips_are_refused_for_a_wrong_rate_position_or_size() {
+    fn clips_resample_on_import_and_refuse_bad_inputs() {
         let (mut m, a, _) = two_tracks();
-        assert!(m.add_clip_buffer(a, "x", "x", tone(44_100, 0.1, 1), 0.0).unwrap_or_default_err().contains("44100 Hz"));
+        // 44.1 kHz audio imported into a 48 kHz session resamples cleanly to 48 kHz.
+        m.add_clip_buffer(a, "r44", "r44.wav", tone(44_100, 0.25, 2), 0.0).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(m.clip_count(), 1);
+        let src = &m.session.sources[0];
+        assert_eq!(src.sample_rate, 48_000);
+        assert!((src.frames as i64 - 12_000).abs() <= 2, "expected ~12000 frames at 48 kHz, got {}", src.frames);
+
+        // Invalid rate, negative position, empty buffer, and unknown track are still refused.
+        assert!(m.add_clip_buffer(a, "z", "z", ModelBuffer { sample_rate: 0, channels: vec![vec![0.1; 10]] }, 0.0).is_err());
         assert!(m.add_clip_buffer(a, "x", "x", tone(48_000, 0.1, 1), -1.0).is_err());
         assert!(m.add_clip_buffer(a, "x", "x", ModelBuffer { sample_rate: 48_000, channels: vec![vec![]] }, 0.0).is_err());
         assert!(m.add_clip_buffer(TrackId(999), "x", "x", tone(48_000, 0.1, 1), 0.0).is_err());
-        assert_eq!(m.clip_count(), 0);
-        assert!(m.session.sources.is_empty(), "a refused clip leaves no source behind");
+        assert_eq!(m.clip_count(), 1);
+        assert_eq!(m.session.sources.len(), 1, "refused clips leave no extra sources behind");
     }
 
     #[test]

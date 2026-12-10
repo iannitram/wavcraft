@@ -10,7 +10,7 @@ use wavcraft_core::doc::{Channel, DocState, Piece, SourceFormat};
 use wavcraft_core::effects;
 use wavcraft_core::stft::Stft;
 use wavcraft_core::store::{BLOCK_FRAMES, Store, StoreOptions};
-use wavcraft_core::view::{Band, SpectralSelection};
+use wavcraft_core::view::{Band, LassoSelection, SpectralSelection};
 
 const RATE: u32 = 48_000;
 const N: usize = 240_000;
@@ -116,6 +116,36 @@ fn amplify_in_a_band_is_one_undo_step() {
     let after = samples(&e);
     let drop = 10.0 * (band_power(&after, 900.0, 1100.0) / band_power(&before, 900.0, 1100.0)).log10();
     assert!((drop + 20.0).abs() <= 1.0, "1 kHz changed {drop} dB");
+
+    assert_eq!(e.history.steps().len(), steps + 1);
+    assert_eq!(e.history.steps().last().unwrap().label(), "Amplify");
+
+    e.run(ActionId::Undo, 0..0).unwrap();
+    let undone = samples(&e);
+    assert!(undone.iter().zip(&before).all(|(a, b)| a.to_bits() == b.to_bits()));
+}
+
+#[test]
+fn amplify_in_a_lasso_is_one_undo_step() {
+    let t = TempDir::new("lasso");
+    let mut e = editor(&t.0, &[input(N)]);
+
+    let amp = u16::try_from(effects::all().iter().position(|e| e.id() == "amplify").unwrap()).unwrap();
+    let params = vec![-20.0, 0.0, 1.0];
+    let lasso = LassoSelection::new(&[(96_000, 900.0), (144_000, 900.0), (144_000, 1100.0), (96_000, 1100.0)], 24_000.0, 50.0, 20.0, RATE);
+
+    let before = samples(&e);
+    let steps = e.history.steps().len();
+
+    let out = e.run_effect_in_lasso(amp, params, &lasso).unwrap();
+    assert!(out.doc_changed);
+
+    let after = samples(&e);
+    let drop = 10.0 * (band_power(&after, 900.0, 1100.0) / band_power(&before, 900.0, 1100.0)).log10();
+    let noise_delta = 10.0 * (band_power(&after, 2000.0, 8000.0) / band_power(&before, 2000.0, 8000.0)).log10();
+    assert!((drop + 20.0).abs() <= 1.0, "1 kHz changed {drop} dB");
+    assert!(noise_delta.abs() <= 0.5, "2-8 kHz noise changed {noise_delta} dB");
+    assert!(after[..91_200].iter().zip(&before[..91_200]).all(|(a, b)| a.to_bits() == b.to_bits()));
 
     assert_eq!(e.history.steps().len(), steps + 1);
     assert_eq!(e.history.steps().last().unwrap().label(), "Amplify");

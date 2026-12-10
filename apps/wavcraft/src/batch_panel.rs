@@ -256,7 +256,8 @@ impl BatchPanel {
         }
         let mut open = true;
         let idle = !self.running();
-        egui::Window::new("Batch Process").open(&mut open).default_width(520.0).show(ctx, |ui| {
+        let m = crate::theme::metrics();
+        egui::Window::new("Batch Process").open(&mut open).default_width(m.batch_dialog_width).show(ctx, |ui| {
             ui.add_enabled_ui(idle, |ui| {
                 ui.horizontal(|ui| {
                     ui.strong("Files");
@@ -321,7 +322,7 @@ impl BatchPanel {
                     self.job.ops.remove(i);
                 }
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.peak_text).desired_width(40.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.peak_text).desired_width(m.text_field_compact_width));
                     if ui.button("Add Normalize to peak (dBFS)").clicked()
                         && let Ok(Op::NormalizePeak { target_db }) = Op::parse(&format!("normalize peak={}", self.peak_text.trim()))
                     {
@@ -329,7 +330,7 @@ impl BatchPanel {
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.gain_text).desired_width(40.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.gain_text).desired_width(m.text_field_compact_width));
                     if ui.button("Add Gain (dB)").clicked()
                         && let Ok(op) = Op::parse(&format!("gain db={}", self.gain_text.trim()))
                     {
@@ -352,7 +353,7 @@ impl BatchPanel {
                 });
                 ui.horizontal(|ui| {
                     ui.label("Name").on_hover_text("{name} is the input's name, {n} its place in the list");
-                    ui.add(egui::TextEdit::singleline(&mut self.job.pattern).desired_width(180.0));
+                    ui.add(egui::TextEdit::singleline(&mut self.job.pattern).desired_width(m.text_field_pattern_width));
                     ui.label(".wav");
                 });
                 ui.horizontal(|ui| {

@@ -54,6 +54,8 @@ const KEY_SNAP_FINE: &str = "snap_ruler_fine";
 const KEY_SNAP_EDGES: &str = "snap_edges";
 const KEY_SNAP_MARKERS: &str = "snap_markers";
 const KEY_RIGHT_CLICK: &str = "right_click";
+/// Preferences > General > Mouse Wheel Zoom: `playhead` zooms at the playhead instead of the pointer.
+const KEY_WHEEL_ZOOM: &str = "wheel_zoom";
 const KEY_HIDDEN_PANELS: &str = "hidden_panels";
 const KEY_DITHER: &str = "dither";
 const KEY_DITHER_TYPE: &str = "dither_type";
@@ -95,6 +97,13 @@ const KEY_ZOOM_FACTOR: &str = "zoom_factor";
 const KEY_EXTEND_SELECTION: &str = "extend_selection";
 const KEY_CONTEXT_CHANNELS: &str = "context_channel_editing";
 const KEY_THEME: &str = "theme";
+/// The value the Charcoal theme and the Workbench layout were saved under before 2026-12-09,
+/// when both were called "studio" (renamed so they do not clash with the Studio face).
+const OLD_STUDIO: &str = "studio";
+const KEY_LAYOUT_STYLE: &str = "layout_style";
+const KEY_UI_ACCENT: &str = "ui_accent";
+const KEY_STARTUP_VIEW: &str = "startup_view";
+const KEY_FACE: &str = "face";
 const KEY_WAVE_COLOUR: &str = "waveform_colour";
 const KEY_BRIGHTNESS: &str = "ui_brightness";
 const KEY_LARGE_CONTROLS: &str = "large_controls";
@@ -121,7 +130,7 @@ pub const CACHE_MB_RANGE: std::ops::RangeInclusive<u64> = 64..=65_536;
 
 /// Every preference key, in the order the file lists them (`hidden_panels` belongs to the Window
 /// menu and is not one of them; `show_levels`, also a Window-menu switch, is kept here).
-pub const KEYS: [&str; 47] = [
+pub const KEYS: [&str; 51] = [
     KEY_SESSION_FOLDER,
     KEY_CUT_JOIN,
     KEY_EDGE,
@@ -149,6 +158,10 @@ pub const KEYS: [&str; 47] = [
     KEY_EXTEND_SELECTION,
     KEY_CONTEXT_CHANNELS,
     KEY_THEME,
+    KEY_LAYOUT_STYLE,
+    KEY_UI_ACCENT,
+    KEY_STARTUP_VIEW,
+    KEY_FACE,
     KEY_WAVE_COLOUR,
     KEY_BRIGHTNESS,
     "color.waveform",
@@ -179,6 +192,7 @@ const FILE_ONLY_KEYS: &[&str] = &[
     KEY_DITHER_TYPE,
     KEY_DITHER_SHAPING,
     KEY_RIGHT_CLICK,
+    KEY_WHEEL_ZOOM,
     KEY_CUSTOM_FPS,
     KEY_AMP_SCALE,
     KEY_CHANNEL_LAYOUT,
@@ -287,6 +301,46 @@ choice! {
         System = "system",
         Light = "light",
         Dark = "dark",
+        /// Modern dark charcoal chrome with deep canvas and emerald waveform.
+        Charcoal = "charcoal",
+        /// Retro neutral-gray desktop chrome with pure black canvas and phosphor green waveform.
+        Classic = "classic",
+    }
+}
+
+choice! {
+    /// Overall window panel arrangement.
+    LayoutStyle {
+        /// Three-zone dock layout (left, right, bottom).
+        Standard = "standard",
+        /// Two-pane workbench layout: left column, full-width Editor/Mixer, integrated
+        /// transport/timecode/zoom strip, and side-by-side Levels + Selection/View bottom strip.
+        Workbench = "workbench",
+    }
+}
+
+choice! {
+    /// Accent colour for active tabs, toolbar buttons, playhead cap, and highlights.
+    UiAccent {
+        Blue = "blue",
+        Green = "green",
+    }
+}
+
+choice! {
+    /// Which editor view opens when launched without a file argument.
+    StartupView {
+        Waveform = "waveform",
+        Multitrack = "multitrack",
+    }
+}
+
+choice! {
+    /// The interface's face: the studio or the podcast.
+    Face {
+        /// The studio's look (the default).
+        Studio = "studio",
+        Podcast = "podcast",
     }
 }
 
@@ -491,6 +545,10 @@ pub struct Settings {
     /// Right-click in the waveform opens a context menu instead of moving the nearest selection
     /// edge to the click (Audition's preference; off is its default).
     pub right_click_menu: bool,
+    /// The mouse wheel zooms time at the playhead rather than at the pointer (Audition's Preferences >
+    /// General > Mouse Wheel Zoom; off, the pointer, is its default). Ctrl over the time ruler
+    /// zooms at the other one.
+    pub wheel_zoom_playhead: bool,
     /// Ids of the panels the person hid (`crate::panels`); a panel not listed is shown.
     pub hidden_panels: Vec<String>,
     /// Dither when a save reduces bit depth (item A4; off by default, as in Audition). Kept as
@@ -563,6 +621,11 @@ pub struct Settings {
     pub context_channel_editing: bool,
     /// Appearance page.
     pub theme: Theme,
+    pub layout_style: LayoutStyle,
+    pub ui_accent: UiAccent,
+    pub startup_view: StartupView,
+    /// The interface's face, studio or podcast (M1).
+    pub face: Face,
     pub waveform_colour: WaveColour,
     pub ui_brightness: f32,
     /// Large controls (M4): every button and handle grab at least 44 px, for touch. Off by default.
@@ -615,7 +678,8 @@ impl Default for Settings {
             session_folder: None,
             recordings_folder: None,
             language: None,
-            right_click_menu: false,
+            right_click_menu: true,
+            wheel_zoom_playhead: false,
             hidden_panels: Vec::new(),
             dither: false,
             dither_type: DitherType::Triangular,
@@ -652,6 +716,10 @@ impl Default for Settings {
             extend_selection: ExtendSelection::Nearest,
             context_channel_editing: false,
             theme: Theme::Dark,
+            layout_style: LayoutStyle::Standard,
+            ui_accent: UiAccent::Blue,
+            startup_view: StartupView::Waveform,
+            face: Face::Studio,
             waveform_colour: WaveColour::Green,
             ui_brightness: DEFAULT_BRIGHTNESS,
             large_controls: false,
@@ -753,6 +821,9 @@ impl Settings {
                         }
                     }
                 }
+                // Before 2026-12-09 the Charcoal theme and the Workbench layout were saved as "studio".
+                KEY_THEME if value == OLD_STUDIO => s.theme = Theme::Charcoal,
+                KEY_LAYOUT_STYLE if value == OLD_STUDIO => s.layout_style = LayoutStyle::Workbench,
                 KEY_ZOOM_PRESETS => s.zoom_presets = crate::view::ZoomPresets::parse(value),
                 KEY_MARKER_COLUMNS => s.marker_columns = MarkerColumns::from_list(value),
                 KEY_METADATA_FIELDS => {
@@ -845,9 +916,14 @@ impl Settings {
         self.true_peak_ceiling_dbtp
     }
 
-    /// The waveform colour as red, green, blue.
+    /// The waveform colour as red, green, blue. Under `Classic` or `Charcoal` with the default
+    /// `Green` wave choice, returns that theme's characteristic phosphor/emerald green.
     pub fn waveform_rgb(&self) -> [u8; 3] {
-        self.waveform_colour.rgb()
+        match (self.theme, self.waveform_colour) {
+            (Theme::Classic, WaveColour::Green) => [0, 240, 72],
+            (Theme::Charcoal, WaveColour::Green) => [56, 224, 144],
+            (_, c) => c.rgb(),
+        }
     }
 
     /// The name for marker number `n` from the pattern (`{n}` replaced; a pattern without it
@@ -893,6 +969,10 @@ impl Settings {
             KEY_LARGE_CONTROLS => self.large_controls.to_string(),
             KEY_SHOW_LEVELS => (if self.show_levels { "on" } else { "off" }).to_string(),
             KEY_THEME => self.theme.name().to_string(),
+            KEY_LAYOUT_STYLE => self.layout_style.name().to_string(),
+            KEY_UI_ACCENT => self.ui_accent.name().to_string(),
+            KEY_STARTUP_VIEW => self.startup_view.name().to_string(),
+            KEY_FACE => self.face.name().to_string(),
             KEY_WAVE_COLOUR => self.waveform_colour.name().to_string(),
             KEY_BRIGHTNESS => self.ui_brightness.to_string(),
             KEY_SPEC_PALETTE => self.spec_palette.name().to_string(),
@@ -1024,12 +1104,18 @@ impl Settings {
             }
             KEY_TRUE_PEAK => self.true_peak_ceiling_dbtp = parse_range(key, value, MIN_TRUE_PEAK_DBTP, MAX_TRUE_PEAK_DBTP, "dBTP")?,
             KEY_ZOOM_FACTOR => self.zoom_factor = parse_range(key, value, MIN_ZOOM_FACTOR, MAX_ZOOM_FACTOR, "times")?,
-            KEY_RIGHT_CLICK => self.right_click_menu = value.eq_ignore_ascii_case("menu"),
+            // `extend` keeps the old right-click (the nearest selection edge moves to the click); anything else is the menu.
+            KEY_RIGHT_CLICK => self.right_click_menu = !value.eq_ignore_ascii_case("extend"),
+            KEY_WHEEL_ZOOM => self.wheel_zoom_playhead = value.eq_ignore_ascii_case("playhead"),
             KEY_EXTEND_SELECTION => self.extend_selection = choose(key, value, ExtendSelection::from_name, ExtendSelection::NAMES)?,
             KEY_CONTEXT_CHANNELS => self.context_channel_editing = parse_bool(key, value)?,
             KEY_LARGE_CONTROLS => self.large_controls = parse_bool(key, value)?,
             KEY_SHOW_LEVELS => self.show_levels = parse_on_off(key, value)?,
             KEY_THEME => self.theme = choose(key, value, Theme::from_name, Theme::NAMES)?,
+            KEY_LAYOUT_STYLE => self.layout_style = choose(key, value, LayoutStyle::from_name, LayoutStyle::NAMES)?,
+            KEY_UI_ACCENT => self.ui_accent = choose(key, value, UiAccent::from_name, UiAccent::NAMES)?,
+            KEY_STARTUP_VIEW => self.startup_view = choose(key, value, StartupView::from_name, StartupView::NAMES)?,
+            KEY_FACE => self.face = choose(key, value, Face::from_name, Face::NAMES)?,
             KEY_WAVE_COLOUR => self.waveform_colour = choose(key, value, WaveColour::from_name, WaveColour::NAMES)?,
             KEY_BRIGHTNESS => self.ui_brightness = parse_range(key, value, MIN_BRIGHTNESS, MAX_BRIGHTNESS, "(1 is normal)")?,
             KEY_SPEC_PALETTE => self.spec_palette = choose(key, value, SpecPalette::from_name, SpecPalette::NAMES)?,
@@ -1167,9 +1253,13 @@ impl Settings {
             out.push_str("# spectral_view: the spectral display's lowest and highest Hz, and lin, log_partial or log.\n");
             out.push_str(&format!("{KEY_SPECTRAL_VIEW} = {} {} {}\n", v.min_hz, v.max_hz, v.scale().word()));
         }
-        if self.right_click_menu {
-            out.push_str("# right_click: `menu` opens a context menu on right-click; left out (the default), a right-click moves the nearest selection edge to the click.\n");
-            out.push_str(&format!("{KEY_RIGHT_CLICK} = menu\n"));
+        if self.wheel_zoom_playhead {
+            out.push_str("# wheel_zoom: `playhead` zooms at the playhead; left out (the default), the wheel zooms at the pointer.\n");
+            out.push_str(&format!("{KEY_WHEEL_ZOOM} = playhead\n"));
+        }
+        if !self.right_click_menu {
+            out.push_str("# right_click: `extend` moves the nearest selection edge to a right-click; left out (the default), a right-click opens the context menu, as in Audition.\n");
+            out.push_str(&format!("{KEY_RIGHT_CLICK} = extend\n"));
         }
         if !self.hidden_panels.is_empty() {
             out.push_str("# hidden_panels: ids of panels hidden in the Window menu, comma separated (empty: all shown).\n");
@@ -1349,7 +1439,7 @@ impl Settings {
 
 /// The start of every comment line `Settings::to_text` can write. `merge_into` drops the old
 /// file's copies of these, so each save leaves one copy; other modules' comments are kept.
-const OWN_COMMENTS: [&str; 23] = [
+const OWN_COMMENTS: [&str; 24] = [
     "# WavCraft settings.",
     "# session_folder:",
     "# session_folder_hex:",
@@ -1357,6 +1447,7 @@ const OWN_COMMENTS: [&str; 23] = [
     "# status_fields:",
     "# spectral_view:",
     "# right_click:",
+    "# wheel_zoom:",
     "# hidden_panels:",
     "# crossfade_*_ms:",
     "# save_include_metadata:",

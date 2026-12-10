@@ -18,7 +18,7 @@ use crate::effects::{self, EffectParams, FadeCurve, FadeDir};
 use crate::generate;
 use crate::snap::{self, SnapSettings};
 use crate::stft::{Stft, blend_in_band, read_padded};
-use crate::view::SpectralSelection;
+use crate::view::{LassoSelection, SpectralSelection};
 use std::sync::OnceLock;
 
 /// An action's id, as the menu, the keys and the control channel name it.
@@ -1211,14 +1211,41 @@ impl Editor {
     pub fn run_effect_in_band(&mut self, i: u16, params: Vec<f64>, spectral: &SpectralSelection) -> Result<Outcome, EditError> {
         let len = self.len();
         let mut range = (spectral.time.start() as u64).min(len)..(spectral.time.end() as u64).min(len);
-        let doc = self.history.current().clone();
         if range.start >= range.end {
             range = 0..len;
         }
+        self.run_effect_masked(i, params, range, spectral.band.feather_ms, |frame, hz| spectral.mask(frame, hz))
+    }
+
+    /// Run the effect at index `i` of [`effects::all`] with these settings over a [`LassoSelection`]
+    /// outline's time extent, widened by the outline's time feather and blended through its mask;
+    /// one undo step named after the effect (C4.7).
+    pub fn run_effect_in_lasso(&mut self, i: u16, params: Vec<f64>, lasso: &LassoSelection) -> Result<Outcome, EditError> {
+        let len = self.len();
+        let Some(extent) = lasso.time_range() else {
+            return Ok(Outcome { doc_changed: false, selection: 0..0, message: None });
+        };
+        let range = (extent.start() as u64).min(len)..(extent.end() as u64).min(len);
+        if range.start >= range.end {
+            return Ok(Outcome { doc_changed: false, selection: range, message: None });
+        }
+        self.run_effect_masked(i, params, range, lasso.feather_ms, |frame, hz| lasso.mask(frame, hz))
+    }
+
+    fn run_effect_masked(
+        &mut self,
+        i: u16,
+        params: Vec<f64>,
+        range: Range<u64>,
+        feather_ms: f32,
+        mask: impl Fn(usize, f32) -> f32,
+    ) -> Result<Outcome, EditError> {
+        let len = self.len();
+        let doc = self.history.current().clone();
         let Some(effect) = effects::all().get(usize::from(i)) else {
             return Ok(Outcome { doc_changed: false, selection: range, message: None });
         };
-        let pad = (spectral.band.feather_ms.max(0.0) * doc.sample_rate() as f32 / 1000.0).round() as u64;
+        let pad = (feather_ms.max(0.0) * doc.sample_rate() as f32 / 1000.0).round() as u64;
         let widened = range.start.saturating_sub(pad)..range.end.saturating_add(pad).min(len);
         if widened.start >= widened.end {
             return Ok(Outcome { doc_changed: false, selection: range, message: None });
@@ -1233,8 +1260,7 @@ impl Editor {
             let count = (widened.end - widened.start) as usize;
             let untouched = read_padded(&doc, channel, widened.start as i64, count).map_err(EditError::Io)?;
             let processed = read_padded(&effect_edit.state, channel, widened.start as i64, count).map_err(EditError::Io)?;
-            let out = blend_in_band(&stft, &untouched, &processed, widened.start as i64, doc.sample_rate(), |frame, hz| spectral.mask(frame, hz))
-                .map_err(EditError::Unsupported)?;
+            let out = blend_in_band(&stft, &untouched, &processed, widened.start as i64, doc.sample_rate(), &mask).map_err(EditError::Unsupported)?;
             blended.push(out);
         }
         let final_edit = edit::replace_range(&doc, widened.clone(), channels, effect.name(), self.crossfades, &cancel, |at, _input, output| {
@@ -1248,6 +1274,7 @@ impl Editor {
         let changed = !final_edit.is_noop();
         let label = final_edit.label.clone();
         self.history.push_edit(final_edit);
+        self.last = Some(Repeat::Effect(i, params));
         Ok(Outcome { doc_changed: changed, selection: range, message: changed.then_some(label) })
     }
 
