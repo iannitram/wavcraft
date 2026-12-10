@@ -298,11 +298,14 @@ fn read_mono_window(doc: &DocState, frames: Range<u64>) -> Option<Vec<f32>> {
 pub fn delete_ranges(doc: &DocState, ranges: &[Range<u64>], crossfades: Crossfades, label: &str) -> Result<Edit, EditError> {
     let cuts = validate_non_overlapping(ranges)?;
     let mut state = doc.clone();
+    let mut shifts: Vec<Shift> = Vec::new();
     for r in cuts.iter().rev() {
-        state = edit::delete(&state, r.clone(), ChannelMask::ALL, crossfades)?.state;
+        let e = edit::delete(&state, r.clone(), ChannelMask::ALL, crossfades)?;
+        shifts.extend(e.shifts);
+        state = e.state;
     }
     let change = cuts.first().map_or(Change::None, |r| Change::LengthFrom { frame: r.start });
-    Ok(Edit { state, label: label.to_string(), change })
+    Ok(Edit { state, label: label.to_string(), change, shifts })
 }
 
 /// Variant of [`delete_ranges`] that snaps each cut edge through

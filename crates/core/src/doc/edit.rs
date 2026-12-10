@@ -196,6 +196,9 @@ pub struct Edit {
     pub state: DocState,
     pub label: String,
     pub change: Change,
+    /// The audio-position shifts the edit applied, in order (a compound edit stores each of its
+    /// cuts). Empty for an edit that does not move time.
+    pub shifts: Vec<Shift>,
 }
 
 impl Edit {
@@ -205,7 +208,7 @@ impl Edit {
     }
 
     pub(crate) fn noop(doc: &DocState, label: &str) -> Edit {
-        Edit { state: doc.clone(), label: label.to_string(), change: Change::None }
+        Edit { state: doc.clone(), label: label.to_string(), change: Change::None, shifts: Vec::new() }
     }
 }
 
@@ -890,7 +893,11 @@ fn finish(doc: &DocState, channels: Vec<Arc<Channel>>, label: &str, change: Chan
     } else {
         state = state.with_transcript(doc.transcript().map(|t| Arc::new(t.moved_by(&shift))));
     }
-    Ok(Edit { state, label: label.to_string(), change })
+    let shifts = match shift {
+        Shift::None => Vec::new(),
+        single => vec![single],
+    };
+    Ok(Edit { state, label: label.to_string(), change, shifts })
 }
 
 /// A channel of `frames` of silence.

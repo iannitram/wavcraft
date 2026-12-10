@@ -104,7 +104,7 @@ def main():
         r = c.ask("PREF show")
         check("the session folder is the default again", r.startswith("OK") and "source=Default" in r and "saved_session_folder= " in r + " ", r)
         r = c.ask("ABOUT")
-        n = int(r.split("notices_bytes=")[1]) if "notices_bytes=" in r else 0
+        n = int(r.split("notices_bytes=")[1].split()[0]) if "notices_bytes=" in r else 0
         check("About opens and holds the notices", r.startswith("OK") and n > 100_000, r)
         check("QUIT answers OK", c.ask("QUIT").startswith("OK"))
         try:

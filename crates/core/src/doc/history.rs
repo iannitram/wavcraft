@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use super::DocState;
 use super::edit::{Change, ChannelMask, Edit};
+use crate::markers::Shift;
 use crate::space::{FreeSpaceFn, format_bytes, free_space};
 use crate::store::BlockId;
 
@@ -66,6 +67,9 @@ pub struct Step {
     made_bytes: u64,
     /// What the step changed from the one before it (for the views, task 05).
     change: Change,
+    /// The audio-position shifts this step applied, in order (a compound edit may apply several).
+    /// Empty when the edit did not move time.
+    shifts: Vec<Shift>,
 }
 
 impl Step {
@@ -87,6 +91,19 @@ impl Step {
 
     pub fn change(&self) -> &Change {
         &self.change
+    }
+
+    /// The single shift this step applied, or `None` when it applied none or several.
+    pub fn shift(&self) -> Option<&Shift> {
+        match self.shifts.as_slice() {
+            [one] => Some(one),
+            _ => None,
+        }
+    }
+
+    /// Every shift this step applied, in order.
+    pub fn shifts(&self) -> &[Shift] {
+        &self.shifts
     }
 }
 
@@ -200,7 +217,7 @@ impl History {
         let made = h.add_counts(&state);
         h.current_bytes = state.disk_bytes_referenced();
         let id = h.alloc_id();
-        h.steps.push(Step { id, label: OPEN.to_string(), state, made_bytes: made, change: Change::None });
+        h.steps.push(Step { id, label: OPEN.to_string(), state, made_bytes: made, change: Change::None, shifts: Vec::new() });
         h
     }
 
@@ -226,7 +243,7 @@ impl History {
             let state = Arc::new(state);
             let made = h.add_counts(&state);
             let id = h.alloc_id();
-            h.steps.push(Step { id, label, state, made_bytes: made, change: Change::LengthFrom { frame: 0 } });
+            h.steps.push(Step { id, label, state, made_bytes: made, change: Change::LengthFrom { frame: 0 }, shifts: Vec::new() });
         }
         h.current_bytes = h.current().disk_bytes_referenced();
         Some(h)
@@ -259,6 +276,18 @@ impl History {
 
     pub fn index_of(&self, id: StepId) -> Option<usize> {
         self.steps.iter().position(|s| s.id == id)
+    }
+
+    /// The shifts of every step after `id` up to and including the cursor step, in order,
+    /// flattening the several shifts a compound step may hold. `None` when `id` is not in the
+    /// history, or lies after the cursor (a step still in the redo tail): a scan that started on
+    /// such a step cannot be folded forward. `Some(vec![])` when `id` is the current step.
+    pub fn shifts_since(&self, id: StepId) -> Option<Vec<Shift>> {
+        let at = self.index_of(id)?;
+        if at > self.cursor {
+            return None;
+        }
+        Some(self.steps[at + 1..=self.cursor].iter().flat_map(|s| s.shifts.iter().cloned()).collect())
     }
 
     /// Capture an anchor at the current step before running a multi-step script (N4.9).
@@ -295,36 +324,37 @@ impl History {
         if edit.is_noop() {
             return 0;
         }
-        self.push_with_change(edit.label, edit.state, edit.change, false)
+        let Edit { state, label, change, shifts } = edit;
+        self.push_with_change(label, state, change, false, shifts)
     }
 
     /// Record a step that changes what is saved with the audio but not the audio (metadata):
     /// unlike [`push`](Self::push) it is recorded although it shares every channel.
     pub fn push_metadata(&mut self, label: impl Into<String>, state: DocState) -> usize {
-        self.push_with_change(label.into(), state, Change::None, true)
+        self.push_with_change(label.into(), state, Change::None, true, Vec::new())
     }
 
     /// Record a marker change as a step (nothing when the markers are the current ones).
     pub fn push_markers(&mut self, label: impl Into<String>, markers: Arc<crate::Markers>) -> usize {
         let state = self.current().with_markers(markers);
-        self.push_with_change(label.into(), state, Change::None, false)
+        self.push_with_change(label.into(), state, Change::None, false, Vec::new())
     }
 
     /// Record a new transcript (or none) as a step, like [`push_markers`](Self::push_markers):
     /// nothing when it equals the current one. The audio is shared, so the step makes no bytes.
     pub fn push_transcript(&mut self, label: impl Into<String>, transcript: impl Into<Option<Arc<crate::transcript::Transcript>>>) -> usize {
         let state = self.current().with_transcript(transcript.into());
-        self.push_with_change(label.into(), state, Change::None, false)
+        self.push_with_change(label.into(), state, Change::None, false, Vec::new())
     }
 
     /// Make `state` the current step, after the cursor; any redo steps go. A state that is the
     /// current one (it shares every channel) records nothing. Returns how many old steps the cap
     /// dropped.
     pub fn push(&mut self, label: impl Into<String>, state: DocState) -> usize {
-        self.push_with_change(label.into(), state, Change::LengthFrom { frame: 0 }, false)
+        self.push_with_change(label.into(), state, Change::LengthFrom { frame: 0 }, false, Vec::new())
     }
 
-    fn push_with_change(&mut self, label: String, state: DocState, change: Change, same_audio_ok: bool) -> usize {
+    fn push_with_change(&mut self, label: String, state: DocState, change: Change, same_audio_ok: bool, shifts: Vec<Shift>) -> usize {
         let cur = self.current();
         // The same channels, rate, source, markers and transcript: nothing changed. (A rate or bit-depth
         // relabel keeps every channel but is a step: it differs in rate or source. A metadata step
@@ -348,7 +378,7 @@ impl History {
         let made = self.add_counts(&state);
         self.current_bytes = state.disk_bytes_referenced();
         let id = self.alloc_id();
-        self.steps.push(Step { id, label, state, made_bytes: made, change });
+        self.steps.push(Step { id, label, state, made_bytes: made, change, shifts });
         self.cursor = self.steps.len() - 1;
         self.evict_over_cap()
     }
@@ -480,6 +510,7 @@ impl History {
             return None;
         }
         let change = union_change(self.steps[cursor + 1..=self.cursor].iter().map(|s| &s.change));
+        let shifts: Vec<Shift> = self.steps[cursor + 1..=self.cursor].iter().flat_map(|s| s.shifts.iter().cloned()).collect();
         let state = self.current().clone();
         let gone = self.steps.len() - (cursor + 1);
         for step in self.steps.split_off(cursor + 1) {
@@ -488,7 +519,7 @@ impl History {
         let made = self.add_counts(&state);
         let current_bytes = state.disk_bytes_referenced();
         let id = self.alloc_id();
-        self.steps.push(Step { id, label: label.into(), state, made_bytes: made, change });
+        self.steps.push(Step { id, label: label.into(), state, made_bytes: made, change, shifts });
         self.cursor = self.steps.len() - 1;
         self.current_bytes = current_bytes;
         Some(gone)
@@ -508,6 +539,8 @@ impl History {
         }
         let gone = self.steps.len();
         let state = self.current().clone();
+        let shifts: Vec<Shift> =
+            self.steps[..=self.cursor].iter().filter(|s| s.id.0 >= anchor.next_id).flat_map(|s| s.shifts.iter().cloned()).collect();
         for step in std::mem::take(&mut self.steps) {
             self.remove_counts(&step.state);
         }
@@ -518,11 +551,12 @@ impl History {
             state: anchor.state.clone(),
             made_bytes: anchor_made,
             change: anchor.change.clone(),
+            shifts: Vec::new(),
         });
         let made = self.add_counts(&state);
         let current_bytes = state.disk_bytes_referenced();
         let id = self.alloc_id();
-        self.steps.push(Step { id, label: label.into(), state, made_bytes: made, change: Change::LengthFrom { frame: 0 } });
+        self.steps.push(Step { id, label: label.into(), state, made_bytes: made, change: Change::LengthFrom { frame: 0 }, shifts });
         self.cursor = self.steps.len() - 1;
         self.current_bytes = current_bytes;
         self.evict_over_cap();
@@ -555,6 +589,7 @@ impl History {
             state: anchor.state.clone(),
             made_bytes: made,
             change: anchor.change.clone(),
+            shifts: Vec::new(),
         });
         self.cursor = 0;
         self.current_bytes = current_bytes;

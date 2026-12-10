@@ -34,7 +34,7 @@ pub fn stretch_pitch(doc: &DocState, range: Range<u64>, ratio: f64, semitones: f
         return Err(invalid(format!("ratio must be 0.1 to 10 and pitch -48 to 48 semitones (got {ratio} and {semitones})")));
     }
     if range.start >= range.end || range.end > doc.len_frames() {
-        return Ok(Edit { state: doc.clone(), label: LABEL.to_string(), change: Change::None });
+        return Ok(Edit { state: doc.clone(), label: LABEL.to_string(), change: Change::None, shifts: Vec::new() });
     }
     let frames = range.end - range.start;
     if frames > MAX_FRAMES {

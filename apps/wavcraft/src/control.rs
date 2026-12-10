@@ -24,6 +24,7 @@
 //! - `ACTION <name>` (an action table name, `edit.delete`, or an effect, `effect.invert`; the snapping switches `view.snap.toggle`, `view.snap.zero.toggle`, `view.snap.ruler_coarse.toggle`, `view.snap.ruler_fine.toggle`, `view.snap.edges.toggle`; `channel.toggle.<n>` with n from 0) → `OK selection=<a>-<b> changed=<0|1>`
 //! - `TRANSCRIPT run|cancel|state|click <i>` → start/cancel transcription; state reports `running=<0|1> words=<n> [first=<start>-<end>] [current=<i|->]` (`current` is the word under the playhead, `-` in a gap, left out until the first frame has tracked it); click puts the cursor at the start of word `<i>` and leaves playback alone
 //! - `TRANSCRIPT export txt|srt <path>` → write the document's transcript as plain text or SubRip subtitles to `path`, atomically (L5.6)
+//! - `TRANSCRIPT lane` → `OK width=<px> boxes=<n> [first=<x0>-<x1>]` (the transcript lane under the waveform: the lane width in pixels used for the last layout, the word boxes the visible frames give, and the first box's pixel span, left out when there are no boxes) (L2.6)
 //! - `CHECK run|cancel|state|list|click <row>|verify <mp3>` → start/cancel Episode Check; state reports `running=<0|1> progress=<0-100> findings=<n> stale=<0|1>`; list gives one `i,kind,start,end` row per finding; click selects and plays that row's range; verify measures an exported MP3's integrated loudness and true peak and reports whether it passes
 //! - `FILLERS list|remove all|<i,j>|shorten <ms>` → `OK fillers=<n> pauses=<n>` / `OK removed=<n>` /
 //!   `OK removed_frames=<n>` (the open transcript's fillers and 1.5 s+ pauses; Remove Fillers and
@@ -179,7 +180,7 @@
 //! - `PRESET save|load|delete|list <effect|rack> [name]` → `OK …` (effect and Effects Rack presets)
 //! - `SETTINGS export <path>` / `SETTINGS import <path>` → `OK …` (the settings as one file; an import is checked whole first, `ERR …` changes nothing)
 //! - `PREF reset` → `OK …` (Restore Preference Defaults; the old settings file stays as `settings.txt.reset-N`, never overwritten; custom shortcuts are kept); `PREF show` → `OK session_folder=… source=… saved_session_folder=…`
-//! - `ABOUT` → `OK notices_bytes=<n>` (opens Help › About)
+//! - `ABOUT` → `OK notices_bytes=<n> commit=<sha7>` (opens Help › About)
 //! - `HELP shortcuts` → `OK rows=<n>` (opens Help › Keyboard Shortcuts; n is one row per bound chord in the list)
 //!
 //! Anything else, or an action that fails, answers `ERR <why>`.

@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::doc::DocState;
 use crate::doc::edit::{self, Change, ChannelMask, Crossfades, Edit, EditError};
+use crate::markers::Shift;
 use crate::store::BLOCK_FRAMES;
 
 /// The history label.
@@ -214,6 +215,7 @@ pub fn delete_silence(
     }
     let cuts = excess(&stretches, ms_to_frames(p.keep_ms, doc.sample_rate()));
     let mut state = doc.clone();
+    let mut shifts: Vec<Shift> = Vec::new();
     let mut removed = 0;
     // Last to first, so the frame numbers of the cuts still to come stay true.
     for r in cuts.iter().rev() {
@@ -221,8 +223,10 @@ pub fn delete_silence(
             return Err(EditError::Cancelled.into());
         }
         removed += r.end - r.start;
-        state = edit::delete(&state, r.clone(), ChannelMask::ALL, xf)?.state;
+        let e = edit::delete(&state, r.clone(), ChannelMask::ALL, xf)?;
+        shifts.extend(e.shifts);
+        state = e.state;
     }
     let change = cuts.first().map_or(Change::None, |r| Change::LengthFrom { frame: r.start });
-    Ok(Deleted { edit: Edit { state, label: LABEL.to_string(), change }, stretches: cuts.len(), removed_frames: removed })
+    Ok(Deleted { edit: Edit { state, label: LABEL.to_string(), change, shifts }, stretches: cuts.len(), removed_frames: removed })
 }

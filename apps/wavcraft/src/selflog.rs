@@ -16,8 +16,14 @@ use std::time::SystemTime;
 use craft_log::filter::Filter;
 use craft_log::line::{Line, timestamp};
 
-pub const APP: craft_log::App =
-    craft_log::App { name: "wavcraft", version: env!("CARGO_PKG_VERSION"), ours: "wavcraft", default_filter: "warn,wavcraft=info" };
+/// The app's version carries the build's commit hash (`WAVCRAFT_COMMIT`, from `build.rs`), so the
+/// craft-log startup line names the exact build: `wavcraft 0.1.0+abc1234 (commit …, …)`.
+pub const APP: craft_log::App = craft_log::App {
+    name: "wavcraft",
+    version: concat!(env!("CARGO_PKG_VERSION"), "+", env!("WAVCRAFT_COMMIT")),
+    ours: "wavcraft",
+    default_filter: "warn,wavcraft=info",
+};
 
 pub const LOG_FILE: &str = "wavcraft.log";
 /// Earlier runs' logs kept beside the current one.
@@ -177,6 +183,14 @@ mod tests {
         assert!(path.as_ref().is_ok_and(|p| p.parent() == Some(dir.as_path())), "{path:?}");
         assert!(dir.is_dir());
         let _ = fs::remove_dir_all(dir.ancestors().nth(3).unwrap_or(&dir));
+    }
+
+    #[test]
+    fn the_startup_line_names_the_version_the_os_and_the_commit() {
+        let line = APP.build_line();
+        assert!(line.contains(env!("CARGO_PKG_VERSION")), "{line}");
+        assert!(line.contains(env!("WAVCRAFT_COMMIT")), "{line}");
+        assert!(line.contains(std::env::consts::OS), "{line}");
     }
 
     #[test]
