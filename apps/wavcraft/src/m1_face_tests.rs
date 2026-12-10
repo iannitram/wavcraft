@@ -107,10 +107,8 @@ fn drawn_text(app: &mut WaveApp) -> Vec<(String, egui::Rect)> {
     // A window settles its size on the first frame and paints on the second, so run two.
     for _ in 0..2 {
         <WaveApp as eframe::App>::logic(app, &ctx, &mut frame);
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))),
-            ..Default::default()
-        };
+        let input =
+            egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0))), ..Default::default() };
         let mut output = ctx.run_ui(input, |ui| <WaveApp as eframe::App>::ui(app, ui, &mut frame));
         output.textures_delta.clear();
         texts.clear();
@@ -232,10 +230,12 @@ fn podcast_draws_the_four_step_buttons() {
     let rects: Vec<egui::Rect> = labels
         .iter()
         .map(|label| {
-            texts.iter().filter(|(t, _)| t == label).map(|(_, r)| *r).find(|r| {
-                texts.iter().any(|(t, o)| t == "Record" && (o.center().y - r.center().y).abs() < 4.0)
-            })
-            .unwrap_or_else(|| panic!("podcast draws a {label} step button on the step bar's row; drawn: {texts:?}"))
+            texts
+                .iter()
+                .filter(|(t, _)| t == label)
+                .map(|(_, r)| *r)
+                .find(|r| texts.iter().any(|(t, o)| t == "Record" && (o.center().y - r.center().y).abs() < 4.0))
+                .unwrap_or_else(|| panic!("podcast draws a {label} step button on the step bar's row; drawn: {texts:?}"))
         })
         .collect();
     for pair in rects.windows(2) {
