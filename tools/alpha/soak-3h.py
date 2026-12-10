@@ -234,6 +234,27 @@ class Control:
         raise TimeoutError(f"timed out waiting for idle (last state: {st})")
 
 
+def quit_and_peak_mb(proc, last_peak_mb):
+    """Wait for the app to exit and return its true peak resident memory in MiB. Between steps the
+    peak is sampled; at the end macOS and Linux give the child's own high-water mark (`ru_maxrss`),
+    so a short spike is not missed. On Windows the samples already read the OS's peak figure."""
+    if not hasattr(os, "wait4"):
+        proc.wait(timeout=30)
+        return last_peak_mb
+    deadline = time.monotonic() + 30.0
+    while True:
+        pid, status, usage = os.wait4(proc.pid, os.WNOHANG)
+        if pid:
+            break
+        if time.monotonic() > deadline:
+            raise TimeoutError("wavcraft did not exit after QUIT")
+        time.sleep(0.05)
+    proc.returncode = os.waitstatus_to_exitcode(status)
+    # ru_maxrss is in bytes on macOS and in KiB on Linux.
+    per_mb = 1024.0 * 1024.0 if sys.platform == "darwin" else 1024.0
+    return max(last_peak_mb, usage.ru_maxrss / per_mb)
+
+
 def keep_playing(c):
     """Assert no underrun so far, and start playing the whole file again if playback has stopped."""
     pb = parse_kv(c.ask("PLAYBACK"))
@@ -295,10 +316,18 @@ def main():
         expected_frames = seconds * RATE
         report(f"PASS generate {seconds}s 48kHz stereo WAV ({time.monotonic() - t0:.2f}s)")
 
+        # On Windows the app's settings and cache folders follow the user profile: give it scratch ones.
+        appdata = os.path.join(home, "AppData", "Roaming")
+        local_appdata = os.path.join(home, "AppData", "Local")
+        os.makedirs(appdata)
+        os.makedirs(local_appdata)
+
         env = dict(
             os.environ,
             HOME=home,
             USERPROFILE=home,
+            APPDATA=appdata,
+            LOCALAPPDATA=local_appdata,
             XDG_CONFIG_HOME=os.path.join(home, ".config"),
             XDG_CACHE_HOME=os.path.join(home, ".cache"),
             WAVCRAFT_CONTROL_PORT=str(port),
@@ -551,11 +580,10 @@ def main():
 
         # Final peak RSS assertion.
         sample_rss()
+        c.ask("QUIT discard")
+        peak_rss = quit_and_peak_mb(proc, peak_rss)
         assert peak_rss > 0.0, "could not measure peak RSS"
         assert peak_rss < MAX_PEAK_RSS_MB, f"peak RSS {peak_rss:.1f} MB >= {MAX_PEAK_RSS_MB} MB"
-
-        c.ask("QUIT discard")
-        proc.wait(timeout=30)
         total_s = time.monotonic() - t_total_start
         report(f"PASS soak complete: peak_rss={peak_rss:.1f} MB (< {MAX_PEAK_RSS_MB:.0f} MB), underruns={underruns}, total={total_s:.2f}s")
 
