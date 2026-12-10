@@ -2,6 +2,7 @@
 //! worker thread with progress and Cancel, streamed from the document (statspanel.rs pattern).
 //! `WAVCRAFT_FAKE_SPEECH=1` selects the fake speech engine.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -61,7 +62,7 @@ impl TranscriptRun {
                 let mut engine = FakeEngine;
                 transcribe(&s, &mut engine, &c, &mut report).map_err(|e| e.to_string())
             } else {
-                Err(unavailable_status(cfg!(feature = "whisper")).to_string())
+                run_real(&s, &c, &mut report)
             };
             let _ = tx.send(out);
             ctx.request_repaint();
@@ -122,6 +123,48 @@ impl TranscriptRun {
                 None
             }
         }
+    }
+}
+
+#[cfg(feature = "whisper")]
+fn model_folder() -> std::path::PathBuf {
+    use wavcraft_core::transcript::models::{WHISPER_BASE, default_models_dir, model_dir};
+    if let Some(dir) = std::env::var_os("WAVCRAFT_MODELS_DIR").filter(|d| !d.is_empty()) {
+        let root = std::path::PathBuf::from(dir);
+        if root.join("config.json").is_file() {
+            return root;
+        }
+        return model_dir(&root, &WHISPER_BASE);
+    }
+    model_dir(&default_models_dir(), &WHISPER_BASE)
+}
+
+#[cfg(feature = "whisper")]
+fn run_real(state: &DocState, cancel: &AtomicBool, progress: &mut dyn FnMut(f64)) -> Result<Option<Transcript>, String> {
+    run_real_from(&model_folder(), state, cancel, progress)
+}
+
+#[cfg(not(feature = "whisper"))]
+fn run_real(state: &DocState, cancel: &AtomicBool, progress: &mut dyn FnMut(f64)) -> Result<Option<Transcript>, String> {
+    run_real_from(Path::new(""), state, cancel, progress)
+}
+
+fn run_real_from(folder: &Path, state: &DocState, cancel: &AtomicBool, progress: &mut dyn FnMut(f64)) -> Result<Option<Transcript>, String> {
+    #[cfg(feature = "whisper")]
+    {
+        let mut engine = match wavcraft_core::transcript::WhisperEngine::load(folder) {
+            Ok(engine) => engine,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(unavailable_status(true).to_string());
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        transcribe(state, &mut engine, cancel, progress).map_err(|e| e.to_string())
+    }
+    #[cfg(not(feature = "whisper"))]
+    {
+        let _ = (folder, state, cancel, progress);
+        Err(unavailable_status(false).to_string())
     }
 }
 
@@ -198,5 +241,15 @@ mod tests {
         std::thread::sleep(Duration::from_millis(100));
         assert!(run.poll().is_none());
         assert_eq!(run.error(), None);
+    }
+
+    #[test]
+    fn a_run_without_model_files_returns_a_plain_error() {
+        let dir = TempDir::new("missing-model");
+        let empty = dir.0.join("empty-models");
+        std::fs::create_dir_all(&empty).unwrap();
+        let state = test_doc(&dir, 2);
+        let err = run_real_from(&empty, &state, &AtomicBool::new(false), &mut |_| {}).unwrap_err();
+        assert_eq!(err, unavailable_status(cfg!(feature = "whisper")));
     }
 }

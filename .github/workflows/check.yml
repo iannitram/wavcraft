@@ -56,6 +56,7 @@ jobs:
           cache-bin: false
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p wavcraft --all-targets --features whisper -- -D warnings
+      - run: cargo clippy --workspace --all-targets --features wavcraft/whisper -- -D warnings
 
   test:
     name: test (${{ matrix.os }})
@@ -79,6 +80,7 @@ jobs:
           cache-bin: false
       - run: cargo test --workspace
       - run: cargo test -p wavcraft --features whisper
+      - run: cargo test -p wavcraft-core --features whisper
 
   build:
     name: build (${{ matrix.os }})
@@ -100,4 +102,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
+      - run: cargo build -p wavcraft
       - run: cargo build -p wavcraft --features whisper
