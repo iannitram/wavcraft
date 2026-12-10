@@ -16941,6 +16941,10 @@ mod m1_face_tests;
 mod m1_4_face_switch_tests;
 
 #[cfg(test)]
+#[path = "m1_6_layout_tests.rs"]
+mod m1_6_layout_tests;
+
+#[cfg(test)]
 #[path = "n1_parity_tests.rs"]
 mod n1_parity_tests;
 
