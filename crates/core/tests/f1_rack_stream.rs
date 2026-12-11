@@ -229,9 +229,10 @@ fn f1_open_stream_refuses_effects_that_cannot_stream() {
     assert!(RackProcessor::new(&rack_for("normalize", ""), 1, RATE).is_err());
 }
 
-/// Settings that make each slot effect change the audio. Five of them pass audio through at
-/// their defaults (Gain, Parametric EQ, Amplify, Channel Mixer and Dynamics, whose sections are
-/// all off), so they get a setting that changes it. Channel Mixer needs two channels: with one it passes audio through by design.
+/// Settings that make each slot effect change the audio. Some pass audio through at their
+/// defaults (Gain, Parametric EQ, Amplify, Channel Mixer, Single-band Compressor, Stereo
+/// Expander, and Dynamics, Dynamics Processing and Guitar Suite, whose sections are off or
+/// neutral; the Hard Limiter stays under its ceiling), so they get a setting that changes it. Channel Mixer needs two channels: with one it passes audio through by design.
 fn slot_args(id: &str) -> &'static str {
     match id {
         "gain" => "gain_db=-6",
@@ -240,6 +241,12 @@ fn slot_args(id: &str) -> &'static str {
         "channel_mixer" => "l_from_r=50",
         "dynamics" => "comp_on=on comp_ratio=3",
         "delay" => "left_ms=20 left_mix=50",
+        "guitar_suite" => "dist_bypass=off dist_amount=50",
+        "single_band_compressor" | "tube_compressor" => "threshold_db=-30 ratio=4",
+        "dynamics_processing" => "lookahead_ms=0 t1_db=-30 s0_type=1 s0_ratio=4",
+        "hard_limiter" => "boost_db=20",
+        "stereo_expander" => "expand=200",
+        "graphic_phase_shifter" => "p1_deg=90 p2_deg=90",
         _ => "",
     }
 }
@@ -253,9 +260,25 @@ fn f1_every_slot_menu_effect_changes_audio_like_offline() {
     for e in list {
         let id = e.id();
         let args = slot_args(id);
-        let input = if id == "channel_mixer" { &stereo } else { &mono };
+        let input = if id == "channel_mixer" || id == "stereo_expander" { &stereo } else { &mono };
         let want = offline(id, args, input);
-        let got = through_rack(id, args, input, 1024);
+        let mut got = through_rack(id, args, input, 1024);
+        // The Hard Limiter looks ahead 7 ms and the compressors 1 ms: the rack delays by that
+        // much, the offline run reads ahead instead. Line the rack's output up; its last frames
+        // are still in the delay line, so those come from the offline run.
+        let lag = match id {
+            "hard_limiter" => 336,
+            "single_band_compressor" | "tube_compressor" => 48,
+            // FFT Size 4096: 1024 taps, a 1024-frame block and half the taps.
+            "graphic_phase_shifter" => 1536,
+            _ => 0,
+        };
+        if lag > 0 {
+            for (ch, w) in got.iter_mut().zip(&want) {
+                ch.drain(..lag);
+                ch.extend_from_slice(&w[w.len() - lag..]);
+            }
+        }
         for (c, ch) in got.iter().enumerate() {
             assert!(ch.iter().all(|v| v.is_finite()), "{id}: channel {c} has a non-finite sample");
         }
