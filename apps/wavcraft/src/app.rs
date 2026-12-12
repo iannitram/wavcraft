@@ -17202,6 +17202,10 @@ mod n4_run_script_tests;
 mod l1_12_sidecar_tests;
 
 #[cfg(test)]
+#[path = "h2_8_typed_cell_tests.rs"]
+mod h2_8_typed_cell_tests;
+
+#[cfg(test)]
 #[path = "l4_4_fillers_tests.rs"]
 mod l4_4_fillers_tests;
 
