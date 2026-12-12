@@ -263,3 +263,193 @@ fn podcast_draws_the_four_step_buttons() {
     let state = ask(&mut app, "STATE");
     assert_eq!(field(&state, "step"), "clean", "clicking the Clean step button moves the step: {state}");
 }
+
+/// Pump background jobs (open, save, rebuild, check) until idle.
+fn settle_all(app: &mut WaveApp) {
+    let ctx = app.ctx.clone();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let mut frame = eframe::Frame::_new_kittest();
+        <WaveApp as eframe::App>::logic(app, &ctx, &mut frame);
+        app.check_run.poll();
+        let state = ask(app, "STATE");
+        let check = ask(app, "CHECK state");
+        if field(&state, "busy") == "0" && field(&check, "running") != "1" {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "timed out waiting for idle: state={state} check={check}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// M1.7 (#1684): Record step starts and stops a take with fake input.
+#[test]
+fn the_record_step_starts_and_stops_a_take() {
+    if std::env::var_os("WAVCRAFT_FAKE_INPUT").as_deref() != Some(std::ffi::OsStr::new("sine:440"))
+        || std::env::var_os("WAVCRAFT_NO_AUDIO").as_deref() != Some(std::ffi::OsStr::new("1"))
+    {
+        let status = std::process::Command::new(std::env::current_exe().expect("test exe"))
+            .args(["--exact", "app::m1_face_tests::the_record_step_starts_and_stops_a_take", "--nocapture"])
+            .env("WAVCRAFT_FAKE_INPUT", "sine:440")
+            .env("WAVCRAFT_NO_AUDIO", "1")
+            .status()
+            .expect("spawn isolated fake-input test");
+        assert!(status.success());
+        return;
+    }
+    let scratch = Scratch::new("m1-7-record");
+    let mut app = a_window(&scratch);
+    app.settings.recordings_folder = Some(scratch.0.join("takes"));
+    assert!(ask(&mut app, "FACE podcast").starts_with("OK"));
+    assert!(ask(&mut app, "STEP record").starts_with("OK"));
+    let started = ask(&mut app, "STEPTOOL record.start");
+    assert!(started.starts_with("OK"), "STEPTOOL record.start: {started}");
+
+    let ctx = app.ctx.clone();
+    let mut frame = eframe::Frame::_new_kittest();
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(500);
+    while std::time::Instant::now() < until {
+        <WaveApp as eframe::App>::logic(&mut app, &ctx, &mut frame);
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    let stopped = ask(&mut app, "STEPTOOL record.stop");
+    assert!(stopped.starts_with("OK"), "STEPTOOL record.stop: {stopped}");
+    settle_all(&mut app);
+
+    let state = ask(&mut app, "STATE");
+    let frames: u64 = field(&state, "frames").parse().unwrap_or(0);
+    assert!(frames > 0, "recorded take has frames > 0: {state}");
+    assert_eq!(field(&state, "face"), "podcast");
+    assert_eq!(field(&state, "step"), "record");
+}
+
+/// M1.8 (#1685): Clean step runs Delete, Silence, and opens Noise Reduction dialog.
+#[test]
+fn the_clean_step_runs_delete_silence_and_noise_reduction() {
+    let scratch = Scratch::new("m1-8-clean");
+    let mut app = a_window(&scratch);
+    let ctx = app.ctx.clone();
+    let state = Document::from_buffer(AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.25; 48_000]] }).expect("48000 frames").state;
+    app.add_document(state, &ctx);
+    finish(&mut app);
+
+    assert!(ask(&mut app, "FACE podcast").starts_with("OK"));
+    assert!(ask(&mut app, "STEP clean").starts_with("OK"));
+    let steps0: usize = field(&ask(&mut app, "STATE"), "steps").parse().unwrap_or(0);
+
+    assert!(ask(&mut app, "SELECT 100 200").starts_with("OK"));
+    let del = ask(&mut app, "STEPTOOL edit.delete");
+    assert!(del.starts_with("OK"), "STEPTOOL edit.delete: {del}");
+    finish(&mut app);
+    let st1 = ask(&mut app, "STATE");
+    assert_eq!(field(&st1, "frames"), "47900", "{st1}");
+    assert_eq!(field(&st1, "steps").parse::<usize>().unwrap_or(0), steps0 + 1, "{st1}");
+
+    assert!(ask(&mut app, "SELECT 100 200").starts_with("OK"));
+    let sil = ask(&mut app, "STEPTOOL edit.silence");
+    assert!(sil.starts_with("OK"), "STEPTOOL edit.silence: {sil}");
+    finish(&mut app);
+    let st2 = ask(&mut app, "STATE");
+    assert_eq!(field(&st2, "frames"), "47900", "{st2}");
+    assert_eq!(field(&st2, "steps").parse::<usize>().unwrap_or(0), steps0 + 2, "{st2}");
+
+    let nr = ask(&mut app, "STEPTOOL effect.noise_reduction");
+    assert!(nr.starts_with("OK"), "STEPTOOL effect.noise_reduction: {nr}");
+    let dlg = ask(&mut app, "EFFECT_DIALOG");
+    assert!(dlg.contains("open=noise_reduction"), "EFFECT_DIALOG after noise_reduction: {dlg}");
+}
+
+/// M1.9 (#1686): Podcast Clean step shows the Transcript panel and deleting a word shortens the file.
+#[test]
+fn the_clean_step_shows_the_transcript_and_word_delete_shortens_audio() {
+    use wavcraft_core::transcript::{Transcript, Word};
+    let scratch = Scratch::new("m1-9-transcript");
+    let mut app = a_window(&scratch);
+    let ctx = app.ctx.clone();
+    let doc = Document::from_buffer(AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.1; 48_000]] }).expect("1 s doc");
+    let transcript = Transcript::new(
+        48_000,
+        vec![Word { text: "hello".to_string(), start: 4_800, end: 14_400 }, Word { text: "world".to_string(), start: 20_000, end: 30_000 }],
+    );
+    let state = doc.state.with_transcript(Some(std::sync::Arc::new(transcript)));
+    app.add_document(state, &ctx);
+    finish(&mut app);
+
+    assert!(ask(&mut app, "FACE podcast").starts_with("OK"));
+    assert!(ask(&mut app, "STEP clean").starts_with("OK"));
+    let texts = drawn_text(&mut app);
+    assert!(texts.iter().any(|(t, _)| t == "Transcript"), "Podcast Clean draws Transcript panel: {texts:?}");
+
+    assert!(ask(&mut app, "TRANSCRIPT select 0 0").starts_with("OK"));
+    assert!(ask(&mut app, "STEPTOOL edit.delete").starts_with("OK"));
+    finish(&mut app);
+    let after = ask(&mut app, "STATE");
+    assert_eq!(field(&after, "frames"), "38400", "deleting 9600-frame word shortens 48000 -> 38400: {after}");
+}
+
+/// M1.10 (#1687): Podcast Check step runs Episode Check and lists a Dead air finding.
+#[test]
+fn the_check_step_lists_findings() {
+    let scratch = Scratch::new("m1-10-check");
+    let mut app = a_window(&scratch);
+    let ctx = app.ctx.clone();
+    // 2 s speech tone, 5 s digital silence, 2 s speech tone at 48 kHz mono.
+    let rate = 48_000usize;
+    let mut samples = Vec::with_capacity(9 * rate);
+    for i in 0..2 * rate {
+        samples.push(0.2 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / rate as f32).sin());
+    }
+    samples.resize(7 * rate, 0.0);
+    for i in 0..2 * rate {
+        samples.push(0.2 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / rate as f32).sin());
+    }
+    let state = Document::from_buffer(AudioBuffer { sample_rate: 48_000, channels: vec![samples] }).expect("9 s doc").state;
+    app.add_document(state, &ctx);
+    finish(&mut app);
+
+    assert!(ask(&mut app, "FACE podcast").starts_with("OK"));
+    assert!(ask(&mut app, "STEP check").starts_with("OK"));
+    let run = ask(&mut app, "STEPTOOL check.run");
+    assert!(run.starts_with("OK"), "STEPTOOL check.run: {run}");
+    settle_all(&mut app);
+
+    let list = ask(&mut app, "CHECK list");
+    assert!(list.starts_with("OK "), "CHECK list: {list}");
+    assert!(list.contains("Dead air"), "CHECK list contains Dead air row: {list}");
+}
+
+/// M1.11 (#1688): Podcast Publish step matches loudness to -16 LUFS and saves an MP3.
+#[test]
+fn the_publish_step_matches_and_saves_mp3() {
+    let scratch = Scratch::new("m1-11-publish");
+    let mut app = a_window(&scratch);
+    let ctx = app.ctx.clone();
+    // 3 s stereo 48 kHz tone at -24 dBFS (amplitude ~0.063), so Match Loudness brings it to -16 LUFS.
+    let rate = 48_000usize;
+    let frames = 3 * rate;
+    let amp = 10f32.powf(-24.0 / 20.0);
+    let tone: Vec<f32> = (0..frames).map(|i| amp * (2.0 * std::f32::consts::PI * 1000.0 * i as f32 / rate as f32).sin()).collect();
+    let state = Document::from_buffer(AudioBuffer { sample_rate: 48_000, channels: vec![tone.clone(), tone] }).expect("3 s stereo").state;
+    app.add_document(state, &ctx);
+    finish(&mut app);
+
+    assert!(ask(&mut app, "FACE podcast").starts_with("OK"));
+    assert!(ask(&mut app, "STEP publish").starts_with("OK"));
+    let matched = ask(&mut app, "STEPTOOL match.run");
+    assert!(matched.starts_with("OK"), "STEPTOOL match.run: {matched}");
+    settle_all(&mut app);
+
+    let mp3 = scratch.0.join("out.mp3");
+    let saved = ask(&mut app, &format!("SAVE {}", mp3.display()));
+    assert!(saved.starts_with("OK"), "SAVE out.mp3: {saved}");
+    settle_all(&mut app);
+    assert!(mp3.is_file(), "out.mp3 exists at {}", mp3.display());
+
+    let opened = ask(&mut app, &format!("OPEN {}", mp3.display()));
+    assert!(opened.starts_with("OK"), "OPEN out.mp3: {opened}");
+    settle_all(&mut app);
+    let loud = ask(&mut app, "LOUDNESS");
+    assert!(loud.starts_with("OK "), "LOUDNESS: {loud}");
+    let lufs: f64 = field(&loud, "integrated").parse().expect("integrated LUFS");
+    assert!((lufs - (-16.0)).abs() <= 0.5, "expected -16 LUFS within 0.5 LU, got {lufs} ({loud})");
+}
