@@ -134,6 +134,7 @@ bar_entries! {
     ENABLE_CHANNELS: ("Enable Channels", false, None),
     SELECT_CHANNEL: ("Select Channel by Drag Position", false, None),
     MIX_PASTE: (Feature::MixPaste.menu_text(), false, Some(Feature::MixPaste)),
+    TRANSCRIBE: ("Transcribe", false, None),
     EDIT_SHORTCUTS: ("Keyboard Shortcuts…", false, None),
     PREFERENCES: ("Preferences…", false, None),
     EFFECTS_RACK: ("Show Effects Rack", false, None),

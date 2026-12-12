@@ -168,14 +168,72 @@ def measure(exe, wav, timeout):
         shutil.rmtree(work, ignore_errors=True)
 
 
+def check_confirm(exe):
+    """L1.13: ask-before-download dialog when the Whisper model folder is empty."""
+    work = tempfile.mkdtemp(prefix="l1-confirm.")
+    proc = None
+    try:
+        wav = os.path.join(work, "short.wav")
+        make_wav(wav, 2)
+        home = os.path.join(work, "home")
+        models = os.path.join(work, "models")
+        os.makedirs(home)
+        os.makedirs(models)
+        token_path = os.path.join(work, "token")
+        env = dict(
+            os.environ,
+            HOME=home,
+            WAVCRAFT_CONTROL_PORT=str(PORT),
+            WAVCRAFT_CONTROL_TOKEN_FILE=token_path,
+            WAVCRAFT_SESSION_DIR=os.path.join(work, "sessions"),
+            WAVCRAFT_MODELS_DIR=models,
+            WAVCRAFT_NO_AUDIO="1",
+        )
+        env.pop("WAVCRAFT_FAKE_SPEECH", None)
+        proc = subprocess.Popen(
+            [exe, wav], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        deadline = time.monotonic() + 60
+        while not os.path.isfile(token_path) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        c = Control(open(token_path, encoding="utf-8").read().strip())
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            state = c.ask("STATE")
+            if "frames=96000 " in state and "busy=0" in state:
+                break
+            time.sleep(0.1)
+
+        c.ask("ACTION transcript.run")
+        state = c.transcript_state()
+        assert state.get("confirm") == "1" and state.get("running") == "0", state
+        c.ask("TRANSCRIPT confirm no")
+        state = c.transcript_state()
+        assert state.get("confirm") == "0" and state.get("running") == "0", state
+        assert os.listdir(models) == [], f"model folder not empty: {os.listdir(models)}"
+        print("PASS ask-before-download dialog confirms=1 -> no -> confirms=0 with empty model folder", state)
+
+        c.ask("QUIT discard")
+        proc.wait(timeout=30)
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe", required=True)
     parser.add_argument("--measure", action="store_true")
+    parser.add_argument("--confirm", action="store_true")
     parser.add_argument("--wav")
     parser.add_argument("--timeout", type=float, default=3600)
     args = parser.parse_args()
     exe = os.path.abspath(args.exe)
+    if args.confirm:
+        check_confirm(exe)
+        return
     if args.measure:
         if not args.wav:
             parser.error("--wav is required with --measure")
