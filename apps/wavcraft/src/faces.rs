@@ -66,8 +66,8 @@ pub fn step_of(tool: &str) -> Option<Step> {
 
 /// The panel ids a face lays out, the editor ("waveform") first. Studio has every panel this build
 /// offers (which of them show is the user's choice). Podcast has the editor and the step's own panel
-/// only: Check's Episode Check findings and Publish's Match Loudness. Record and Clean have none,
-/// because their tools run on the editor.
+/// only: Clean's Transcript, Check's Episode Check findings, and Publish's Match Loudness. Record
+/// has none, because its tools run on the editor.
 pub fn panels_shown(face: Face, step: Step) -> Vec<&'static str> {
     match face {
         Face::Studio => {
@@ -75,10 +75,26 @@ pub fn panels_shown(face: Face, step: Step) -> Vec<&'static str> {
             panels::REGISTRY.iter().map(|p| p.id).filter(|id| set.offers(id)).collect()
         }
         Face::Podcast => match step {
-            Step::Record | Step::Clean => vec!["waveform"],
+            Step::Record => vec!["waveform"],
+            Step::Clean => vec!["waveform", "transcript"],
             Step::Check => vec!["waveform", "findings"],
             Step::Publish => vec!["waveform", "match"],
         },
+    }
+}
+
+/// Label for a Podcast step tool button, matching the tool ids returned by [`tools`].
+pub fn tool_label(tool: &str) -> &'static str {
+    match tool {
+        "record.start" => "Record",
+        "record.stop" => "Stop",
+        "edit.delete" => "Delete",
+        "edit.silence" => "Silence",
+        "effect.noise_reduction" => "Noise Reduction",
+        "check.run" => "Run Check",
+        "match.run" => "Match Loudness",
+        "file.saveAsMp3" => "Save As MP3",
+        _ => "",
     }
 }
 
@@ -102,8 +118,14 @@ mod tests {
         for step in Step::ALL {
             for name in tools(step) {
                 assert!(!seen.contains(name), "{name} appears in two steps");
+                assert!(!tool_label(name).is_empty(), "{name} has a button label");
                 seen.push(name);
             }
         }
+    }
+
+    #[test]
+    fn the_clean_step_shows_the_transcript() {
+        assert_eq!(panels_shown(Face::Podcast, Step::Clean), ["waveform", "transcript"]);
     }
 }
