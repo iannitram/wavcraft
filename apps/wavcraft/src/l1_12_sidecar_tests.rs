@@ -243,3 +243,27 @@ fn l5_6_export_refuses_a_bad_format_and_a_document_with_no_transcript() {
     assert_eq!(ask(&mut app, &format!("TRANSCRIPT export srt {}", out.display())), "ERR the document has no transcript");
     assert!(!out.exists(), "a refused export wrote a file");
 }
+
+#[test]
+fn l1_13_edit_transcribe_menu_entry_and_confirm_protocol() {
+    assert_eq!(menus::bar::TRANSCRIBE.label(), "Transcribe");
+    assert!(menus::bar::TRANSCRIBE.offered_in(v1::RELEASE));
+
+    let dir = scratch("l1-13-confirm");
+    let wav = dir.join("a.wav");
+    write_wav(&wav);
+    let mut app = window(&dir);
+    open(&mut app, &wav);
+
+    // Before confirmation is requested, confirm= is omitted and confirm yes/no are refused.
+    assert_eq!(ask(&mut app, "TRANSCRIPT state"), "OK running=0 words=0");
+    assert_eq!(ask(&mut app, "TRANSCRIPT confirm no"), "ERR no model download confirmation pending");
+    assert_eq!(ask(&mut app, "TRANSCRIPT confirm maybe"), "ERR TRANSCRIPT confirm yes|no");
+
+    // Simulate a pending download confirmation and decline it via the control channel.
+    app.transcript_confirm = Some(true);
+    assert_eq!(ask(&mut app, "TRANSCRIPT state"), "OK confirm=1 running=0 words=0");
+    assert_eq!(ask(&mut app, "TRANSCRIPT confirm no"), "OK");
+    assert_eq!(ask(&mut app, "TRANSCRIPT state"), "OK confirm=0 running=0 words=0");
+    assert_eq!(ask(&mut app, "TRANSCRIPT confirm no"), "ERR no model download confirmation pending");
+}

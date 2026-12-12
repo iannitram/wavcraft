@@ -1022,6 +1022,9 @@ pub struct WaveApp {
     stats: StatsPanel,
     /// Background transcription worker (L1.11).
     transcript_run: TranscriptRun,
+    /// Ask-before-download confirmation for the Whisper speech model (L1.13): `None` until first
+    /// prompted, `Some(true)` while the modal dialog is open, `Some(false)` after yes/no.
+    transcript_confirm: Option<bool>,
     /// Whether a frame has tracked the word under the playhead yet (L2.3): until then
     /// `TRANSCRIPT state` leaves `current=` out.
     transcript_tracked: bool,
@@ -1311,6 +1314,7 @@ impl WaveApp {
             insert_silence: None,
             stats: StatsPanel::default(),
             transcript_run: TranscriptRun::default(),
+            transcript_confirm: None,
             transcript_tracked: false,
             transcript_current: None,
             transcript_lane_width: 800,
@@ -7160,6 +7164,10 @@ impl WaveApp {
         }
         if id == ActionId::TranscriptRun {
             let Some(editor) = self.editor.as_ref() else { return Err("no file is open".to_string()) };
+            if crate::transcript_run::needs_model_download() {
+                self.transcript_confirm = Some(true);
+                return Ok(false);
+            }
             self.transcript_run.start(editor.history.current().clone(), self.doc_id, editor.history.current_id(), ctx);
             return Ok(false);
         }
@@ -10212,6 +10220,40 @@ impl WaveApp {
         }
     }
 
+    /// Ask before downloading the Whisper speech model (~140 MB) on first Transcribe (L1.13).
+    fn transcript_confirm_window(&mut self, ctx: &egui::Context) {
+        if self.transcript_confirm != Some(true) {
+            return;
+        }
+        let mut choice = None;
+        egui::Window::new("Download Speech Model").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
+            ctx,
+            |ui| {
+                ui.label("Transcription needs the Whisper base speech model (~140 MB), downloaded once from Hugging Face.");
+                ui.horizontal(|ui| {
+                    if ui.button("Download and Transcribe").clicked() {
+                        choice = Some(true);
+                    }
+                    if ui.button(tr("button.cancel")).clicked() {
+                        choice = Some(false);
+                    }
+                });
+            },
+        );
+        match choice {
+            Some(true) => {
+                self.transcript_confirm = Some(false);
+                if let Some(editor) = self.editor.as_ref() {
+                    self.transcript_run.start_with_download(editor.history.current().clone(), self.doc_id, editor.history.current_id(), ctx);
+                }
+            }
+            Some(false) => {
+                self.transcript_confirm = Some(false);
+            }
+            None => {}
+        }
+    }
+
     /// Shift+Left/Right/Home/End extend the selection (taken before the action table, whose
     /// Home and End would otherwise also fire).
     fn selection_keys(&mut self, ctx: &egui::Context) {
@@ -10539,6 +10581,28 @@ impl WaveApp {
                         Ok(_) => "OK".to_string(),
                         Err(e) => format!("ERR {e}"),
                     },
+                    "confirm" => match args.next().unwrap_or("") {
+                        "yes" => {
+                            if self.transcript_confirm != Some(true) {
+                                return "ERR no model download confirmation pending".to_string();
+                            }
+                            let Some(editor) = self.editor.as_ref() else {
+                                self.transcript_confirm = Some(false);
+                                return "ERR no file is open".to_string();
+                            };
+                            self.transcript_confirm = Some(false);
+                            self.transcript_run.start_with_download(editor.history.current().clone(), self.doc_id, editor.history.current_id(), ctx);
+                            "OK".to_string()
+                        }
+                        "no" => {
+                            if self.transcript_confirm != Some(true) {
+                                return "ERR no model download confirmation pending".to_string();
+                            }
+                            self.transcript_confirm = Some(false);
+                            "OK".to_string()
+                        }
+                        _ => "ERR TRANSCRIPT confirm yes|no".to_string(),
+                    },
                     "cancel" => {
                         self.transcript_run.cancel();
                         "OK".to_string()
@@ -10555,7 +10619,12 @@ impl WaveApp {
                         } else {
                             String::new()
                         };
-                        format!("OK running={running} words={words}{first}{current}")
+                        let confirm = match self.transcript_confirm {
+                            Some(true) => " confirm=1",
+                            Some(false) => " confirm=0",
+                            None => "",
+                        };
+                        format!("OK{confirm} running={running} words={words}{first}{current}")
                     }
                     "click" => {
                         let Some(i) = args.next().and_then(|w| w.parse::<usize>().ok()) else {
@@ -10583,7 +10652,7 @@ impl WaveApp {
                         let query = rest.trim().strip_prefix("find").map_or("", str::trim);
                         self.transcript_find(query)
                     }
-                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|select <i> <j>|lane|find <text>|export txt|srt <path>".to_string(),
+                    _ => "ERR TRANSCRIPT run|confirm yes|no|cancel|state|click <i>|select <i> <j>|lane|find <text>|export txt|srt <path>".to_string(),
                 }
             }
             "CHECK" => match rest.trim() {
@@ -12660,6 +12729,13 @@ impl WaveApp {
         {
             self.mix_paste = Some(mixpaste::Dialog::new());
             ui.close();
+        }
+        if menus::bar::TRANSCRIBE.offered_in(v1::RELEASE) {
+            let enabled = self.editor.as_ref().is_some_and(|e| e.enabled(ActionId::TranscriptRun, &sel)) && self.saving.is_none();
+            let keys = self.keymap.menu_text(Command::Action(ActionId::TranscriptRun), mac);
+            if ui.add_enabled(enabled, egui::Button::new(menus::bar::TRANSCRIBE.label()).shortcut_text(keys)).clicked() {
+                chosen = Some(ActionId::TranscriptRun);
+            }
         }
         if chosen == Some(ActionId::ExportRanges) {
             let mut dialog = rfd::FileDialog::new().set_title("Export range markers to folder");
@@ -15561,6 +15637,7 @@ impl eframe::App for WaveApp {
         self.close_prompt(&ctx);
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
+        self.transcript_confirm_window(&ctx);
         self.selection_keys(&ctx);
         // Up and Down belong to the History panel while one of its rows has focus (before the
         // action table gets them: there they pick the left or right channel).
