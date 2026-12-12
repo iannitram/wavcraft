@@ -8121,9 +8121,10 @@ impl WaveApp {
     /// step selected. A click moves the step, as the `STEP` control verb does.
     fn step_bar(&mut self, ui: &mut egui::Ui) {
         let mut chosen = None;
+        let min = faces::button_min_size();
         ui.horizontal(|ui| {
             for step in faces::Step::ALL {
-                if ui.selectable_label(self.step == step, step.label()).clicked() {
+                if ui.add(egui::Button::new(step.label()).selected(self.step == step).min_size(min)).clicked() {
                     chosen = Some(step);
                 }
             }
@@ -15849,6 +15850,10 @@ impl eframe::App for WaveApp {
                         let open_files = self.mt_open_file_entries();
                         self.mtv.ui(ui, self.doc.as_ref(), &open_files, self.settings.snap.enabled);
                     } else {
+                        if !studio {
+                            // M2.8: show the Episode Map across the top in Podcast face too.
+                            egui::Panel::top("podcast-wave-nav").show(ui, |ui| self.navigator(ui));
+                        }
                         self.editor(ui);
                         // The divider or the display options changed: save once the pointer is up.
                         if self.spectral_dirty && !ui.ctx().input(|i| i.pointer.any_down()) {
