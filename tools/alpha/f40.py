@@ -41,6 +41,8 @@ class Control:
             head, _, labels = self.ask("STATE").partition(" undo=")
             fields = dict(kv.split("=", 1) for kv in head.split()[1:])
             undo, _, redo = labels.partition(" redo=")
+            head_redo = redo.partition(" path=")[0]
+            redo = head_redo.rpartition(" band=")[0] if " band=" in head_redo else head_redo
             fields.update(undo=undo, redo=redo)
             if fields.get("busy") == "0" or time.time() - t0 > timeout:
                 return fields
