@@ -288,3 +288,21 @@ Windows build machine (32 GB RAM), release build, 3-hour 48 kHz stereo 16-bit in
 | close, reopen the saved WAV, parity | 107.0 | 1642 MB |
 
 0 underruns. The run **fails** its 1536 MB limit at the reopen step: a closed document's block cache is not released. The step times were taken with other builds running on the machine.
+
+## Episode Map 3-hour build and rebuild (M2.6, #1676)
+
+Linux release build, 3-hour 48 kHz stereo 16-bit kit file (`long-3h-48k-stereo-16.wav`, 1920 columns), measured on 2026-12-12 at commit `fa8be8a1` (`upstream/main`).
+
+Command:
+
+```
+cargo test --release -p wavcraft-testkit --test m2_episode_map_bench -- --ignored --nocapture
+```
+
+| Measure | Result | Limit | Inside the limit |
+| --- | --- | --- | --- |
+| Initial build after open (`build_ms`) | 1361.52 ms | < 2000 ms | yes |
+| Rebuild after 10 s middle delete (`rebuild_ms`) | 35.26 ms | < 500 ms | yes |
+
+Output: `M2.6 3h Episode Map (1920 cols): build_ms=1361.52 rebuild_ms=35.26` (`1 passed; 0 failed`).
+
