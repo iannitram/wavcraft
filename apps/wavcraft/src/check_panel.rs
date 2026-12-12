@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use wavcraft_core::DocState;
 use wavcraft_core::check::{self, Report};
+use wavcraft_core::loudness::{self, Loudness};
 
 /// Draw one selectable row per finding and return the index of a clicked row.
 pub fn findings_rows(ui: &mut egui::Ui, rows: &[check::list::Row], current: Option<usize>) -> Option<usize> {
@@ -33,20 +34,30 @@ pub fn findings_rows(ui: &mut egui::Ui, rows: &[check::list::Row], current: Opti
     clicked
 }
 
+/// Draw the "Ready to publish" summary block at the bottom of the Findings panel (K5.3 + K5.4).
+pub fn summary_box(ui: &mut egui::Ui, summary: &check::summary::Summary) {
+    ui.separator();
+    ui.strong("Ready to publish");
+    for line in &summary.lines {
+        ui.label(line);
+    }
+}
+
 /// Progress is kept in thousandths.
 const STEPS: u32 = 1000;
 
 struct Job {
-    result: Receiver<Result<Option<Report>, String>>,
+    result: Receiver<Result<Option<(Report, Loudness)>, String>>,
     progress: Arc<AtomicU32>,
     cancel: Arc<AtomicBool>,
     state: Arc<DocState>,
 }
 
-/// A finished check, with the document step it scanned.
+/// A finished check, with the document step it scanned and its measured loudness.
 pub struct Checked {
     pub state: Arc<DocState>,
     pub report: Report,
+    pub loudness: Loudness,
 }
 
 /// The Episode Check run: at most one scan at a time, and the last report.
@@ -75,7 +86,14 @@ impl CheckRun {
                     ctx.request_repaint();
                 }
             };
-            let out = check::scan_doc(&s, &c, &mut report).map_err(|e| e.to_string());
+            let out = check::scan_doc(&s, &c, &mut report).map_err(|e| e.to_string()).and_then(|opt| match opt {
+                None => Ok(None),
+                Some(rep) => match loudness::measure(&s, 0..s.len_frames(), &c, &mut |_| {}) {
+                    Ok(loud) => Ok(Some((rep, loud))),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted || c.load(Ordering::Relaxed) => Ok(None),
+                    Err(e) => Err(e.to_string()),
+                },
+            });
             let _ = tx.send(out);
             ctx.request_repaint();
         });
@@ -117,10 +135,10 @@ impl CheckRun {
     pub fn poll(&mut self) -> bool {
         let Some(job) = &self.job else { return false };
         match job.result.try_recv() {
-            Ok(Ok(Some(report))) => {
+            Ok(Ok(Some((report, loudness)))) => {
                 if let Some(j) = self.job.take() {
                     log::info!(target: "wavcraft", "episode check: {} findings{}", report.findings.len(), if report.truncated { " (truncated)" } else { "" });
-                    self.checked = Some(Checked { state: j.state, report });
+                    self.checked = Some(Checked { state: j.state, report, loudness });
                 }
             }
             Ok(Ok(None)) => self.job = None,
@@ -310,6 +328,9 @@ mod tests {
         assert_eq!(clips.len(), 1, "{clips:?}");
         assert_eq!((clips[0].start, clips[0].channel), (144_000, Some(0)));
         assert!(run.checked().is_some_and(|c| Arc::ptr_eq(&c.state, &state)));
+        let checked = run.checked().unwrap();
+        assert!(checked.loudness.integrated_lufs.is_finite());
+        assert!(checked.loudness.true_peak_dbtp.is_finite());
     }
 
     #[test]

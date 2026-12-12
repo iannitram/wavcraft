@@ -4877,17 +4877,21 @@ impl WaveApp {
                     ui.label("Run Episode Check to see findings.");
                     return;
                 };
-                let Some(report) = self.check_run.report() else {
+                let Some(checked) = self.check_run.checked() else {
                     ui.label("Run Episode Check to see findings.");
                     return;
                 };
-                let rows = wavcraft_core::check::list::rows(report, doc.sample_rate());
+                let rows = wavcraft_core::check::list::rows(&checked.report, doc.sample_rate());
+                let mp3 = Mp3Options { bitrate_kbps: self.mp3_bitrate, mono: self.mp3_mono };
+                let channels = checked.state.channel_count();
+                let summary = wavcraft_core::check::summary::Summary::new(&checked.loudness, channels, &checked.report).with_mp3(mp3, channels);
                 let selection = self.selection.start() as u64..self.selection.end() as u64;
                 let current = rows.iter().position(|row| row.range == selection);
                 let clicked = egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
+                    .auto_shrink([false, true])
                     .show(ui, |ui| crate::check_panel::findings_rows(ui, &rows, current))
                     .inner;
+                crate::check_panel::summary_box(ui, &summary);
                 if let Some(index) = clicked {
                     let _ = self.control_request(&format!("CHECK click {index}"), ui.ctx());
                 }
@@ -10624,6 +10628,26 @@ impl WaveApp {
                     let row_index = command.strip_prefix("pin ").and_then(|value| value.trim().parse::<usize>().ok());
                     self.select_and_play_finding("pin", row_index)
                 }
+                "summary" => {
+                    let Some(editor) = self.editor.as_ref() else {
+                        return "ERR CHECK summary needs a file open".to_string();
+                    };
+                    let Some(checked) = self.check_run.checked() else {
+                        return "ERR CHECK summary needs a finished check".to_string();
+                    };
+                    let current = editor.history.current();
+                    let loudness = if Arc::ptr_eq(current, &checked.state) {
+                        checked.loudness
+                    } else {
+                        match wavcraft_core::loudness::measure(current, 0..current.len_frames(), &AtomicBool::new(false), &mut |_| {}) {
+                            Ok(m) => m,
+                            Err(e) => return format!("ERR {e}"),
+                        }
+                    };
+                    let channels = current.channel_count();
+                    let mp3 = Mp3Options { bitrate_kbps: self.mp3_bitrate, mono: self.mp3_mono };
+                    wavcraft_core::check::summary::Summary::new(&loudness, channels, &checked.report).control_line(mp3, channels)
+                }
                 command if command == "verify" || command.starts_with("verify ") => {
                     let path = command.strip_prefix("verify").map(str::trim).filter(|p| !p.is_empty());
                     let Some(path) = path else {
@@ -10634,7 +10658,7 @@ impl WaveApp {
                         Err(_) => "ERR CHECK verify <mp3>".to_string(),
                     }
                 }
-                _ => "ERR CHECK run|cancel|state|list|click <row>|pin <row>|verify <mp3>".to_string(),
+                _ => "ERR CHECK run|cancel|state|list|summary|click <row>|pin <row>|verify <mp3>".to_string(),
             },
             "FILLERS" => self.control_fillers(rest, ctx),
             "RUN_SCRIPT" => {
