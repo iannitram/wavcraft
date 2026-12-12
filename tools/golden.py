@@ -76,10 +76,17 @@ class Control:
             head, _, labels = answer.partition(" undo=")
             fields = dict(kv.split("=", 1) for kv in head.split()[1:])
             undo, _, redo = labels.partition(" redo=")
-            # band= sits between redo= and path=; a label is free text, so split off the last " band=" token.
-            redo, sep, band = redo.rpartition(" band=")
-            if not sep:
-                redo, band = band, ""
+            # band= (and optional face=/step=) sits between redo= and path=; split off the last " band=" token.
+            redo, sep, tail = redo.rpartition(" band=")
+            if sep:
+                parts = tail.split()
+                band = parts[0] if parts else ""
+                for kv in parts[1:]:
+                    if "=" in kv:
+                        k, v = kv.split("=", 1)
+                        fields[k] = v
+            else:
+                redo, band = tail, ""
             fields.update(undo=undo, redo=redo, band=band, path=docpath)
             if not wait or fields.get("busy") == "0" or time.time() - t0 > timeout:
                 return fields
