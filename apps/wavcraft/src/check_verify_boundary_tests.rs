@@ -17,7 +17,7 @@ fn check_verify_needs_a_word_boundary() {
     app.settings_path = None;
     app.recent_path = None;
 
-    let fallback = "ERR CHECK run|cancel|state|list|click <row>|pin <row>|verify <mp3>";
+    let fallback = "ERR CHECK run|cancel|state|list|summary|click <row>|pin <row>|verify <mp3>";
     assert_eq!(ask(&mut app, "CHECK verifyx"), fallback);
     assert_eq!(ask(&mut app, "CHECK verifyfoo"), fallback);
     assert_eq!(ask(&mut app, "CHECK verify"), "ERR CHECK verify <mp3>");
