@@ -82,9 +82,26 @@ pub fn panels_shown(face: Face, step: Step) -> Vec<&'static str> {
     }
 }
 
+/// Minimum button size for Podcast step bar and step tool buttons (M4.6): `control_height` in both
+/// directions (`(44.0, 44.0)` with Large controls on, `(18.0, 18.0)` off).
+pub fn button_min_size() -> egui::Vec2 {
+    let h = crate::theme::metrics().control_height;
+    egui::vec2(h, h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn podcast_buttons_are_44_px_with_large_controls() {
+        crate::theme::set_large(true);
+        let large = button_min_size();
+        crate::theme::set_large(false);
+        let normal = button_min_size();
+        assert_eq!((large.x, large.y), (44.0, 44.0));
+        assert_eq!((normal.x, normal.y), (18.0, 18.0));
+    }
 
     #[test]
     fn each_step_lists_only_its_tools() {
