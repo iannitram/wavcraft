@@ -50,7 +50,9 @@ class Control:
         for _ in range(300):
             head, _, labels = self.ask("STATE").partition(" undo=")
             st = dict(kv.split("=", 1) for kv in head.split()[1:])
-            st["undo"], _, st["redo"] = labels.partition(" redo=")
+            st["undo"], _, redo = labels.partition(" redo=")
+            head_redo = redo.partition(" path=")[0]
+            st["redo"] = head_redo.rpartition(" band=")[0] if " band=" in head_redo else head_redo
             if not wait or st.get("busy") == "0":
                 return st
             time.sleep(0.1)

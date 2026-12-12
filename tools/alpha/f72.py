@@ -73,7 +73,9 @@ def main():
             while True:
                 head, _, labels = ask("STATE").partition(" undo=")
                 d = dict(kv.split("=", 1) for kv in head.split()[1:])
-                d["undo"], _, d["redo"] = labels.partition(" redo=")
+                d["undo"], _, redo = labels.partition(" redo=")
+                head_redo = redo.partition(" path=")[0]
+                d["redo"] = head_redo.rpartition(" band=")[0] if " band=" in head_redo else head_redo
                 if d["busy"] == "0":
                     return d
                 time.sleep(0.2)
