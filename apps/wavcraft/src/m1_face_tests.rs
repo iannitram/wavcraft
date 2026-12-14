@@ -263,3 +263,36 @@ fn podcast_draws_the_four_step_buttons() {
     let state = ask(&mut app, "STATE");
     assert_eq!(field(&state, "step"), "clean", "clicking the Clean step button moves the step: {state}");
 }
+
+/// M2.8: the Episode Map is shown across the top in both Studio and Podcast faces for every step.
+#[test]
+fn the_map_is_shown_in_both_faces() {
+    let scratch = Scratch::new("map-both-faces");
+    let mut app = a_window(&scratch);
+    let ctx = app.ctx.clone();
+    let state = Document::from_buffer(AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.25; 48_000]] }).expect("1 s doc").state;
+    app.add_document(state, &ctx);
+    finish(&mut app);
+
+    // Studio face (Workbench shows the map across the top; Standard shows it via the zoom panel).
+    app.settings.layout_style = settings::LayoutStyle::Workbench;
+    let _ = drawn_text(&mut app);
+    let studio_map = ask(&mut app, "EPISODEMAP");
+    assert!(studio_map.starts_with("OK "), "studio EPISODEMAP: {studio_map}");
+    let studio_cols: usize = field(&studio_map, "cols").parse().unwrap_or(0);
+    assert!(studio_cols > 0, "studio Episode Map cols > 0: {studio_map}");
+
+    // Podcast face: Episode Map paints non-zero columns for all four steps in both layouts.
+    assert!(ask(&mut app, "FACE podcast").starts_with("OK"));
+    for style in [settings::LayoutStyle::Standard, settings::LayoutStyle::Workbench] {
+        app.settings.layout_style = style;
+        for step in ["record", "clean", "check", "publish"] {
+            assert!(ask(&mut app, &format!("STEP {step}")).starts_with("OK"), "STEP {step}");
+            let _ = drawn_text(&mut app);
+            let reply = ask(&mut app, "EPISODEMAP");
+            assert!(reply.starts_with("OK "), "style={style:?} step={step} EPISODEMAP: {reply}");
+            let cols: usize = field(&reply, "cols").parse().unwrap_or(0);
+            assert!(cols > 0, "style={style:?} step={step} cols > 0: {reply}");
+        }
+    }
+}
