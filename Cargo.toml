@@ -48,6 +48,9 @@ soundcraft-time = { git = "https://github.com/iannitram/soundcraft", rev = "1435
 craft-mp3 = { git = "https://github.com/iannitram/craft-mp3", rev = "f7711befe30b71e6b7b08061a0719ac04d800a58" }
 # #1627: craft-audio, the pure-Rust FLAC encoder (MIT OR Apache-2.0), pinned to dc2aee15d8d4a33f6e3d02248e25026208e4b07c.
 craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "dc2aee15d8d4a33f6e3d02248e25026208e4b07c", default-features = false, features = ["flac-encode"] }
+# #1717 (L1.9): craft-asr, Whisper speech-to-text on candle (MIT OR Apache-2.0), pinned to the same
+# storytold/craft-libs commit as craft-audio so the workspace holds one checkout.
+craft-asr = { git = "https://github.com/storytold/craft-libs", rev = "dc2aee15d8d4a33f6e3d02248e25026208e4b07c", default-features = false, features = ["candle"] }
 
 serde_json = "1" # MIT OR Apache-2.0; already in Cargo.lock through the SoundCraft crates
 # SESX XML session import/export: MIT, already in Cargo.lock.

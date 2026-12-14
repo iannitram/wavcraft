@@ -70,6 +70,10 @@ pub struct Step {
     /// The audio-position shifts this step applied, in order (a compound edit may apply several).
     /// Empty when the edit did not move time.
     shifts: Vec<Shift>,
+    /// Whether `shifts` accounts for every move of audio this step made. False when the length
+    /// may have changed with no shift recorded (a plain [`History::push`], a restored journal), or
+    /// when the step stands for steps that are partly unknown or gone.
+    shifts_known: bool,
 }
 
 impl Step {
@@ -217,7 +221,7 @@ impl History {
         let made = h.add_counts(&state);
         h.current_bytes = state.disk_bytes_referenced();
         let id = h.alloc_id();
-        h.steps.push(Step { id, label: OPEN.to_string(), state, made_bytes: made, change: Change::None, shifts: Vec::new() });
+        h.steps.push(Step { id, label: OPEN.to_string(), state, made_bytes: made, change: Change::None, shifts: Vec::new(), shifts_known: true });
         h
     }
 
@@ -243,7 +247,8 @@ impl History {
             let state = Arc::new(state);
             let made = h.add_counts(&state);
             let id = h.alloc_id();
-            h.steps.push(Step { id, label, state, made_bytes: made, change: Change::LengthFrom { frame: 0 }, shifts: Vec::new() });
+            let (change, shifts, shifts_known) = (Change::LengthFrom { frame: 0 }, Vec::new(), false);
+            h.steps.push(Step { id, label, state, made_bytes: made, change, shifts, shifts_known });
         }
         h.current_bytes = h.current().disk_bytes_referenced();
         Some(h)
@@ -281,13 +286,15 @@ impl History {
     /// The shifts of every step after `id` up to and including the cursor step, in order,
     /// flattening the several shifts a compound step may hold. `None` when `id` is not in the
     /// history, or lies after the cursor (a step still in the redo tail): a scan that started on
-    /// such a step cannot be folded forward. `Some(vec![])` when `id` is the current step.
+    /// such a step cannot be folded forward. `None` too when a step in the range moved audio in a
+    /// way it did not record. `Some(vec![])` when `id` is the current step.
     pub fn shifts_since(&self, id: StepId) -> Option<Vec<Shift>> {
         let at = self.index_of(id)?;
         if at > self.cursor {
             return None;
         }
-        Some(self.steps[at + 1..=self.cursor].iter().flat_map(|s| s.shifts.iter().cloned()).collect())
+        let after = &self.steps[at + 1..=self.cursor];
+        after.iter().all(|s| s.shifts_known).then(|| after.iter().flat_map(|s| s.shifts.iter().cloned()).collect())
     }
 
     /// Capture an anchor at the current step before running a multi-step script (N4.9).
@@ -378,7 +385,9 @@ impl History {
         let made = self.add_counts(&state);
         self.current_bytes = state.disk_bytes_referenced();
         let id = self.alloc_id();
-        self.steps.push(Step { id, label, state, made_bytes: made, change, shifts });
+        // A change of length with no shift recorded: where the audio went is not known.
+        let shifts_known = !shifts.is_empty() || !matches!(change, Change::LengthFrom { .. });
+        self.steps.push(Step { id, label, state, made_bytes: made, change, shifts, shifts_known });
         self.cursor = self.steps.len() - 1;
         self.evict_over_cap()
     }
@@ -511,6 +520,7 @@ impl History {
         }
         let change = union_change(self.steps[cursor + 1..=self.cursor].iter().map(|s| &s.change));
         let shifts: Vec<Shift> = self.steps[cursor + 1..=self.cursor].iter().flat_map(|s| s.shifts.iter().cloned()).collect();
+        let shifts_known = self.steps[cursor + 1..=self.cursor].iter().all(|s| s.shifts_known);
         let state = self.current().clone();
         let gone = self.steps.len() - (cursor + 1);
         for step in self.steps.split_off(cursor + 1) {
@@ -519,7 +529,7 @@ impl History {
         let made = self.add_counts(&state);
         let current_bytes = state.disk_bytes_referenced();
         let id = self.alloc_id();
-        self.steps.push(Step { id, label: label.into(), state, made_bytes: made, change, shifts });
+        self.steps.push(Step { id, label: label.into(), state, made_bytes: made, change, shifts, shifts_known });
         self.cursor = self.steps.len() - 1;
         self.current_bytes = current_bytes;
         Some(gone)
@@ -552,11 +562,14 @@ impl History {
             made_bytes: anchor_made,
             change: anchor.change.clone(),
             shifts: Vec::new(),
+            shifts_known: true,
         });
         let made = self.add_counts(&state);
         let current_bytes = state.disk_bytes_referenced();
         let id = self.alloc_id();
-        self.steps.push(Step { id, label: label.into(), state, made_bytes: made, change: Change::LengthFrom { frame: 0 }, shifts });
+        // The cap dropped some of the script's steps, and their shifts with them.
+        let (change, shifts_known) = (Change::LengthFrom { frame: 0 }, false);
+        self.steps.push(Step { id, label: label.into(), state, made_bytes: made, change, shifts, shifts_known });
         self.cursor = self.steps.len() - 1;
         self.current_bytes = current_bytes;
         self.evict_over_cap();
@@ -590,6 +603,7 @@ impl History {
             made_bytes: made,
             change: anchor.change.clone(),
             shifts: Vec::new(),
+            shifts_known: true,
         });
         self.cursor = 0;
         self.current_bytes = current_bytes;

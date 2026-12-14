@@ -6,6 +6,10 @@
 `TRANSCRIPT export txt <tmp>/a.txt` and `TRANSCRIPT export srt <tmp>/a.srt` must write files whose
 bytes equal the literal expected text and SRT below for the fixture sidecar, and no temporary file
 may be left in the folder.
+
+L5.5's search is checked on a second fixture opened with `OPEN`: `TRANSCRIPT find the` must answer
+`OK matches=3`, two `KEY Ctrl+G` must leave `cursor_frame=240000` in STATE and `KEY Ctrl+Shift+G`
+must leave `cursor_frame=48000` in STATE.
 """
 import argparse
 import json
@@ -33,6 +37,16 @@ WORDS = [
     ("test.", 138_000, 156_000),
 ]
 
+# The second fixture's words (L5.5's search check): "the" at word starts 48 000, 240 000 and
+# 480 000, so `TRANSCRIPT find the` has three matches to count and to walk with the keys. The file
+# runs past the last word; nothing else is in it, so the count is exactly three.
+FIND_WORDS = [
+    ("the", 48_000, 60_000),
+    ("the", 240_000, 252_000),
+    ("the", 480_000, 492_000),
+]
+FIND_SECONDS = 11
+
 # What the two exports must write, byte for byte, for the fixture above.
 EXPECTED_TXT = b"hello world. This is a test.\n"
 EXPECTED_SRT = (
@@ -46,14 +60,14 @@ EXPECTED_SRT = (
 ).encode("utf-8")
 
 
-def make_wav(path):
+def make_wav(path, seconds=SECONDS):
     # One 16 384-frame chunk of a repeating ramp, written as many times as the length needs.
     chunk_frames = 16_384
     chunk = bytearray()
     for i in range(chunk_frames):
         value = int(5000 * ((i % 97) / 48 - 1))
         chunk.extend(struct.pack("<hh", value, value))
-    total = SECONDS * RATE
+    total = seconds * RATE
     full, rest = divmod(total, chunk_frames)
     with wave.open(path, "wb") as out:
         out.setnchannels(2)
@@ -65,11 +79,11 @@ def make_wav(path):
             out.writeframesraw(bytes(chunk[: rest * 4]))
 
 
-def write_sidecar(path):
+def write_sidecar(path, words=WORDS):
     sidecar = {
         "version": 1,
         "sample_rate": RATE,
-        "words": [{"text": text, "start": start, "end": end} for text, start, end in WORDS],
+        "words": [{"text": text, "start": start, "end": end} for text, start, end in words],
     }
     with open(path, "w", encoding="utf-8") as out:
         json.dump(sidecar, out)
@@ -137,7 +151,12 @@ def main():
             raise RuntimeError("the file did not finish opening")
 
         words = c.ask("TRANSCRIPT state")
-        assert words == f"OK running=0 words={len(WORDS)} first=48000-72000", words
+        # `current=` is an optional trailing field, present once the first frame has tracked the
+        # playhead; the playhead is at 0, in the gap before the first word, so it is `-` then.
+        assert words in (
+            f"OK running=0 words={len(WORDS)} first=48000-72000",
+            f"OK running=0 words={len(WORDS)} first=48000-72000 current=-",
+        ), words
 
         out_txt = os.path.join(work, "a.txt")
         out_srt = os.path.join(work, "a.srt")
@@ -154,6 +173,35 @@ def main():
         temps = [name for name in os.listdir(work) if ".wavcraft-tmp-" in name]
         assert not temps, f"temporary files were left in the folder: {temps}"
         print("PASS no temporary file is left in the folder")
+
+        # L5.5: OPEN swaps in the second fixture, whose words are "the" at 48 000, 240 000 and
+        # 480 000; find must count the three matches and the keys must walk them.
+        wav2 = os.path.join(work, "episode2.wav")
+        make_wav(wav2, FIND_SECONDS)
+        write_sidecar(wav2 + ".transcript.json", FIND_WORDS)
+        c.ask("OPEN " + wav2)
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            state = c.ask("STATE")
+            if f"frames={FIND_SECONDS * RATE} " in state and "busy=0" in state:
+                break
+            time.sleep(.1)
+        else:
+            raise RuntimeError("the second file did not finish opening")
+
+        assert c.ask("TRANSCRIPT find the") == "OK matches=3", "TRANSCRIPT find the did not answer OK matches=3"
+        print("PASS TRANSCRIPT find the answers OK matches=3 for the fixture sidecar")
+
+        c.ask("KEY Ctrl+G")
+        c.ask("KEY Ctrl+G")
+        state = c.ask("STATE")
+        assert " cursor_frame=240000 " in state, f"two KEY Ctrl+G did not leave cursor_frame=240000 in STATE: {state}"
+        print("PASS two KEY Ctrl+G leave cursor_frame=240000 in STATE")
+
+        c.ask("KEY Ctrl+Shift+G")
+        state = c.ask("STATE")
+        assert " cursor_frame=48000 " in state, f"KEY Ctrl+Shift+G did not leave cursor_frame=48000 in STATE: {state}"
+        print("PASS KEY Ctrl+Shift+G leaves cursor_frame=48000 in STATE")
 
         c.ask("QUIT discard")
         proc.wait(timeout=30)

@@ -46,3 +46,6 @@ unsafe_code = "deny"
 [lints.clippy]
 dbg_macro = "warn"
 todo = "warn"
+
+[dev-dependencies]
+yaml-rust2 = { version = "0.10", default-features = false }

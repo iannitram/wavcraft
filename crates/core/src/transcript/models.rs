@@ -4,9 +4,7 @@ use std::fs::File;
 #[cfg(feature = "whisper")]
 use std::io::Write;
 use std::io::{self, Read};
-use std::path::Path;
-#[cfg(feature = "whisper")]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(feature = "whisper")]
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -31,16 +29,36 @@ pub struct Model {
 }
 
 /// OpenAI Whisper base, pinned to the published repository revision.
+///
+/// Includes `generation_config.json` because `craft-asr`'s `Whisper::load` requires and
+/// verifies all four files (`config.json`, `generation_config.json`, `tokenizer.json`,
+/// `model.safetensors`) for alignment heads and suppressed tokens.
 pub const WHISPER_BASE: Model = Model {
     id: "whisper-base",
     repo: "openai/whisper-base",
     revision: "e37978b90ca9030d5170a5c07aadb050351a65bb",
     files: &[
         ModelFile { name: "config.json", sha256: "a153c53883a6799b6f056b4a8d1a515c9926d03994682ba88a7616618d7da0c1" },
+        ModelFile { name: "generation_config.json", sha256: "444b3f636d2fff89dd9ecf549e2a085b61f7ff0fa0246d4628bac6a3b8cc9ba4" },
         ModelFile { name: "tokenizer.json", sha256: "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566" },
         ModelFile { name: "model.safetensors", sha256: "07cadb9f25677c8d50df603e66a98fbd842cce45047139baeb16e6219a1e807b" },
     ],
 };
+
+/// The default root folder for downloaded speech models: `<local app data dir>/wavcraft/models`.
+pub fn default_models_dir() -> PathBuf {
+    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("wavcraft").join("models")
+}
+
+/// The folder where `model`'s files live inside `models_dir`.
+pub fn model_dir(models_dir: &Path, model: &Model) -> PathBuf {
+    models_dir.join(model.id)
+}
+
+/// Names of the files in `model` that are not present as regular files in `folder`.
+pub fn missing_files(folder: &Path, model: &Model) -> Vec<&'static str> {
+    model.files.iter().map(|f| f.name).filter(|name| !folder.join(name).is_file()).collect()
+}
 
 impl Model {
     /// The URL of `file` at this model's pinned revision.
@@ -180,13 +198,25 @@ mod tests {
     fn catalogue_hashes_are_64_hex() {
         assert_eq!(WHISPER_BASE.revision.len(), 40);
         assert!(WHISPER_BASE.revision.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)));
-        assert_eq!(WHISPER_BASE.files.len(), 3);
+        assert_eq!(WHISPER_BASE.files.len(), 4);
         assert!(WHISPER_BASE.files.iter().all(|file| lower_hex(file.sha256)));
-        assert_eq!(WHISPER_BASE.files.iter().map(|file| file.name).collect::<Vec<_>>(), ["config.json", "tokenizer.json", "model.safetensors"]);
         assert_eq!(
-            WHISPER_BASE.url(&WHISPER_BASE.files[2]),
+            WHISPER_BASE.files.iter().map(|file| file.name).collect::<Vec<_>>(),
+            ["config.json", "generation_config.json", "tokenizer.json", "model.safetensors"]
+        );
+        assert_eq!(
+            WHISPER_BASE.url(&WHISPER_BASE.files[3]),
             format!("https://huggingface.co/openai/whisper-base/resolve/{}/model.safetensors", WHISPER_BASE.revision)
         );
+    }
+
+    #[test]
+    fn missing_files_reports_absent_entries() {
+        let dir = temp_dir("missing");
+        assert_eq!(missing_files(&dir, &WHISPER_BASE), vec!["config.json", "generation_config.json", "tokenizer.json", "model.safetensors"]);
+        std::fs::write(dir.join("config.json"), b"{}").unwrap();
+        assert_eq!(missing_files(&dir, &WHISPER_BASE), vec!["generation_config.json", "tokenizer.json", "model.safetensors"]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

@@ -272,3 +272,19 @@ G35_WAV=<scratch>/kit/long-3h-48k-stereo-16.wav xvfb-run -a -s '-screen 0 1920x1
 ```
 
 The script `tools/alpha/g35.py` checks that MATCH answers `OK` with `changed=1`, that SAVE answers `OK` and the save finishes, that the loudness and true peak are in range, and that the app's log has no `ERROR` line. The run printed `PASS 8/8` and exit 0.
+
+## 3-hour soak (S5.7, `tools/alpha/soak-3h.py`)
+
+Windows build machine (32 GB RAM), release build, 3-hour 48 kHz stereo 16-bit input, silent output, block cache set to 512 MB (the default on an 8 GB machine), 2026-12-10. Peak working set after each step:
+
+| step | seconds | peak so far |
+| --- | --- | --- |
+| open | 15.6 | 970 MB |
+| 50 edits | 8.7 | 1130 MB |
+| Match Loudness (-16.00 LUFS, -0.87 dBTP) | 323.7 | 1130 MB |
+| fake transcribe | 424.4 | 1130 MB |
+| Episode Check | 161.8 | 1130 MB |
+| save WAV and MP3 | 637.1 | 1130 MB |
+| close, reopen the saved WAV, parity | 107.0 | 1642 MB |
+
+0 underruns. The run **fails** its 1536 MB limit at the reopen step: a closed document's block cache is not released. The step times were taken with other builds running on the machine.
