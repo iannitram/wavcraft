@@ -8164,20 +8164,15 @@ impl WaveApp {
                 if let Some(why) = self.edit_lock() {
                     return Err(why.to_string());
                 }
-                if self.running.is_some() || self.saving.is_some() {
+                if self.running.is_some() || self.saving.is_some() || self.matcher.animating() {
                     return Err("wait for the current job to finish".to_string());
                 }
-                let Some(e) = &mut self.editor else {
+                let Some(e) = &self.editor else {
                     return Err("Match Loudness needs an open file".to_string());
                 };
-                let state = e.history.current().clone();
-                let r = wavcraft_core::match_loudness::run(&state, &Target::PODCAST, None, &AtomicBool::new(false), &mut |_| {})
-                    .map_err(|err| err.to_string())?;
-                if !r.edit.is_noop() {
-                    e.history.push_edit(r.edit);
-                    self.notice = Some(r.message);
-                    self.rebuild(ctx);
-                }
+                // On the Match Loudness panel's worker, never the UI thread; finish_match applies it.
+                self.matcher.target = Target::PODCAST;
+                self.matcher.start_run(e.history.current().clone());
                 Ok(())
             }
             "file.saveAsMp3" => {
