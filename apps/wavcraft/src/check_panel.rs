@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use wavcraft_core::DocState;
 use wavcraft_core::check::{self, Report};
+use wavcraft_core::loudness::{self, Loudness};
 
 /// Draw one selectable row per finding and return the index of a clicked row.
 pub fn findings_rows(ui: &mut egui::Ui, rows: &[check::list::Row], current: Option<usize>) -> Option<usize> {
@@ -33,20 +34,30 @@ pub fn findings_rows(ui: &mut egui::Ui, rows: &[check::list::Row], current: Opti
     clicked
 }
 
+/// Draw the "Ready to publish" summary block at the bottom of the Findings panel (K5.3 + K5.4).
+pub fn summary_box(ui: &mut egui::Ui, summary: &check::summary::Summary) {
+    ui.separator();
+    ui.strong("Ready to publish");
+    for line in &summary.lines {
+        ui.label(line);
+    }
+}
+
 /// Progress is kept in thousandths.
 const STEPS: u32 = 1000;
 
 struct Job {
-    result: Receiver<Result<Option<Report>, String>>,
+    result: Receiver<Result<Option<(Report, Loudness)>, String>>,
     progress: Arc<AtomicU32>,
     cancel: Arc<AtomicBool>,
     state: Arc<DocState>,
 }
 
-/// A finished check, with the document step it scanned.
+/// A finished check, with the document step it scanned and its measured loudness.
 pub struct Checked {
     pub state: Arc<DocState>,
     pub report: Report,
+    pub loudness: Loudness,
 }
 
 /// The Episode Check run: at most one scan at a time, and the last report.
@@ -55,6 +66,15 @@ pub struct CheckRun {
     job: Option<Job>,
     checked: Option<Checked>,
     error: Option<String>,
+    refresh: Option<Refresh>,
+}
+
+/// The summary's loudness re-measured on a worker for a step after the checked one (K5.3).
+struct Refresh {
+    state: Arc<DocState>,
+    rx: Receiver<Loudness>,
+    cancel: Arc<AtomicBool>,
+    shown: Loudness,
 }
 
 impl CheckRun {
@@ -75,7 +95,14 @@ impl CheckRun {
                     ctx.request_repaint();
                 }
             };
-            let out = check::scan_doc(&s, &c, &mut report).map_err(|e| e.to_string());
+            let out = check::scan_doc(&s, &c, &mut report).map_err(|e| e.to_string()).and_then(|opt| match opt {
+                None => Ok(None),
+                Some(rep) => match loudness::measure(&s, 0..s.len_frames(), &c, &mut |_| {}) {
+                    Ok(loud) => Ok(Some((rep, loud))),
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted || c.load(Ordering::Relaxed) => Ok(None),
+                    Err(e) => Err(e.to_string()),
+                },
+            });
             let _ = tx.send(out);
             ctx.request_repaint();
         });
@@ -98,6 +125,9 @@ impl CheckRun {
     /// Drop any running scan and any finished report (when a document closes).
     pub fn forget(&mut self) {
         self.cancel();
+        if let Some(r) = self.refresh.take() {
+            r.cancel.store(true, Ordering::Relaxed);
+        }
         self.checked = None;
         self.error = None;
     }
@@ -117,10 +147,10 @@ impl CheckRun {
     pub fn poll(&mut self) -> bool {
         let Some(job) = &self.job else { return false };
         match job.result.try_recv() {
-            Ok(Ok(Some(report))) => {
+            Ok(Ok(Some((report, loudness)))) => {
                 if let Some(j) = self.job.take() {
                     log::info!(target: "wavcraft", "episode check: {} findings{}", report.findings.len(), if report.truncated { " (truncated)" } else { "" });
-                    self.checked = Some(Checked { state: j.state, report });
+                    self.checked = Some(Checked { state: j.state, report, loudness });
                 }
             }
             Ok(Ok(None)) => self.job = None,
@@ -140,6 +170,37 @@ impl CheckRun {
     /// The last finished check.
     pub fn checked(&self) -> Option<&Checked> {
         self.checked.as_ref()
+    }
+
+    /// The summary's loudness for `current` (K5.3: it refreshes after each fix): the check's own
+    /// measurement on the step it scanned, otherwise one re-measured on a worker, the last value
+    /// shown until it lands.
+    pub fn summary_loudness(&mut self, current: &Arc<DocState>, ctx: &egui::Context) -> Option<Loudness> {
+        let checked = self.checked.as_ref()?;
+        if Arc::ptr_eq(current, &checked.state) {
+            return Some(checked.loudness);
+        }
+        let last = self.refresh.as_ref().map_or(checked.loudness, |r| r.shown);
+        if let Some(r) = self.refresh.as_mut().filter(|r| Arc::ptr_eq(&r.state, current)) {
+            if let Ok(l) = r.rx.try_recv() {
+                r.shown = l;
+            }
+            return Some(r.shown);
+        }
+        if let Some(old) = self.refresh.take() {
+            old.cancel.store(true, Ordering::Relaxed);
+        }
+        let (tx, rx) = channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (s, c, ctx) = (current.clone(), cancel.clone(), ctx.clone());
+        let _ = std::thread::Builder::new().name("check-summary".into()).spawn(move || {
+            if let Ok(l) = loudness::measure(&s, 0..s.len_frames(), &c, &mut |_| {}) {
+                let _ = tx.send(l);
+                ctx.request_repaint();
+            }
+        });
+        self.refresh = Some(Refresh { state: current.clone(), rx, cancel, shown: last });
+        Some(last)
     }
 
     /// The last finished check's report.
@@ -310,6 +371,26 @@ mod tests {
         assert_eq!(clips.len(), 1, "{clips:?}");
         assert_eq!((clips[0].start, clips[0].channel), (144_000, Some(0)));
         assert!(run.checked().is_some_and(|c| Arc::ptr_eq(&c.state, &state)));
+        let checked = run.checked().unwrap();
+        assert!(checked.loudness.integrated_lufs.is_finite());
+        assert!(checked.loudness.true_peak_dbtp.is_finite());
+    }
+
+    #[test]
+    fn the_summary_loudness_refreshes_after_an_edit() {
+        let (dir, other) = (TempDir::new("refresh"), TempDir::new("refresh-edited"));
+        let (state, quieter) = (clipped_doc(&dir, 10), clipped_doc(&other, 5));
+        let (mut run, ctx) = (CheckRun::default(), egui::Context::default());
+        run.start(state.clone(), &ctx);
+        wait(&mut run);
+        let checked = run.checked().unwrap().loudness;
+        assert_eq!(run.summary_loudness(&state, &ctx), Some(checked));
+        // Catches: a summary that keeps the checked step's loudness after the document moved on.
+        let until = Instant::now() + Duration::from_secs(60);
+        while run.summary_loudness(&quieter, &ctx) == Some(checked) {
+            assert!(Instant::now() < until, "the summary never re-measured the new step");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]
