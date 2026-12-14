@@ -17343,6 +17343,10 @@ mod l1_12_sidecar_tests;
 mod h2_8_typed_cell_tests;
 
 #[cfg(test)]
+#[path = "e1_2_fade_handle_tests.rs"]
+mod e1_2_fade_handle_tests;
+
+#[cfg(test)]
 #[path = "l4_4_fillers_tests.rs"]
 mod l4_4_fillers_tests;
 
