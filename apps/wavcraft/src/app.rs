@@ -8117,11 +8117,13 @@ impl WaveApp {
         }
     }
 
-    /// The Podcast face's step bar (M1.5): Record, Clean, Check, Publish on one row, the current
-    /// step selected. A click moves the step, as the `STEP` control verb does.
+    /// The Podcast face's step bar (M1.5) and active step's tools (M1.7-M1.11): Record, Clean,
+    /// Check, Publish on one row, followed by the current step's tool buttons (and input meter
+    /// during Record).
     fn step_bar(&mut self, ui: &mut egui::Ui) {
         let mut chosen = None;
         let min = faces::button_min_size();
+        let mut clicked_tool: Option<&'static str> = None;
         ui.horizontal(|ui| {
             for step in faces::Step::ALL {
                 if ui.add(egui::Button::new(step.label()).selected(self.step == step).min_size(min)).clicked() {
@@ -8129,8 +8131,64 @@ impl WaveApp {
                 }
             }
         });
+        ui.horizontal(|ui| {
+            for &tool in faces::tools(self.step) {
+                let label = faces::tool_label(tool);
+                if !label.is_empty() && ui.add(egui::Button::new(label).min_size(min)).clicked() {
+                    clicked_tool = Some(tool);
+                }
+            }
+        });
+        if self.step == faces::Step::Record {
+            self.input_strip(ui);
+        }
         if let Some(step) = chosen {
             self.step = step;
+        }
+        if let Some(tool) = clicked_tool {
+            let ctx = ui.ctx().clone();
+            let result = self.run_step_tool(tool, &ctx);
+            self.report(result);
+        }
+    }
+
+    /// Run one Podcast step tool by its `faces::tools` name (M1.7-M1.11).
+    fn run_step_tool(&mut self, name: &str, ctx: &egui::Context) -> Result<(), String> {
+        match name {
+            "record.start" => self.quick_record().map(|_| ()),
+            "record.stop" => match self.finish_recording(true, ctx) {
+                Some(t) if t.error.is_none() => Ok(()),
+                Some(t) => Err(format!("the take stopped early: {} (kept at {})", t.error.unwrap_or_default(), t.path.display())),
+                None => Err("not recording".to_string()),
+            },
+            "match.run" => {
+                if let Some(why) = self.edit_lock() {
+                    return Err(why.to_string());
+                }
+                if self.running.is_some() || self.saving.is_some() || self.matcher.animating() {
+                    return Err("wait for the current job to finish".to_string());
+                }
+                let Some(e) = &self.editor else {
+                    return Err("Match Loudness needs an open file".to_string());
+                };
+                // On the Match Loudness panel's worker, never the UI thread; finish_match applies it.
+                self.matcher.target = Target::PODCAST;
+                self.matcher.start_run(e.history.current().clone());
+                Ok(())
+            }
+            "file.saveAsMp3" => {
+                if self.editor.is_none() {
+                    return Err("Save As MP3 needs an open file".to_string());
+                }
+                self.open_export_dialog();
+                self.export_choice = ExportChoice { format: SaveFormat::Mp3, ..self.export_choice }.fitted();
+                Ok(())
+            }
+            "effect.noise_reduction" => self.run_command(Command::NoiseReductionDialog, ctx).map(|_| ()),
+            _ => match actions::id_by_name(name) {
+                Some(id) => self.run_action(id, ctx).map(|_| ()),
+                None => Err(format!("no action named {name:?}")),
+            },
         }
     }
 
@@ -10694,12 +10752,9 @@ impl WaveApp {
                     "ERR STEPTOOL needs the Podcast face".to_string()
                 } else {
                     match faces::step_of(name) {
-                        Some(step) if step == self.step => match actions::id_by_name(name) {
-                            Some(id) => match self.run_action(id, ctx) {
-                                Ok(_) => format!("OK step={} tool={}", self.step.name(), name),
-                                Err(e) => format!("ERR {e}"),
-                            },
-                            None => format!("ERR no action named {name:?}"),
+                        Some(step) if step == self.step => match self.run_step_tool(name, ctx) {
+                            Ok(()) => format!("OK step={} tool={}", self.step.name(), name),
+                            Err(e) => format!("ERR {e}"),
                         },
                         Some(step) => format!("ERR {name} is a {} tool; the step is {}", step.name(), self.step.name()),
                         None => format!("ERR no tool named {name:?} in the Podcast steps"),
