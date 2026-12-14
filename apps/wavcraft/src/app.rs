@@ -4877,14 +4877,17 @@ impl WaveApp {
                     ui.label("Run Episode Check to see findings.");
                     return;
                 };
+                let current = self.editor.as_ref().map(|e| e.history.current().clone());
+                let fresh = current.as_ref().and_then(|c| self.check_run.summary_loudness(c, ui.ctx()));
                 let Some(checked) = self.check_run.checked() else {
                     ui.label("Run Episode Check to see findings.");
                     return;
                 };
                 let rows = wavcraft_core::check::list::rows(&checked.report, doc.sample_rate());
                 let mp3 = Mp3Options { bitrate_kbps: self.mp3_bitrate, mono: self.mp3_mono };
-                let channels = checked.state.channel_count();
-                let summary = wavcraft_core::check::summary::Summary::new(&checked.loudness, channels, &checked.report).with_mp3(mp3, channels);
+                let channels = current.as_ref().map_or_else(|| checked.state.channel_count(), |c| c.channel_count());
+                let summary = wavcraft_core::check::summary::Summary::new(&fresh.unwrap_or(checked.loudness), channels, &checked.report)
+                    .with_mp3(mp3, channels);
                 let selection = self.selection.start() as u64..self.selection.end() as u64;
                 let current = rows.iter().position(|row| row.range == selection);
                 let clicked = egui::ScrollArea::vertical()
