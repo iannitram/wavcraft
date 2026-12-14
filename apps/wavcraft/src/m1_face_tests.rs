@@ -274,7 +274,7 @@ fn settle_all(app: &mut WaveApp) {
         app.check_run.poll();
         let state = ask(app, "STATE");
         let check = ask(app, "CHECK state");
-        if field(&state, "busy") == "0" && field(&check, "running") != "1" {
+        if field(&state, "busy") == "0" && field(&check, "running") != "1" && !app.matcher.animating() {
             return;
         }
         assert!(std::time::Instant::now() < deadline, "timed out waiting for idle: state={state} check={check}");
