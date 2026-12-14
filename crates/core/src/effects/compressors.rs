@@ -244,7 +244,7 @@ impl Lane {
             self.window.pop_back();
         }
         self.window.push_back((t, need));
-        while self.window.front().is_some_and(|(i, _)| *i + look as u64 <= t) {
+        while self.window.front().is_some_and(|(i, _)| *i + (look as u64) < t) {
             self.window.pop_front();
         }
         let m = self.window.front().map_or(1.0, |(_, v)| *v);
@@ -752,7 +752,7 @@ struct MultibandCore {
 impl MultibandCore {
     fn new(p: &[f64], channels: usize, rate: u32) -> MultibandCore {
         let r = f64::from(rate);
-        let nyq = 0.45 * r;
+        let nyq = (0.45 * r).max(20.0);
         let low = get(p, multiband::LOW, 120.0).clamp(20.0, nyq);
         let mid = get(p, multiband::MID, 2000.0).clamp(low, nyq);
         let high = get(p, multiband::HIGH, 10000.0).clamp(mid, nyq);

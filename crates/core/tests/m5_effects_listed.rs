@@ -11,6 +11,7 @@ fn a_release_build_lists_no_dehummer_or_dereverb() {
     assert!(!release.contains(&"DeHummer"), "{release:?}");
     assert!(!release.contains(&"DeReverb"), "{release:?}");
     assert!(!release.contains(&"Hard Limiter") && release.contains(&"Dynamics"), "{release:?}");
+    assert!(!release.contains(&"Graphic Phase Shifter"), "{release:?}");
     for id in effects::OUT_OF_V1 {
         assert!(effects::find(id).is_some(), "{id} is still registered (its code stays)");
     }
