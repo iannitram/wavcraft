@@ -115,6 +115,18 @@ fn thirty_band_all_up_six_has_bounded_ripple() {
 }
 
 #[test]
+fn the_top_slider_is_a_treble_shelf_heard_at_48k() {
+    // Catches: a top band (>22k / >25k) skipped above 0.45 x the rate, so its slider does nothing.
+    for (bands, top) in [(1, 20), (2, 30)] {
+        let p = settings(bands, &[(top, 8.0)], 0.0);
+        let high = gain_db(&p, 19_000.0, &format!("shelf{bands}"));
+        assert!(high > 5.0, "{top} bands: 19 kHz moved only {high} dB");
+        let low = gain_db(&p, 1000.0, &format!("shelf-low{bands}"));
+        assert!(low.abs() < 0.5, "{top} bands: 1 kHz moved {low} dB");
+    }
+}
+
+#[test]
 fn bands_beyond_the_chosen_count_are_ignored() {
     // 10 bands chosen: sliders 11..30 do nothing.
     let p = settings(0, &[(20, 24.0), (30, 24.0)], 0.0);

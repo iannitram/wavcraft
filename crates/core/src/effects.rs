@@ -431,6 +431,9 @@ pub const OUT_OF_V1: &[&str] = &[
     "scientific_filter",
     "stereo_expander",
     "graphic_phase_shifter",
+    // Reapplied with these, and held back until after 1.0 the same way (owner ruling, 2026-12-14).
+    "guitar_suite",
+    "chorus_flanger",
 ];
 
 /// The effects a release build (`release`) or a debug build lists, with their [`all`] indexes

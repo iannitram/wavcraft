@@ -375,6 +375,9 @@ pub fn factory_presets(id: &str) -> Vec<(&'static str, Vec<f64>)> {
                 for (name, range, gain, bands) in list {
                     let (_, mut v) = preset(e, name, &[("bands", count), ("range_db", *range), ("master_db", *gain)]);
                     v[1..1 + bands.len()].copy_from_slice(bands);
+                    // The top slider is now a treble shelf from 16 kHz. Audition's >22k/>25k value
+                    // was out of hearing, so the presets leave the shelf flat to sound as they did.
+                    v[bands.len()] = 0.0;
                     out.push((name, v));
                 }
             }
