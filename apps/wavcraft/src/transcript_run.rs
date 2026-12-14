@@ -32,6 +32,36 @@ struct Job {
     start_step: StepId,
 }
 
+/// Whether starting real transcription requires downloading missing Whisper model files first.
+/// Always `false` when `WAVCRAFT_FAKE_SPEECH=1` or when built without the `whisper` feature.
+pub fn needs_model_download() -> bool {
+    let fake = std::env::var("WAVCRAFT_FAKE_SPEECH").as_deref() == Ok("1");
+    #[cfg(feature = "whisper")]
+    {
+        needs_model_download_in(&model_folder(), fake)
+    }
+    #[cfg(not(feature = "whisper"))]
+    {
+        needs_model_download_in(Path::new(""), fake)
+    }
+}
+
+/// Pure helper for `needs_model_download` against an explicit `folder` and `fake` flag.
+pub(crate) fn needs_model_download_in(folder: &Path, fake: bool) -> bool {
+    if fake {
+        return false;
+    }
+    #[cfg(feature = "whisper")]
+    {
+        !wavcraft_core::transcript::models::missing_files(folder, &wavcraft_core::transcript::models::WHISPER_BASE).is_empty()
+    }
+    #[cfg(not(feature = "whisper"))]
+    {
+        let _ = folder;
+        false
+    }
+}
+
 /// The transcription run: at most one scan at a time.
 #[derive(Default)]
 pub struct TranscriptRun {
@@ -44,6 +74,65 @@ impl TranscriptRun {
     pub fn start(&mut self, state: Arc<DocState>, doc_id: u64, start_step: StepId, ctx: &egui::Context) {
         let fake = std::env::var("WAVCRAFT_FAKE_SPEECH").as_deref() == Ok("1");
         self.start_with(state, doc_id, start_step, ctx, fake);
+    }
+
+    /// Download any missing Whisper model files (with progress and cancel) and then transcribe.
+    pub fn start_with_download(&mut self, state: Arc<DocState>, doc_id: u64, start_step: StepId, ctx: &egui::Context) {
+        #[cfg(feature = "whisper")]
+        {
+            self.cancel();
+            let (tx, rx) = channel();
+            let progress = Arc::new(AtomicU32::new(0));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (p, c, ctx) = (progress.clone(), cancel.clone(), ctx.clone());
+            let spawned = std::thread::Builder::new().name("transcribe-download".into()).spawn(move || {
+                let folder = model_folder();
+                let mut dl_err: Option<String> = None;
+                let total_files = wavcraft_core::transcript::models::WHISPER_BASE.files.len().max(1) as f64;
+                for (idx, file) in wavcraft_core::transcript::models::WHISPER_BASE.files.iter().enumerate() {
+                    if folder.join(file.name).is_file() {
+                        continue;
+                    }
+                    let entry = wavcraft_core::transcript::models::WHISPER_BASE.entry(file);
+                    let mut dl_progress = |frac: f64| {
+                        let overall = ((idx as f64 + frac.clamp(0.0, 1.0)) / total_files) * 0.5;
+                        let step = (overall * f64::from(STEPS)) as u32;
+                        if p.swap(step, Ordering::Relaxed) != step {
+                            ctx.request_repaint();
+                        }
+                    };
+                    if let Err(err) = wavcraft_core::transcript::models::download(&entry, &folder, &c, &mut dl_progress) {
+                        dl_err = Some(err.to_string());
+                        break;
+                    }
+                }
+                let out = match dl_err {
+                    Some(err) => Err(err),
+                    None => {
+                        let mut report = |f: f64| {
+                            let step = ((0.5 + f.clamp(0.0, 1.0) * 0.5) * f64::from(STEPS)) as u32;
+                            if p.swap(step, Ordering::Relaxed) != step {
+                                ctx.request_repaint();
+                            }
+                        };
+                        run_real_from(&folder, &state, &c, &mut report)
+                    }
+                };
+                let _ = tx.send(out);
+                ctx.request_repaint();
+            });
+            match spawned {
+                Ok(_) => {
+                    self.error = None;
+                    self.job = Some(Job { result: rx, progress, cancel, doc_id, start_step });
+                }
+                Err(e) => self.error = Some(format!("could not start model download: {e}")),
+            }
+        }
+        #[cfg(not(feature = "whisper"))]
+        {
+            self.start_with(state, doc_id, start_step, ctx, false);
+        }
     }
 
     /// [`TranscriptRun::start`] with the engine chosen by the caller (`fake` selects the fake engine).
@@ -256,5 +345,14 @@ mod tests {
         let (state, _) = test_doc(&dir, 2);
         let err = run_real_from(&empty, &state, &AtomicBool::new(false), &mut |_| {}).unwrap_err();
         assert_eq!(err, unavailable_status(cfg!(feature = "whisper")));
+    }
+
+    #[test]
+    fn needs_model_download_reflects_feature_fake_flag_and_folder_contents() {
+        let dir = TempDir::new("needs-download");
+        let empty = dir.0.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(!needs_model_download_in(&empty, true));
+        assert_eq!(needs_model_download_in(&empty, false), cfg!(feature = "whisper"));
     }
 }
