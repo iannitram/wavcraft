@@ -155,3 +155,36 @@ fn quiet_snapped_filler_cut_moves_into_gap_while_raw_delete_words_is_exact() {
     assert_eq!(filler_edit.state.transcript().unwrap().words.len(), 1);
     assert_eq!(filler_edit.state.transcript().unwrap().words[0].text, "hello");
 }
+
+#[test]
+fn finder_removal_merges_overlapping_fillers_and_a_touching_pause_and_snaps_like_fillers_remove() {
+    let dir = TempDir::new("finder-merge");
+    // 1 s at 48 kHz: voiced 4_800..10_320 (two fillers) and from 12_000 (speech), quiet between.
+    let total_samples: Vec<f32> = (0..48_000usize)
+        .map(|i| if (4_800..10_320).contains(&i) || i >= 12_000 { 0.4 * (std::f32::consts::TAU * 237.0 * i as f32 / RATE as f32).sin() } else { 0.0 })
+        .collect();
+    let store = Store::create_with(&dir.0, StoreOptions::default()).unwrap();
+    let block = store.append(&total_samples).unwrap();
+    let doc = DocState::new(store, vec![Channel::from_pieces([Piece::whole(block).unwrap()])], RATE, SourceFormat::synthetic(RATE, 1)).unwrap();
+    let words = vec![
+        Word { text: "um".into(), start: 4_800, end: 9_600 },
+        Word { text: "uh".into(), start: 9_000, end: 10_000 },
+        Word { text: "hello".into(), start: 12_000, end: 40_000 },
+    ];
+    let doc = doc.with_transcript(Some(Arc::new(Transcript::new(RATE, words))));
+    let pause = 10_000..12_000;
+
+    // Catches: raw word ranges sent to delete_ranges, which refuses the overlapping fillers.
+    assert!(transcript::delete_ranges(&doc, &[4_800..9_600, 9_000..10_000, pause.clone()], Crossfades::NONE, "Remove Fillers").is_err());
+    let both = transcript::delete_fillers_and_ranges(&doc, &[0, 1], &[pause], Crossfades::NONE, "Remove Fillers").unwrap();
+    let union =
+        transcript::delete_ranges_quiet(&doc, std::slice::from_ref(&(4_800..12_000)), &Reach::at_rate(RATE), Crossfades::NONE, "Remove Fillers")
+            .unwrap();
+    assert_eq!(samples(&both.state), samples(&union.state));
+    assert_eq!(both.state.transcript().unwrap().words.len(), 1);
+
+    // Filler rows alone cut exactly what FILLERS remove (delete_fillers) cuts, snapped edges included.
+    let fillers_only = transcript::delete_fillers_and_ranges(&doc, &[1, 0], &[], Crossfades::NONE, "Remove Fillers").unwrap();
+    let fillers_remove = transcript::delete_fillers(&doc, &[0, 1], Crossfades::NONE, "Remove Fillers").unwrap();
+    assert_eq!(samples(&fillers_only.state), samples(&fillers_remove.state));
+}

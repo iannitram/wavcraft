@@ -10539,18 +10539,18 @@ impl WaveApp {
             FinderAction::Remove(rows) => {
                 let words = filler::fillers(transcript, &filler::DEFAULT_FILLERS);
                 let pauses = filler::pauses(transcript, filler::default_pause_frames(rate));
-                let mut ranges: Vec<Range<u64>> = Vec::new();
+                // Filler rows as `FILLERS remove` cuts them (merged, quiet-edge snapped), pauses with them: one step.
+                let (mut chosen, mut ranges): (Vec<usize>, Vec<Range<u64>>) = (Vec::new(), Vec::new());
                 for &row in &rows {
-                    if row < words.len() {
-                        let word = &transcript.words[words[row]];
-                        ranges.push(word.start..word.end);
+                    if let Some(&word) = words.get(row) {
+                        chosen.push(word);
                     } else if let Some(range) = pauses.get(row - words.len()) {
                         ranges.push(range.clone());
                     }
                 }
                 let Some(editor) = self.editor.as_ref() else { return };
                 let doc = editor.history.current();
-                let edit = transcript::delete_ranges(doc, &ranges, editor.crossfades, "Remove Fillers");
+                let edit = transcript::delete_fillers_and_ranges(doc, &chosen, &ranges, editor.crossfades, "Remove Fillers");
                 match edit {
                     Ok(edit) => {
                         if !edit.is_noop() {
