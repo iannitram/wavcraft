@@ -288,3 +288,19 @@ Windows build machine (32 GB RAM), release build, 3-hour 48 kHz stereo 16-bit in
 | close, reopen the saved WAV, parity | 107.0 | 1642 MB |
 
 0 underruns. The run **fails** its 1536 MB limit at the reopen step: a closed document's block cache is not released. The step times were taken with other builds running on the machine.
+
+## B1 frame times
+
+*Measured by me on 2026-12-15 on the Windows build machine (an RTX 3090 Ti desktop running Windows 11), release build of commit `deeb0b10` (`cargo build --release -p wavcraft`). Step B1.5, issue #1721. Tool: `tools/alpha/b1-frames.py` (Python standard library only): it writes a 3-hour 48 kHz stereo 16-bit WAV into a scratch folder on B:, opens it with `WAVCRAFT_NO_AUDIO=1` in a scratch home, zooms to a 2-second view with `NAV`, resets `FRAMETIMES`, scrolls with `NAV` for 10 s, then reads `FRAMETIMES`. The numbers are the app's own frame timer: the work of each frame, from the start of logic to the end of ui (B1.3).*
+
+| Measure | Result | Limit |
+|---|---|---|
+| Frames timed during the scroll (n) | 602 | at least 300 |
+| Median frame work time | 0.97 ms | |
+| p95 frame work time | **1.17 ms** | at most 16.7 ms |
+| Worst single frame | 2.09 ms | |
+| Frames over the budget | 0 | |
+
+The raw FRAMETIMES answer from the app: `OK n=602 median_ms=0.97 p95_ms=1.17 worst_ms=2.09 over=0`. Every check passed: the script printed 7 PASS lines and `{"passed": 7, "total": 7, "ok": true}`, and exited 0, on the first run. That meets the B1 Done check: the lanes hold 60 fps while scrolling a 3-hour file zoomed in on the Windows build machine, measured; no frame came close to the 16.7 ms budget (the worst was 2.09 ms).
+
+To repeat: `cargo build --release -p wavcraft`, then `WAVCRAFT_SCRATCH_ROOT=<scratch root on B:> python tools/alpha/b1-frames.py --exe target/release/wavcraft.exe`; full output in `docs/checklists/B1.md`.
