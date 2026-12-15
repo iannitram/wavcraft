@@ -273,7 +273,7 @@ mod tests {
     fn the_playback_session_plays_the_same_samples_through_read_ahead() {
         let mt = two_tone_session();
         let ps = PlaybackSession::new(&mt);
-        wait_for_prefetch(&ps, 2048);
+        wait_for_prefetch(&ps, 2048 + 2);
         let mut engine = MixEngine::new(48_000.0, 512);
         let mut out = vec![vec![0.0; 512]; 2];
         let mut got = Vec::new();

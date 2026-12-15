@@ -1754,6 +1754,15 @@ mod tests {
     /// drops the lock between check and commit, the call finishes well inside it and the test fails.
     const RACE_WINDOW: Duration = Duration::from_millis(200);
 
+    /// Poll `ready` until it holds, failing after `timeout`.
+    fn wait_until(what: &str, timeout: Duration, mut ready: impl FnMut() -> bool) {
+        let start = Instant::now();
+        while !ready() {
+            assert!(start.elapsed() < timeout, "timed out after {timeout:?} waiting for {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// A document holding `audio` in the store, as the app opens it.
     fn doc_of(audio: AudioBuffer) -> DocState {
         Document::from_buffer(audio).unwrap().state
@@ -2624,16 +2633,21 @@ mod tests {
         assert!(p.has_output());
         p.set_audio(Some(ramp_state(48_000, 480_000)));
         assert!(p.start(&Plan::new(0.0, 480_000.0), 1000.0));
-        std::thread::sleep(Duration::from_millis(150));
+        wait_until("the sink to move the position", Duration::from_secs(20), || p.position() > 1000);
         let moved = p.position();
         assert!(p.is_playing() && moved > 1000, "the sink moves it: {moved}");
         p.pause();
         let held = p.position();
         assert!(!p.is_playing() && held >= moved);
-        std::thread::sleep(Duration::from_millis(60));
+        let _ = p.take_energy();
+        let mut idle_frames = 0;
+        wait_until("the sink to go idle", Duration::from_secs(20), || {
+            idle_frames += p.take_energy()[0].1;
+            idle_frames >= 2 * SINK_BUFFER as u64
+        });
         assert_eq!(p.position(), held, "paused: still");
         assert!(p.resume());
-        std::thread::sleep(Duration::from_millis(150));
+        wait_until("the sink to carry on", Duration::from_secs(20), || p.position() > held);
         assert!(p.position() > held, "resumed from the same place");
         p.stop();
         assert!(!p.is_playing());
