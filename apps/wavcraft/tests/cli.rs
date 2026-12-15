@@ -421,3 +421,16 @@ fn window_only_flags_with_subcommands_exit_2_and_keep_preferences() {
     assert!(std::fs::read_dir(&sessions).unwrap().next().is_none());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_subcommand_help_flag_prints_its_usage_and_exits_0() {
+    let dir = scratch("help");
+    for sub in ["run", "convert", "inspect", "mcp"] {
+        let out = run(&[sub, "--help"], &dir);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(out.status.code(), Some(0), "{sub} --help: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(stdout.starts_with(&format!("usage: wavcraft {sub}")), "{sub} --help printed {stdout:?}");
+        assert!(out.stderr.is_empty(), "{sub} --help wrote to stderr");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
