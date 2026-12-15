@@ -66,8 +66,8 @@ pub fn step_of(tool: &str) -> Option<Step> {
 
 /// The panel ids a face lays out, the editor ("waveform") first. Studio has every panel this build
 /// offers (which of them show is the user's choice). Podcast has the editor and the step's own panel
-/// only: Check's Episode Check findings and Publish's Match Loudness. Record and Clean have none,
-/// because their tools run on the editor.
+/// only: Clean's Transcript, Check's Episode Check findings, and Publish's Match Loudness. Record
+/// has none, because its tools run on the editor.
 pub fn panels_shown(face: Face, step: Step) -> Vec<&'static str> {
     match face {
         Face::Studio => {
@@ -75,16 +75,49 @@ pub fn panels_shown(face: Face, step: Step) -> Vec<&'static str> {
             panels::REGISTRY.iter().map(|p| p.id).filter(|id| set.offers(id)).collect()
         }
         Face::Podcast => match step {
-            Step::Record | Step::Clean => vec!["waveform"],
+            Step::Record => vec!["waveform"],
+            Step::Clean => vec!["waveform", "transcript"],
             Step::Check => vec!["waveform", "findings"],
             Step::Publish => vec!["waveform", "match"],
         },
     }
 }
 
+/// Minimum button size for Podcast step bar and step tool buttons (M4.6): `control_height` in both
+/// directions (`(44.0, 44.0)` with Large controls on, `(18.0, 18.0)` off).
+pub fn button_min_size() -> egui::Vec2 {
+    let h = crate::theme::metrics().control_height;
+    egui::vec2(h, h)
+}
+
+/// Label for a Podcast step tool button, matching the tool ids returned by [`tools`].
+pub fn tool_label(tool: &str) -> &'static str {
+    match tool {
+        "record.start" => "Record",
+        "record.stop" => "Stop",
+        "edit.delete" => "Delete",
+        "edit.silence" => "Silence",
+        "effect.noise_reduction" => "Noise Reduction",
+        "check.run" => "Run Check",
+        "match.run" => "Match Loudness",
+        "file.saveAsMp3" => "Save As MP3",
+        _ => "",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn podcast_buttons_are_44_px_with_large_controls() {
+        crate::theme::set_large(true);
+        let large = button_min_size();
+        crate::theme::set_large(false);
+        let normal = button_min_size();
+        assert_eq!((large.x, large.y), (44.0, 44.0));
+        assert_eq!((normal.x, normal.y), (18.0, 18.0));
+    }
 
     #[test]
     fn each_step_lists_only_its_tools() {
@@ -102,8 +135,14 @@ mod tests {
         for step in Step::ALL {
             for name in tools(step) {
                 assert!(!seen.contains(name), "{name} appears in two steps");
+                assert!(!tool_label(name).is_empty(), "{name} has a button label");
                 seen.push(name);
             }
         }
+    }
+
+    #[test]
+    fn the_clean_step_shows_the_transcript() {
+        assert_eq!(panels_shown(Face::Podcast, Step::Clean), ["waveform", "transcript"]);
     }
 }

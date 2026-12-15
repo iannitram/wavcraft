@@ -6,6 +6,7 @@
 
 use super::Report;
 use crate::loudness::Loudness;
+use crate::mp3_options::Mp3Options;
 
 /// Integrated loudness target for stereo and wider, LUFS.
 pub const TARGET_STEREO_LUFS: f64 = -16.0;
@@ -47,6 +48,31 @@ impl Summary {
         ];
         Self { integrated_lufs: loudness.integrated_lufs, target_lufs, true_peak_dbtp: loudness.true_peak_dbtp, findings_left, lines }
     }
+
+    /// Appends the Save As MP3 settings line for `options` and the document's `channels` count (K5.4).
+    pub fn with_mp3(mut self, options: Mp3Options, channels: usize) -> Self {
+        let mode = if options.mono || channels == 1 { "mono" } else { "stereo" };
+        self.lines.push(format!("Save As MP3: {} kbps CBR {mode}", options.bitrate_kbps));
+        self
+    }
+
+    /// Formats the `CHECK summary` control-channel reply (K5.3 + K5.4).
+    pub fn control_line(&self, options: Mp3Options, channels: usize) -> String {
+        format!(
+            "OK lufs={} target={:.1} peak={} left={} mp3={}",
+            level(self.integrated_lufs),
+            self.target_lufs,
+            level(self.true_peak_dbtp),
+            self.findings_left,
+            mp3_spec(options, channels),
+        )
+    }
+}
+
+/// Compact token describing the MP3 save settings for `CHECK summary` (e.g. `192kbps_CBR_stereo`).
+pub fn mp3_spec(options: Mp3Options, channels: usize) -> String {
+    let mode = if options.mono || channels == 1 { "mono" } else { "stereo" };
+    format!("{}kbps_CBR_{mode}", options.bitrate_kbps)
 }
 
 /// One decimal place, or `-inf` for silence (and anything else that is not finite).
@@ -84,5 +110,17 @@ mod tests {
         );
         assert_eq!(summary.findings_left, 2);
         assert_eq!(summary.target_lufs, -16.0);
+    }
+
+    #[test]
+    fn mp3_line_and_control_line_reflect_options_and_channels() {
+        let report = Report { findings: vec![], truncated: false };
+        let summary = Summary::new(&loudness(-20.0, -17.0), 2, &report).with_mp3(Mp3Options::default(), 2);
+        assert_eq!(summary.lines.last().map(String::as_str), Some("Save As MP3: 192 kbps CBR stereo"));
+        assert_eq!(summary.control_line(Mp3Options::default(), 2), "OK lufs=-20.0 target=-16.0 peak=-17.0 left=0 mp3=192kbps_CBR_stereo");
+        let mono_opts = Mp3Options { bitrate_kbps: 128, mono: true };
+        assert_eq!(summary.control_line(mono_opts, 2), "OK lufs=-20.0 target=-16.0 peak=-17.0 left=0 mp3=128kbps_CBR_mono");
+        let mono_summary = Summary::new(&loudness(-19.0, -16.0), 1, &report);
+        assert_eq!(mono_summary.control_line(Mp3Options::default(), 1), "OK lufs=-19.0 target=-19.0 peak=-16.0 left=0 mp3=192kbps_CBR_mono");
     }
 }

@@ -2,6 +2,7 @@
 
 use crate::check_panel::CheckRun;
 use crate::theme;
+use crate::transcript_panel::{Finder, FinderAction};
 use crate::transcript_run::TranscriptRun;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -1022,6 +1023,9 @@ pub struct WaveApp {
     stats: StatsPanel,
     /// Background transcription worker (L1.11).
     transcript_run: TranscriptRun,
+    /// Ask-before-download confirmation for the Whisper speech model (L1.13): `None` until first
+    /// prompted, `Some(true)` while the modal dialog is open, `Some(false)` after yes/no.
+    transcript_confirm: Option<bool>,
     /// Whether a frame has tracked the word under the playhead yet (L2.3): until then
     /// `TRANSCRIPT state` leaves `current=` out.
     transcript_tracked: bool,
@@ -1030,6 +1034,9 @@ pub struct WaveApp {
     /// The width in pixels of the transcript lane as last laid out (L2.6); `TRANSCRIPT lane`
     /// reports it, and before the first drawing it is the waveform lane's default width.
     transcript_lane_width: u32,
+    /// The filler and pause finder (L4.5): the ticks and the Shorten Pauses To value, kept by the
+    /// window between frames.
+    finder: Finder,
     /// The Transcript panel's search (L5.5): the query in the search box, set by `TRANSCRIPT find`
     /// and by typing; its matches are highlighted and Next and Previous walk them.
     transcript_query: String,
@@ -1311,9 +1318,11 @@ impl WaveApp {
             insert_silence: None,
             stats: StatsPanel::default(),
             transcript_run: TranscriptRun::default(),
+            transcript_confirm: None,
             transcript_tracked: false,
             transcript_current: None,
             transcript_lane_width: 800,
+            finder: Finder::default(),
             transcript_query: String::new(),
             transcript_find_row: None,
             transcript_search_open: false,
@@ -4877,17 +4886,24 @@ impl WaveApp {
                     ui.label("Run Episode Check to see findings.");
                     return;
                 };
-                let Some(report) = self.check_run.report() else {
+                let current = self.editor.as_ref().map(|e| e.history.current().clone());
+                let fresh = current.as_ref().and_then(|c| self.check_run.summary_loudness(c, ui.ctx()));
+                let Some(checked) = self.check_run.checked() else {
                     ui.label("Run Episode Check to see findings.");
                     return;
                 };
-                let rows = wavcraft_core::check::list::rows(report, doc.sample_rate());
+                let rows = wavcraft_core::check::list::rows(&checked.report, doc.sample_rate());
+                let mp3 = Mp3Options { bitrate_kbps: self.mp3_bitrate, mono: self.mp3_mono };
+                let channels = current.as_ref().map_or_else(|| checked.state.channel_count(), |c| c.channel_count());
+                let summary = wavcraft_core::check::summary::Summary::new(&fresh.unwrap_or(checked.loudness), channels, &checked.report)
+                    .with_mp3(mp3, channels);
                 let selection = self.selection.start() as u64..self.selection.end() as u64;
                 let current = rows.iter().position(|row| row.range == selection);
                 let clicked = egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
+                    .auto_shrink([false, true])
                     .show(ui, |ui| crate::check_panel::findings_rows(ui, &rows, current))
                     .inner;
+                crate::check_panel::summary_box(ui, &summary);
                 if let Some(index) = clicked {
                     let _ = self.control_request(&format!("CHECK click {index}"), ui.ctx());
                 }
@@ -4912,15 +4928,24 @@ impl WaveApp {
                 }
                 let matched = self.transcript_matched();
                 let current = self.transcript_current;
+                let mut finder_action = None;
                 let (clicked, drag) = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
-                    .show(ui, |ui| crate::transcript_panel::show_with_matches(ui, &transcript.words, current, &matched))
+                    .show(ui, |ui| {
+                        let outcome = crate::transcript_panel::show_with_matches(ui, &transcript.words, current, &matched);
+                        let rows = crate::transcript_panel::finder_rows(&transcript);
+                        finder_action = crate::transcript_panel::show_finder(ui, &rows, &mut self.finder);
+                        outcome
+                    })
                     .inner;
                 if let Some(index) = clicked {
                     let _ = self.control_request(&format!("TRANSCRIPT click {index}"), ui.ctx());
                 }
                 if let Some((first, last)) = drag {
                     let _ = self.control_request(&format!("TRANSCRIPT select {first} {last}"), ui.ctx());
+                }
+                if let Some(action) = finder_action {
+                    self.finder_action(action, &transcript, ui.ctx());
                 }
             }
             "rack" => {
@@ -7160,6 +7185,10 @@ impl WaveApp {
         }
         if id == ActionId::TranscriptRun {
             let Some(editor) = self.editor.as_ref() else { return Err("no file is open".to_string()) };
+            if crate::transcript_run::needs_model_download() {
+                self.transcript_confirm = Some(true);
+                return Ok(false);
+            }
             self.transcript_run.start(editor.history.current().clone(), self.doc_id, editor.history.current_id(), ctx);
             return Ok(false);
         }
@@ -8117,19 +8146,78 @@ impl WaveApp {
         }
     }
 
-    /// The Podcast face's step bar (M1.5): Record, Clean, Check, Publish on one row, the current
-    /// step selected. A click moves the step, as the `STEP` control verb does.
+    /// The Podcast face's step bar (M1.5) and active step's tools (M1.7-M1.11): Record, Clean,
+    /// Check, Publish on one row, followed by the current step's tool buttons (and input meter
+    /// during Record).
     fn step_bar(&mut self, ui: &mut egui::Ui) {
         let mut chosen = None;
+        let min = faces::button_min_size();
+        let mut clicked_tool: Option<&'static str> = None;
         ui.horizontal(|ui| {
             for step in faces::Step::ALL {
-                if ui.selectable_label(self.step == step, step.label()).clicked() {
+                if ui.add(egui::Button::new(step.label()).selected(self.step == step).min_size(min)).clicked() {
                     chosen = Some(step);
                 }
             }
         });
+        ui.horizontal(|ui| {
+            for &tool in faces::tools(self.step) {
+                let label = faces::tool_label(tool);
+                if !label.is_empty() && ui.add(egui::Button::new(label).min_size(min)).clicked() {
+                    clicked_tool = Some(tool);
+                }
+            }
+        });
+        if self.step == faces::Step::Record {
+            self.input_strip(ui);
+        }
         if let Some(step) = chosen {
             self.step = step;
+        }
+        if let Some(tool) = clicked_tool {
+            let ctx = ui.ctx().clone();
+            let result = self.run_step_tool(tool, &ctx);
+            self.report(result);
+        }
+    }
+
+    /// Run one Podcast step tool by its `faces::tools` name (M1.7-M1.11).
+    fn run_step_tool(&mut self, name: &str, ctx: &egui::Context) -> Result<(), String> {
+        match name {
+            "record.start" => self.quick_record().map(|_| ()),
+            "record.stop" => match self.finish_recording(true, ctx) {
+                Some(t) if t.error.is_none() => Ok(()),
+                Some(t) => Err(format!("the take stopped early: {} (kept at {})", t.error.unwrap_or_default(), t.path.display())),
+                None => Err("not recording".to_string()),
+            },
+            "match.run" => {
+                if let Some(why) = self.edit_lock() {
+                    return Err(why.to_string());
+                }
+                if self.running.is_some() || self.saving.is_some() || self.matcher.animating() {
+                    return Err("wait for the current job to finish".to_string());
+                }
+                let Some(e) = &self.editor else {
+                    return Err("Match Loudness needs an open file".to_string());
+                };
+                // On the Match Loudness panel's worker, never the UI thread; finish_match applies it.
+                self.matcher.target = Target::PODCAST;
+                self.matcher.start_run(e.history.current().clone());
+                Ok(())
+            }
+            "file.saveAsMp3" => {
+                if self.editor.is_none() {
+                    return Err("Save As MP3 needs an open file".to_string());
+                }
+                self.open_export_dialog();
+                self.export_choice = ExportChoice { format: SaveFormat::Mp3, ..self.export_choice }.fitted();
+                Ok(())
+            }
+            "effect.noise_reduction" => self.run_command(Command::NoiseReductionDialog, ctx).map(|_| ()),
+            _ => match actions::id_by_name(name) {
+                Some(id) => self.run_action(id, ctx).map(|_| ()),
+                None => Err(format!("no action named {name:?}")),
+            },
         }
     }
 
@@ -10212,6 +10300,40 @@ impl WaveApp {
         }
     }
 
+    /// Ask before downloading the Whisper speech model (~140 MB) on first Transcribe (L1.13).
+    fn transcript_confirm_window(&mut self, ctx: &egui::Context) {
+        if self.transcript_confirm != Some(true) {
+            return;
+        }
+        let mut choice = None;
+        egui::Window::new("Download Speech Model").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
+            ctx,
+            |ui| {
+                ui.label("Transcription needs the Whisper base speech model (~140 MB), downloaded once from Hugging Face.");
+                ui.horizontal(|ui| {
+                    if ui.button("Download and Transcribe").clicked() {
+                        choice = Some(true);
+                    }
+                    if ui.button(tr("button.cancel")).clicked() {
+                        choice = Some(false);
+                    }
+                });
+            },
+        );
+        match choice {
+            Some(true) => {
+                self.transcript_confirm = Some(false);
+                if let Some(editor) = self.editor.as_ref() {
+                    self.transcript_run.start_with_download(editor.history.current().clone(), self.doc_id, editor.history.current_id(), ctx);
+                }
+            }
+            Some(false) => {
+                self.transcript_confirm = Some(false);
+            }
+            None => {}
+        }
+    }
+
     /// Shift+Left/Right/Home/End extend the selection (taken before the action table, whose
     /// Home and End would otherwise also fire).
     fn selection_keys(&mut self, ctx: &egui::Context) {
@@ -10513,6 +10635,67 @@ impl WaveApp {
         }
     }
 
+    /// The Transcript panel's finder action (L4.5): `Remove` deletes the chosen rows as one
+    /// History step — a filler row is a word of `filler::fillers` (the rows below the filler
+    /// count, mapped to word indices as `FILLERS remove <i,j>` maps its indices), a pause row a
+    /// range of `filler::pauses`, all cut through `transcript::delete_ranges`; `Shorten` runs the
+    /// `FILLERS shorten <ms>` logic on the field's milliseconds.
+    fn finder_action(&mut self, action: FinderAction, transcript: &wavcraft_core::transcript::Transcript, ctx: &egui::Context) {
+        use wavcraft_core::transcript::{self, filler};
+        let rate = transcript.sample_rate;
+        match action {
+            FinderAction::Remove(rows) => {
+                let words = filler::fillers(transcript, &filler::DEFAULT_FILLERS);
+                let pauses = filler::pauses(transcript, filler::default_pause_frames(rate));
+                // Filler rows as `FILLERS remove` cuts them (merged, quiet-edge snapped), pauses with them: one step.
+                let (mut chosen, mut ranges): (Vec<usize>, Vec<Range<u64>>) = (Vec::new(), Vec::new());
+                for &row in &rows {
+                    if let Some(&word) = words.get(row) {
+                        chosen.push(word);
+                    } else if let Some(range) = pauses.get(row - words.len()) {
+                        ranges.push(range.clone());
+                    }
+                }
+                let Some(editor) = self.editor.as_ref() else { return };
+                let doc = editor.history.current();
+                let edit = transcript::delete_fillers_and_ranges(doc, &chosen, &ranges, editor.crossfades, "Remove Fillers");
+                match edit {
+                    Ok(edit) => {
+                        if !edit.is_noop() {
+                            if let Some(editor) = self.editor.as_mut() {
+                                editor.history.push_edit(edit);
+                            }
+                            self.rebuild(ctx);
+                        }
+                    }
+                    Err(e) => self.error = Some(format!("Remove Fillers: {e}")),
+                }
+            }
+            FinderAction::Shorten(ms) => {
+                let keep_frames = ms.saturating_mul(u64::from(rate)) / 1000;
+                let pauses = filler::pauses(transcript, filler::default_pause_frames(rate));
+                let cuts = filler::plan_shortens(&pauses, keep_frames);
+                if cuts.is_empty() {
+                    return;
+                }
+                let Some(editor) = self.editor.as_ref() else { return };
+                let doc = editor.history.current();
+                let edit = transcript::delete_ranges(doc, &cuts, editor.crossfades, "Shorten Pauses");
+                match edit {
+                    Ok(edit) => {
+                        if !edit.is_noop() {
+                            if let Some(editor) = self.editor.as_mut() {
+                                editor.history.push_edit(edit);
+                            }
+                            self.rebuild(ctx);
+                        }
+                    }
+                    Err(e) => self.error = Some(format!("Shorten Pauses: {e}")),
+                }
+            }
+        }
+    }
+
     /// Answer one control-channel line (see `control.rs`).
     fn control_request(&mut self, line: &str, ctx: &egui::Context) -> String {
         let (cmd, rest) = line.split_once(' ').unwrap_or((line, ""));
@@ -10539,6 +10722,28 @@ impl WaveApp {
                         Ok(_) => "OK".to_string(),
                         Err(e) => format!("ERR {e}"),
                     },
+                    "confirm" => match args.next().unwrap_or("") {
+                        "yes" => {
+                            if self.transcript_confirm != Some(true) {
+                                return "ERR no model download confirmation pending".to_string();
+                            }
+                            let Some(editor) = self.editor.as_ref() else {
+                                self.transcript_confirm = Some(false);
+                                return "ERR no file is open".to_string();
+                            };
+                            self.transcript_confirm = Some(false);
+                            self.transcript_run.start_with_download(editor.history.current().clone(), self.doc_id, editor.history.current_id(), ctx);
+                            "OK".to_string()
+                        }
+                        "no" => {
+                            if self.transcript_confirm != Some(true) {
+                                return "ERR no model download confirmation pending".to_string();
+                            }
+                            self.transcript_confirm = Some(false);
+                            "OK".to_string()
+                        }
+                        _ => "ERR TRANSCRIPT confirm yes|no".to_string(),
+                    },
                     "cancel" => {
                         self.transcript_run.cancel();
                         "OK".to_string()
@@ -10555,7 +10760,12 @@ impl WaveApp {
                         } else {
                             String::new()
                         };
-                        format!("OK running={running} words={words}{first}{current}")
+                        let confirm = match self.transcript_confirm {
+                            Some(true) => " confirm=1",
+                            Some(false) => " confirm=0",
+                            None => "",
+                        };
+                        format!("OK{confirm} running={running} words={words}{first}{current}")
                     }
                     "click" => {
                         let Some(i) = args.next().and_then(|w| w.parse::<usize>().ok()) else {
@@ -10583,7 +10793,7 @@ impl WaveApp {
                         let query = rest.trim().strip_prefix("find").map_or("", str::trim);
                         self.transcript_find(query)
                     }
-                    _ => "ERR TRANSCRIPT run|cancel|state|click <i>|select <i> <j>|lane|find <text>|export txt|srt <path>".to_string(),
+                    _ => "ERR TRANSCRIPT run|confirm yes|no|cancel|state|click <i>|select <i> <j>|lane|find <text>|export txt|srt <path>".to_string(),
                 }
             }
             "CHECK" => match rest.trim() {
@@ -10624,6 +10834,26 @@ impl WaveApp {
                     let row_index = command.strip_prefix("pin ").and_then(|value| value.trim().parse::<usize>().ok());
                     self.select_and_play_finding("pin", row_index)
                 }
+                "summary" => {
+                    let Some(editor) = self.editor.as_ref() else {
+                        return "ERR CHECK summary needs a file open".to_string();
+                    };
+                    let Some(checked) = self.check_run.checked() else {
+                        return "ERR CHECK summary needs a finished check".to_string();
+                    };
+                    let current = editor.history.current();
+                    let loudness = if Arc::ptr_eq(current, &checked.state) {
+                        checked.loudness
+                    } else {
+                        match wavcraft_core::loudness::measure(current, 0..current.len_frames(), &AtomicBool::new(false), &mut |_| {}) {
+                            Ok(m) => m,
+                            Err(e) => return format!("ERR {e}"),
+                        }
+                    };
+                    let channels = current.channel_count();
+                    let mp3 = Mp3Options { bitrate_kbps: self.mp3_bitrate, mono: self.mp3_mono };
+                    wavcraft_core::check::summary::Summary::new(&loudness, channels, &checked.report).control_line(mp3, channels)
+                }
                 command if command == "verify" || command.starts_with("verify ") => {
                     let path = command.strip_prefix("verify").map(str::trim).filter(|p| !p.is_empty());
                     let Some(path) = path else {
@@ -10634,7 +10864,7 @@ impl WaveApp {
                         Err(_) => "ERR CHECK verify <mp3>".to_string(),
                     }
                 }
-                _ => "ERR CHECK run|cancel|state|list|click <row>|pin <row>|verify <mp3>".to_string(),
+                _ => "ERR CHECK run|cancel|state|list|summary|click <row>|pin <row>|verify <mp3>".to_string(),
             },
             "FILLERS" => self.control_fillers(rest, ctx),
             "RUN_SCRIPT" => {
@@ -10693,12 +10923,9 @@ impl WaveApp {
                     "ERR STEPTOOL needs the Podcast face".to_string()
                 } else {
                     match faces::step_of(name) {
-                        Some(step) if step == self.step => match actions::id_by_name(name) {
-                            Some(id) => match self.run_action(id, ctx) {
-                                Ok(_) => format!("OK step={} tool={}", self.step.name(), name),
-                                Err(e) => format!("ERR {e}"),
-                            },
-                            None => format!("ERR no action named {name:?}"),
+                        Some(step) if step == self.step => match self.run_step_tool(name, ctx) {
+                            Ok(()) => format!("OK step={} tool={}", self.step.name(), name),
+                            Err(e) => format!("ERR {e}"),
                         },
                         Some(step) => format!("ERR {name} is a {} tool; the step is {}", step.name(), self.step.name()),
                         None => format!("ERR no tool named {name:?} in the Podcast steps"),
@@ -12660,6 +12887,13 @@ impl WaveApp {
         {
             self.mix_paste = Some(mixpaste::Dialog::new());
             ui.close();
+        }
+        if menus::bar::TRANSCRIBE.offered_in(v1::RELEASE) {
+            let enabled = self.editor.as_ref().is_some_and(|e| e.enabled(ActionId::TranscriptRun, &sel)) && self.saving.is_none();
+            let keys = self.keymap.menu_text(Command::Action(ActionId::TranscriptRun), mac);
+            if ui.add_enabled(enabled, egui::Button::new(menus::bar::TRANSCRIBE.label()).shortcut_text(keys)).clicked() {
+                chosen = Some(ActionId::TranscriptRun);
+            }
         }
         if chosen == Some(ActionId::ExportRanges) {
             let mut dialog = rfd::FileDialog::new().set_title("Export range markers to folder");
@@ -15561,6 +15795,7 @@ impl eframe::App for WaveApp {
         self.close_prompt(&ctx);
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
+        self.transcript_confirm_window(&ctx);
         self.selection_keys(&ctx);
         // Up and Down belong to the History panel while one of its rows has focus (before the
         // action table gets them: there they pick the left or right channel).
@@ -15849,6 +16084,10 @@ impl eframe::App for WaveApp {
                         let open_files = self.mt_open_file_entries();
                         self.mtv.ui(ui, self.doc.as_ref(), &open_files, self.settings.snap.enabled);
                     } else {
+                        if !studio {
+                            // M2.8: show the Episode Map across the top in Podcast face too.
+                            egui::Panel::top("podcast-wave-nav").show(ui, |ui| self.navigator(ui));
+                        }
                         self.editor(ui);
                         // The divider or the display options changed: save once the pointer is up.
                         if self.spectral_dirty && !ui.ctx().input(|i| i.pointer.any_down()) {
@@ -17200,6 +17439,14 @@ mod n4_run_script_tests;
 #[cfg(test)]
 #[path = "l1_12_sidecar_tests.rs"]
 mod l1_12_sidecar_tests;
+
+#[cfg(test)]
+#[path = "h2_8_typed_cell_tests.rs"]
+mod h2_8_typed_cell_tests;
+
+#[cfg(test)]
+#[path = "e1_2_fade_handle_tests.rs"]
+mod e1_2_fade_handle_tests;
 
 #[cfg(test)]
 #[path = "l4_4_fillers_tests.rs"]

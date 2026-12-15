@@ -326,27 +326,40 @@ pub fn delete_ranges_quiet(doc: &DocState, ranges: &[Range<u64>], reach: &Reach,
 /// [`filler::repeats`]) in one undoable edit with quiet-edge splice snapping (L3.6). Adjacent
 /// selected words are merged before snapping so consecutive fillers do not snap an internal edge.
 pub fn delete_fillers(doc: &DocState, indices: &[usize], crossfades: Crossfades, label: &str) -> Result<Edit, EditError> {
+    delete_fillers_and_ranges(doc, indices, &[], crossfades, label)
+}
+
+/// [`delete_fillers`] with extra frame `ranges` cut in the same one edit (the finder's pause rows,
+/// L4.5): words and ranges that touch or overlap are merged before the quiet-edge snapping.
+pub fn delete_fillers_and_ranges(
+    doc: &DocState,
+    indices: &[usize],
+    ranges: &[Range<u64>],
+    crossfades: Crossfades,
+    label: &str,
+) -> Result<Edit, EditError> {
     let Some(transcript) = doc.transcript() else {
         return Ok(Edit::noop(doc, label));
     };
-    let mut sorted: Vec<usize> = indices.iter().copied().filter(|&i| i < transcript.words.len()).collect();
-    sorted.sort_unstable();
-    sorted.dedup();
-    let mut ranges: Vec<Range<u64>> = Vec::with_capacity(sorted.len());
-    for idx in sorted {
-        let w = &transcript.words[idx];
-        if w.start >= w.end {
-            continue;
-        }
-        if let Some(prev) = ranges.last_mut()
-            && w.start <= prev.end
+    let mut all: Vec<Range<u64>> = indices
+        .iter()
+        .filter_map(|&i| transcript.words.get(i))
+        .map(|w| w.start..w.end)
+        .chain(ranges.iter().cloned())
+        .filter(|r| r.start < r.end)
+        .collect();
+    all.sort_unstable_by_key(|r| (r.start, r.end));
+    let mut merged: Vec<Range<u64>> = Vec::with_capacity(all.len());
+    for r in all {
+        if let Some(prev) = merged.last_mut()
+            && r.start <= prev.end
         {
-            prev.end = prev.end.max(w.end);
+            prev.end = prev.end.max(r.end);
         } else {
-            ranges.push(w.start..w.end);
+            merged.push(r);
         }
     }
-    delete_ranges_quiet(doc, &ranges, &Reach::at_rate(doc.sample_rate()), crossfades, label)
+    delete_ranges_quiet(doc, &merged, &Reach::at_rate(doc.sample_rate()), crossfades, label)
 }
 
 /// The largest sidecar [`load_beside`] reads: 64 MiB, hundreds of hours of words.

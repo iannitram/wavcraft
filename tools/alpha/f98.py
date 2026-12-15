@@ -73,7 +73,9 @@ class Control:
             a = self.ask("STATE")
             head, _, labels = a.partition(" undo=")
             f = dict(kv.split("=", 1) for kv in head.split()[1:])
-            f["undo"], _, f["redo"] = labels.partition(" redo=")
+            f["undo"], _, redo = labels.partition(" redo=")
+            head_redo = redo.partition(" path=")[0]
+            f["redo"] = head_redo.rpartition(" band=")[0] if " band=" in head_redo else head_redo
             if f.get("busy") == "0" and f.get("frames") != "0" or a.startswith("ERR"):
                 return f
             time.sleep(0.2)
