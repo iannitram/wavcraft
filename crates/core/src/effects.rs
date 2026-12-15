@@ -20,7 +20,9 @@ pub mod analog_delay;
 #[cfg(test)]
 mod card129_tests;
 mod channel_mixer;
+pub mod chorus_flanger;
 mod compare;
+pub mod compressors;
 mod deesser;
 mod dehummer;
 pub mod delay;
@@ -35,6 +37,8 @@ pub mod fade;
 mod fft_filter;
 mod gain;
 mod graphic_eq;
+pub mod graphic_phase_shifter;
+pub mod guitar_suite;
 pub mod modulation;
 mod noise_reduction;
 mod normalize;
@@ -46,7 +50,9 @@ mod plate;
 pub mod preview;
 mod reverb;
 mod reverse;
+pub mod scientific_filter;
 pub mod speech_leveler;
+pub mod stereo_expander;
 mod time_shift;
 pub use channel_mixer::ChannelMixer;
 pub use compare::{AbCompare, Side};
@@ -65,7 +71,7 @@ pub use eq::{
 pub use fade::{FadeIn, FadeOut};
 pub use fft_filter::FftFilter;
 pub use gain::Gain;
-pub use graphic_eq::{CENTRES_10, CENTRES_20, CENTRES_30, GraphicEq, MASTER as GEQ_MASTER, RANGE as GEQ_RANGE};
+pub use graphic_eq::{CENTRES_10, CENTRES_20, CENTRES_30, GraphicEq, MASTER as GEQ_MASTER, RANGE as GEQ_RANGE, SHELF_HZ as GEQ_SHELF_HZ};
 pub use noise_reduction::{NoiseReduction, threshold_curve_db};
 pub use normalize::{Normalize, normalize_gains, target_peak};
 pub use phase_correction::{PhaseCorrection, measure_lag};
@@ -392,6 +398,16 @@ pub static REGISTRY: &[&dyn Effect] = &[
     &modulation::Chorus,
     &modulation::Flanger,
     &modulation::Phaser,
+    &guitar_suite::GuitarSuite,
+    &chorus_flanger::ChorusFlanger,
+    &compressors::HardLimiter,
+    &compressors::SingleBandCompressor,
+    &compressors::TubeCompressor,
+    &compressors::MultibandCompressor,
+    &compressors::DynamicsProcessing,
+    &scientific_filter::ScientificFilter,
+    &stereo_expander::StereoExpander,
+    &graphic_phase_shifter::GraphicPhaseShifter,
 ];
 
 /// Every registered effect.
@@ -401,7 +417,24 @@ pub fn all() -> &'static [&'static dyn Effect] {
 
 /// Effects v1 rules out (docs/v1/v1.md, "Deliberately not in v1"). A release build does not
 /// list them; their code and their registry places stay.
-pub const OUT_OF_V1: &[&str] = &["dehummer", "dereverb"];
+pub const OUT_OF_V1: &[&str] = &[
+    "dehummer",
+    "dereverb",
+    // Audition-parity effects added after the v1 scope was set: v1's Dynamics covers the
+    // compressor and limiter (owner's ruling 5, 2026-10-26), and docs/v1/v1.md puts the Hard
+    // Limiter after v1.
+    "hard_limiter",
+    "single_band_compressor",
+    "tube_compressor",
+    "multiband_compressor",
+    "dynamics_processing",
+    "scientific_filter",
+    "stereo_expander",
+    "graphic_phase_shifter",
+    // Reapplied with these, and held back until after 1.0 the same way (owner ruling, 2026-12-14).
+    "guitar_suite",
+    "chorus_flanger",
+];
 
 /// The effects a release build (`release`) or a debug build lists, with their [`all`] indexes
 /// unchanged: a release build leaves out the ids in [`OUT_OF_V1`].
