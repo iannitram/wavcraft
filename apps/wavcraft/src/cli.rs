@@ -22,6 +22,8 @@ pub enum Command {
     Inspect { file: PathBuf, session_dir: Option<PathBuf> },
     /// `mcp [--attach]`.
     Mcp { attach: bool },
+    /// `<subcommand> --help`: print this usage line on standard output, then exit 0.
+    Help(&'static str),
 }
 
 const WINDOW_USAGE: &str = "usage: wavcraft [--session-dir DIR] [--reset-preferences] [--version] [FILE]";
@@ -100,6 +102,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
     {
         if let Some(flag) = first_window_flag {
             return Err(format!("'{flag}' cannot be used with '{sub}'\n{}", subcommand_usage(&sub)));
+        }
+        if args[sub_idx + 1..].iter().any(|arg| arg.to_str() == Some("--help")) {
+            return Ok(Command::Help(subcommand_usage(&sub)));
         }
         if sub == "mcp" {
             if sub_idx > 0 {
@@ -284,6 +289,12 @@ mod tests {
     fn version_is_a_command() {
         assert_eq!(parse(argv(&["--version"])), Ok(Command::Version));
         assert_eq!(parse(argv(&["--session-dir", "D", "--version"])), Ok(Command::Version));
+    }
+
+    #[test]
+    fn a_subcommand_help_flag_is_help_with_its_usage() {
+        assert_eq!(parse(argv(&["convert", "--help"])), Ok(Command::Help(CONVERT_USAGE)));
+        assert!(err(&["--help"]).contains("--help"));
     }
 
     #[test]
