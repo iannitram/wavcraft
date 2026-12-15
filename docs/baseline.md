@@ -124,6 +124,16 @@ or 07.
 To repeat: `wavcraft-edit-bench <dev root>/craft/wavcraft-testkit-out/long-3h-48k-stereo-16.wav` and
 test 10 as above, through the gate.
 
+**Test 10 re-run on the Windows build machine (2026-12-15, issue #1720).** Measured by me on commit
+`deeb0b10`, an RTX 3090 Ti desktop running Windows 11, release build, one run. Kit written with
+`cargo run --release -p wavcraft-testkit --bin wavcraft-testkit -- B:/dev/craft/wavcraft-wt/1720-kit --long`,
+then test 10 with
+`WAVCRAFT_KIT=B:/dev/craft/wavcraft-wt/1720-kit TEMP=B:/dev/craft/wavcraft-wt/1720-tmp
+TMP=B:/dev/craft/wavcraft-wt/1720-tmp cargo test --release -p wavcraft-testkit --test edits --
+--ignored --nocapture`. It passed and printed `steps kept: 201, dropped by the cap: 0, history holds
+845947196 beyond the current state`; `undo all (200): 57.379 ms total, slowest Some(506.9µs)`;
+bit-identical to the opened file. Open 4.94 s, each whole-file hash about 5 s, test 10 total 16.0 s.
+
 ## Issue #68: zoomed-out spectrogram, floor and picture lag (2026-11-03)
 
 Measured on this Windows host (24 threads, release build), not the machine the table above used.
