@@ -288,3 +288,21 @@ Windows build machine (32 GB RAM), release build, 3-hour 48 kHz stereo 16-bit in
 | close, reopen the saved WAV, parity | 107.0 | 1642 MB |
 
 0 underruns. The run **fails** its 1536 MB limit at the reopen step: a closed document's block cache is not released. The step times were taken with other builds running on the machine.
+
+## F1 rack apply
+
+*Measured 2026-12-15 on the RTX 3090 Ti desktop running Windows 11, release build of commit `deeb0b10`.*
+
+I built the bench with:
+
+```
+cargo build --release -p wavcraft-testkit --bin wavcraft-rack-bench
+```
+
+and ran it:
+
+```
+./target/release/wavcraft-rack-bench.exe
+```
+
+It printed `rack_3fx_1h_seconds=9.280` (exit 0). That is under the 30 second line.
