@@ -71,7 +71,7 @@ pub use eq::{
 pub use fade::{FadeIn, FadeOut};
 pub use fft_filter::FftFilter;
 pub use gain::Gain;
-pub use graphic_eq::{CENTRES_10, CENTRES_20, CENTRES_30, GraphicEq, MASTER as GEQ_MASTER, RANGE as GEQ_RANGE};
+pub use graphic_eq::{CENTRES_10, CENTRES_20, CENTRES_30, GraphicEq, MASTER as GEQ_MASTER, RANGE as GEQ_RANGE, SHELF_HZ as GEQ_SHELF_HZ};
 pub use noise_reduction::{NoiseReduction, threshold_curve_db};
 pub use normalize::{Normalize, normalize_gains, target_peak};
 pub use phase_correction::{PhaseCorrection, measure_lag};

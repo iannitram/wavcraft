@@ -1,12 +1,14 @@
 //! Graphic EQ (B055): fixed-band sliders for quick tonal shaping. One peaking filter per band
 //! (RBJ cookbook form), cascaded, with the filter memory of every channel carried from chunk to
-//! chunk by the [`Run`].
+//! chunk by the [`Run`]. In the 20- and 30-band layouts the top slider is instead an RBJ high
+//! shelf from [`SHELF_HZ`] (16 kHz, at most 0.4 times the rate), labelled >16k in the dialog:
+//! bands below the shelf are fitted around it, bands at or above it add to it.
 //!
 //! Settings: `bands` (10, 20 or 30), `g01_db`..`g30_db`, `range_db`, `master_db`. Sliders beyond the chosen
 //! band count are ignored (they keep their value, so switching to more bands brings them back).
 //! Neighbouring filters overlap, so the filter gains are fitted to make the combined response hit
 //! the slider values at the band centres. With every slider and the master at 0 no filter is
-//! left, so the audio comes out bit-identical. Bands at or above 0.45 times the sample rate are skipped too. Sliders
+//! left, so the audio comes out bit-identical. Peaking bands at or above 0.45 times the sample rate are skipped too. Sliders
 //! travel -60 to +60 dB and the master -50 to +50 dB; `range_db` is Audition's Range (the span
 //! the dialog's sliders show, 12 to 120 dB) and does not change the sound.
 
