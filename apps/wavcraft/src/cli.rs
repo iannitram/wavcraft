@@ -16,8 +16,8 @@ pub enum Command {
     Version,
     /// `run <script> [FILE] [-o OUT]`.
     Run { script: PathBuf, file: Option<PathBuf>, out: Option<PathBuf>, session_dir: Option<PathBuf> },
-    /// `convert <in> <out>`.
-    Convert { input: PathBuf, output: PathBuf, session_dir: Option<PathBuf> },
+    /// `convert <in> <out> [--bits 16|24|32]`.
+    Convert { input: PathBuf, output: PathBuf, bits: Option<u16>, session_dir: Option<PathBuf> },
     /// `inspect <file>`.
     Inspect { file: PathBuf, session_dir: Option<PathBuf> },
     /// `mcp [--attach]`.
@@ -28,7 +28,7 @@ pub enum Command {
 
 const WINDOW_USAGE: &str = "usage: wavcraft [--session-dir DIR] [--reset-preferences] [--version] [FILE]";
 const RUN_USAGE: &str = "usage: wavcraft run <script> [FILE] [-o OUT]";
-const CONVERT_USAGE: &str = "usage: wavcraft convert <in> <out>";
+const CONVERT_USAGE: &str = "usage: wavcraft convert <in> <out> [--bits 16|24|32]";
 const INSPECT_USAGE: &str = "usage: wavcraft inspect <file>";
 const MCP_USAGE: &str = "usage: wavcraft mcp [--attach]";
 
@@ -160,7 +160,7 @@ fn window(args: &[OsString]) -> Result<Command, String> {
 }
 
 fn run(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, String> {
-    let parsed = scan(args, "run", RUN_USAGE, true)?;
+    let parsed = scan(args, "run", RUN_USAGE, true, false)?;
     match parsed.operands.as_slice() {
         [script] => Ok(Command::Run { script: script.clone(), file: None, out: parsed.out, session_dir }),
         [script, file] => Ok(Command::Run { script: script.clone(), file: Some(file.clone()), out: parsed.out, session_dir }),
@@ -169,15 +169,15 @@ fn run(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, Strin
 }
 
 fn convert(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, String> {
-    let parsed = scan(args, "convert", CONVERT_USAGE, false)?;
+    let parsed = scan(args, "convert", CONVERT_USAGE, false, true)?;
     match parsed.operands.as_slice() {
-        [input, output] => Ok(Command::Convert { input: input.clone(), output: output.clone(), session_dir }),
+        [input, output] => Ok(Command::Convert { input: input.clone(), output: output.clone(), bits: parsed.bits, session_dir }),
         _ => Err(operand_error(&parsed.operands, 2, CONVERT_USAGE)),
     }
 }
 
 fn inspect(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, String> {
-    let parsed = scan(args, "inspect", INSPECT_USAGE, false)?;
+    let parsed = scan(args, "inspect", INSPECT_USAGE, false, false)?;
     match parsed.operands.as_slice() {
         [file] => Ok(Command::Inspect { file: file.clone(), session_dir }),
         _ => Err(operand_error(&parsed.operands, 1, INSPECT_USAGE)),
@@ -202,21 +202,33 @@ fn mcp(args: &[OsString]) -> Result<Command, String> {
     Ok(Command::Mcp { attach })
 }
 
-/// A subcommand's arguments split into operands and the `-o` value (when the subcommand takes one).
+/// A subcommand's arguments split into operands, the `-o` value (when the subcommand takes one) and the
+/// `--bits` value (when the subcommand takes one).
 struct Scanned {
     operands: Vec<PathBuf>,
     out: Option<PathBuf>,
+    bits: Option<u16>,
 }
 
-/// Splits a subcommand's arguments. Any flag other than `-o` (when `takes_out`) is an error naming it.
-fn scan(args: &[OsString], subcommand: &str, usage: &str, takes_out: bool) -> Result<Scanned, String> {
-    let mut out = Scanned { operands: Vec::new(), out: None };
+/// Splits a subcommand's arguments. Any flag other than `-o` (when `takes_out`) or `--bits` (when `takes_bits`)
+/// is an error naming it.
+fn scan(args: &[OsString], subcommand: &str, usage: &str, takes_out: bool, takes_bits: bool) -> Result<Scanned, String> {
+    let mut out = Scanned { operands: Vec::new(), out: None, bits: None };
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let text = arg.to_string_lossy();
         if takes_out && text == "-o" {
             let value = rest.next().ok_or_else(|| format!("-o needs a file name\n{usage}"))?;
             out.out = Some(PathBuf::from(value));
+        } else if takes_bits && text == "--bits" {
+            let value = rest.next().ok_or_else(|| format!("--bits needs a number\n{usage}"))?;
+            let bits = value
+                .to_string_lossy()
+                .parse::<u16>()
+                .ok()
+                .filter(|b| matches!(b, 16 | 24 | 32))
+                .ok_or_else(|| format!("--bits must be 16, 24 or 32\n{usage}"))?;
+            out.bits = Some(bits);
         } else if let Some(flag) = window_only_flag(&text) {
             return Err(format!("'{flag}' cannot be used with '{subcommand}'\n{usage}"));
         } else if is_flag(&text) {
@@ -258,15 +270,24 @@ mod tests {
     fn convert_takes_in_and_out() {
         assert_eq!(
             parse(argv(&["convert", "a.wav", "b.flac"])),
-            Ok(Command::Convert { input: "a.wav".into(), output: "b.flac".into(), session_dir: None })
+            Ok(Command::Convert { input: "a.wav".into(), output: "b.flac".into(), bits: None, session_dir: None })
         );
+    }
+
+    #[test]
+    fn convert_takes_bits() {
+        assert_eq!(
+            parse(argv(&["convert", "a.wav", "b.wav", "--bits", "24"])),
+            Ok(Command::Convert { input: "a.wav".into(), output: "b.wav".into(), bits: Some(24), session_dir: None })
+        );
+        assert!(err(&["run", "s.txt", "a.wav", "--bits", "24"]).contains("--bits"));
     }
 
     #[test]
     fn convert_takes_session_dir_in_equals_form_before_the_subcommand() {
         assert_eq!(
             parse(argv(&["--session-dir=/x", "convert", "a.wav", "b.flac"])),
-            Ok(Command::Convert { input: "a.wav".into(), output: "b.flac".into(), session_dir: Some("/x".into()) })
+            Ok(Command::Convert { input: "a.wav".into(), output: "b.flac".into(), bits: None, session_dir: Some("/x".into()) })
         );
     }
 

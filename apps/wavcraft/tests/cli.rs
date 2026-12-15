@@ -434,3 +434,62 @@ fn a_subcommand_help_flag_prints_its_usage_and_exits_0() {
     }
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// The bits per sample a WAV file's fmt chunk declares (offset 34 in a plain header).
+fn wav_bits(path: &Path) -> u16 {
+    let bytes = std::fs::read(path).expect("converted WAV");
+    assert_eq!(&bytes[..4], b"RIFF");
+    u16::from_le_bytes([bytes[34], bytes[35]])
+}
+
+#[test]
+fn convert_bits_writes_the_wav_at_that_depth_and_keeps_every_sample() {
+    let dir = scratch("bits");
+    let sessions = dir.join("sessions");
+    std::fs::create_dir(&sessions).unwrap();
+    let src = dir.join("source.wav");
+    let out = dir.join("deep.wav");
+    let samples = write_wav(&src);
+    let result = run(&["convert", src.to_str().unwrap(), out.to_str().unwrap(), "--bits", "24"], &sessions);
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert_eq!(wav_bits(&out), 24);
+    let doc = wavcraft_core::Document::open(&out).expect("open result");
+    let mut read = vec![0.0; samples.len()];
+    doc.state.read(0, 0, &mut read).expect("read samples");
+    assert_eq!(read.iter().map(|v| (v * 32768.0).round() as i16).collect::<Vec<_>>(), samples);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn convert_without_bits_keeps_the_sample_type() {
+    let dir = scratch("no-bits");
+    let sessions = dir.join("sessions");
+    std::fs::create_dir(&sessions).unwrap();
+    let src = dir.join("source.wav");
+    let out = dir.join("same.wav");
+    write_wav(&src);
+    assert!(run(&["convert", src.to_str().unwrap(), out.to_str().unwrap()], &sessions).status.success());
+    assert_eq!(wav_bits(&out), 16);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn convert_bits_refuses_a_bad_value_and_writes_nothing() {
+    let dir = scratch("bad-bits");
+    let sessions = dir.join("sessions");
+    std::fs::create_dir(&sessions).unwrap();
+    let src = dir.join("source.wav");
+    let out = dir.join("never.wav");
+    write_wav(&src);
+    for args in [["--bits", "20"], ["--bits", "banana"]] {
+        let result = run(&["convert", src.to_str().unwrap(), out.to_str().unwrap(), args[0], args[1]], &sessions);
+        assert_eq!(result.status.code(), Some(2), "--bits {}", args[1]);
+        assert!(String::from_utf8_lossy(&result.stderr).contains("--bits must be 16, 24 or 32"), "the message names the flag and the choices");
+        assert!(!out.exists(), "--bits {} wrote a file", args[1]);
+    }
+    let missing = run(&["convert", src.to_str().unwrap(), out.to_str().unwrap(), "--bits"], &sessions);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("--bits needs a number"));
+    assert!(!out.exists());
+    let _ = std::fs::remove_dir_all(dir);
+}

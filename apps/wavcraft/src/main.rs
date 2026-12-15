@@ -100,8 +100,8 @@ fn main() -> eframe::Result {
         let _ = out.flush();
         std::process::exit(0);
     }
-    if let cli::Command::Convert { input, output, session_dir } = &command {
-        match convert(input, output, session_dir.clone().unwrap_or_else(conversion_sessions_dir)) {
+    if let cli::Command::Convert { input, output, bits, session_dir } = &command {
+        match convert(input, output, *bits, session_dir.clone().unwrap_or_else(conversion_sessions_dir)) {
             Ok(()) => std::process::exit(0),
             Err(reason) => exit_error(reason),
         }
@@ -182,11 +182,17 @@ fn conversion_sessions_dir() -> PathBuf {
     std::env::var_os("WAVCRAFT_SESSION_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("wavcraft-sessions"))
 }
 
-fn convert(input: &std::path::Path, output: &std::path::Path, sessions: PathBuf) -> Result<(), String> {
+fn convert(input: &std::path::Path, output: &std::path::Path, bits: Option<u16>, sessions: PathBuf) -> Result<(), String> {
     use wavcraft_automation::{Backend, Request, SaveArgs, headless::Headless};
+    use wavcraft_core::save::SampleType;
+    let ty = bits.map(|b| match b {
+        16 => SampleType::Int16,
+        24 => SampleType::Int24,
+        _ => SampleType::Int32,
+    });
     let mut backend = Headless::new(sessions);
     backend.execute(&Request::Open(input.to_path_buf()))?;
-    backend.execute(&Request::Save { path: Some(output.to_path_buf()), args: SaveArgs::default() })?;
+    backend.execute(&Request::Save { path: Some(output.to_path_buf()), args: SaveArgs { ty, ..SaveArgs::default() } })?;
     Ok(())
 }
 
