@@ -11,9 +11,12 @@
 //! - Clipping and true peak: no fix yet (K4.6 adds them), so [`suggest`] gives `None`.
 
 use std::ops::Range;
+use std::sync::atomic::AtomicBool;
 
 use super::{Finding, Kind};
-use crate::effects::{AMPLIFY_MAX_GAIN_DB, MIN_GAIN_DB};
+use crate::doc::DocState;
+use crate::doc::edit::{self, Crossfades, Edit, EditError};
+use crate::effects::{self, AMPLIFY_MAX_GAIN_DB, MIN_GAIN_DB, Params};
 
 /// Every channel: the mask of a finding that covers all of them.
 pub const ALL_CHANNELS: ChannelMask = u64::MAX;
@@ -81,6 +84,28 @@ pub fn suggest(finding: &Finding) -> Option<Fix> {
         Kind::Clipping | Kind::TruePeak => return None,
     };
     Some(Fix { label, range: finding.start..finding.end, channels, operation })
+}
+
+/// Run `fix` on `doc` as one undoable edit, on the fix's range and channels.
+pub fn apply(doc: &DocState, fix: &Fix, crossfades: Crossfades, cancel: &AtomicBool) -> Result<Edit, EditError> {
+    let channels = edit::ChannelMask::from_bits(fix.channels).within(doc.channel_count());
+    match &fix.operation {
+        Operation::Delete => edit::delete(doc, fix.range.clone(), channels, crossfades),
+        Operation::Effect { id, settings } => {
+            let effect = effects::find(id).ok_or_else(|| EditError::Unsupported(format!("no effect {id:?}")))?;
+            let descs = effect.parameters();
+            let mut params = Params::defaults(effect);
+            for &(key, value) in settings {
+                let i = descs
+                    .iter()
+                    .position(|p| p.id == key)
+                    .ok_or_else(|| EditError::Unsupported(format!("{} has no setting {key:?}", effect.name())))?;
+                params[i] = value;
+            }
+            effects::validate(effect, &params).map_err(EditError::Unsupported)?;
+            effects::apply(effect, &params, doc, fix.range.clone(), channels, crossfades, cancel)
+        }
+    }
 }
 
 /// The mask with only `channel`'s bit set; `None` past the 64 channels a mask holds.
