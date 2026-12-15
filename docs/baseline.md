@@ -304,3 +304,21 @@ Windows build machine (32 GB RAM), release build, 3-hour 48 kHz stereo 16-bit in
 The raw FRAMETIMES answer from the app: `OK n=602 median_ms=0.97 p95_ms=1.17 worst_ms=2.09 over=0`. Every check passed: the script printed 7 PASS lines and `{"passed": 7, "total": 7, "ok": true}`, and exited 0, on the first run. The frame timer measures the work of each frame, not the presented frame rate. It timed 602 frames in the 10 s scroll (about 60 a second), and each frame's work was far inside the 16.7 ms budget (worst 2.09 ms). That is the evidence for the 60 fps half of the B1 Done check on the Windows build machine. The PR head differs from `deeb0b10` only by the docs commit that records this run (no code changed), so the measured build is the same code as the head.
 
 To repeat: `cargo build --release -p wavcraft`, then `WAVCRAFT_SCRATCH_ROOT=<scratch root on B:> python tools/alpha/b1-frames.py --exe target/release/wavcraft.exe`; full output in `docs/checklists/B1.md`.
+
+## F1 rack apply
+
+*Measured 2026-12-15 on the RTX 3090 Ti desktop running Windows 11, release build of commit `deeb0b10`.*
+
+I built the bench with:
+
+```
+cargo build --release -p wavcraft-testkit --bin wavcraft-rack-bench
+```
+
+and ran it:
+
+```
+./target/release/wavcraft-rack-bench.exe
+```
+
+It printed `rack_3fx_1h_seconds=9.280` (exit 0). That is under the 30 second line.
