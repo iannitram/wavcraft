@@ -215,11 +215,7 @@ fn fade_handle_left_dock_does_not_steal_the_press() {
         t += 0.02;
         out = run_events(&mut app, &ctx, &mut frame, screen, t, vec![]);
     }
-    assert!(
-        app.zone_rects.iter().any(|(zone, _)| *zone == DockSide::Left),
-        "the left dock must be open, found zones: {:?}",
-        app.zone_rects
-    );
+    assert!(app.zone_rects.iter().any(|(zone, _)| *zone == DockSide::Left), "the left dock must be open, found zones: {:?}", app.zone_rects);
 
     // The fade-in handle sits flush against the dock's right edge: a press 1 px inside its left
     // edge is inside the dock's resize strip, which must not take the press.
