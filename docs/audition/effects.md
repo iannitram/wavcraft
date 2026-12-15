@@ -228,6 +228,8 @@ Band sliders labelled as follows:
 | 20 bands | <31, 44, 63, 88, 125, 180, 250, 355, 500, 710, 1k, 1.4k, 2k, 2.8k, 4k, 5.6k, 8k, 11.3k, 16k, >22k |
 | 30 bands | <31, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1k, 1.25k, 1.6k, 2k, 2.5k, 3.2k, 4k, 5k, 6.3k, 8k, 10k, 12.5k, 16k, 20k, >25k |
 
+These are Audition's labels. In WavCraft the top slider of the 20- and 30-band layouts is a treble shelf from 16 kHz, labelled >16k, because a band above 22 kHz cannot be heard at 44.1 or 48 kHz.
+
 Below the sliders are Range (dB), Accuracy (points) and a master Gain of -50 to 50 dB. Each
 version has its own preset list. Presets in WavCraft for all three.
 

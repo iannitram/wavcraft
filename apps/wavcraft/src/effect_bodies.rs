@@ -11,7 +11,9 @@
 //! what does not apply.
 
 use egui::{Align2, FontId, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
-use wavcraft_core::effects::{CENTRES_10, CENTRES_20, CENTRES_30, GEQ_MASTER, GEQ_RANGE, ParamDesc, ParamKind, notch, notch_response_db};
+use wavcraft_core::effects::{
+    CENTRES_10, CENTRES_20, CENTRES_30, GEQ_MASTER, GEQ_RANGE, GEQ_SHELF_HZ, ParamDesc, ParamKind, notch, notch_response_db,
+};
 
 use crate::effect_frame::{SLIDER_W, band_slider, freq_grid, group, hz_x, row_label, slider_row, tick_slider, tick_text, value_field, x_hz};
 use crate::theme;
@@ -247,6 +249,8 @@ fn graphic_eq(ui: &mut Ui, v: &mut [f64]) {
             for (k, c) in centres.iter().enumerate() {
                 let text = match k {
                     0 => format!("<{}", tick_text(c.trunc())),
+                    // 20 and 30 bands: the top slider is a treble shelf from 16 kHz, labelled for what it does.
+                    _ if k + 1 == centres.len() && bands > 0 => format!(">{}", tick_text(GEQ_SHELF_HZ)),
                     _ if k + 1 == centres.len() => format!(">{}", tick_text(c.trunc())),
                     _ => tick_text(c.trunc()),
                 };
