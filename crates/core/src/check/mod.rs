@@ -58,7 +58,7 @@ pub const CHUNK_FRAMES: usize = 65_536;
 /// Most findings one scan keeps. Past this the report is [`Report::truncated`].
 pub const MAX_FINDINGS: usize = 100_000;
 /// Taps of the true peak interpolator on each side of a sample.
-const HALF_TAPS: usize = 8;
+pub(crate) const HALF_TAPS: usize = 8;
 /// Positions per sample: 4x oversampling. Phase 0 is the sample itself, so 3 are interpolated.
 const PHASES: usize = 4;
 
@@ -112,6 +112,9 @@ pub struct Finding {
     /// loudness (LU), signed: positive when louder than the file, negative when quieter. Mains
     /// hum: the fundamental (Hz). Plosive: the loudest low-band frame RMS (dBFS).
     pub value: f64,
+    /// True peak: the highest sample magnitude over the finding, in dBFS, so the intersample
+    /// excess is `value - sample_peak`. Every other kind: 0.0, unused.
+    pub sample_peak: f64,
 }
 
 /// What a scan found.
@@ -435,7 +438,9 @@ pub fn scan_with(channels: &[&dyn Samples], cfg: &Config, cancel: &AtomicBool, p
     for finding in &mut sink.findings {
         if finding.kind == Kind::TruePeak {
             let Some(src) = finding.channel.and_then(|c| channels.get(c)) else { continue };
-            finding.value = true_peak_db_range(*src, finding.start..finding.end, cfg.sample_rate, cancel)?;
+            let range = finding.start..finding.end;
+            finding.value = true_peak_db_range(*src, range.clone(), cfg.sample_rate, cancel)?;
+            finding.sample_peak = sample_peak_db_range(*src, range, cancel)?;
         }
     }
     // Each channel's DC, hum and plosive passes and the drift pass read the file once each.
@@ -520,15 +525,15 @@ struct Carry {
 }
 
 fn clip_finding(channel: usize, start: u64, end: u64, top: f32) -> Finding {
-    Finding { kind: Kind::Clipping, severity: Severity::Error, channel: Some(channel), start, end, value: f64::from(top) }
+    Finding { kind: Kind::Clipping, severity: Severity::Error, channel: Some(channel), start, end, value: f64::from(top), sample_peak: 0.0 }
 }
 
 fn true_peak_finding(channel: usize, start: u64, end: u64, top: f32) -> Finding {
-    Finding { kind: Kind::TruePeak, severity: Severity::Error, channel: Some(channel), start, end, value: db(f64::from(top)) }
+    Finding { kind: Kind::TruePeak, severity: Severity::Error, channel: Some(channel), start, end, value: db(f64::from(top)), sample_peak: 0.0 }
 }
 
 fn dead_air_finding(start: u64, end: u64, top: f32) -> Finding {
-    Finding { kind: Kind::DeadAir, severity: Severity::Warning, channel: None, start, end, value: db(f64::from(top)) }
+    Finding { kind: Kind::DeadAir, severity: Severity::Warning, channel: None, start, end, value: db(f64::from(top)), sample_peak: 0.0 }
 }
 
 fn db(x: f64) -> f64 {
@@ -609,6 +614,24 @@ fn true_peak_db_range(src: &dyn Samples, range: Range<u64>, sample_rate: u32, ca
     Some(f64::from(meter.true_peak_db()))
 }
 
+/// The highest sample magnitude (dBFS) in `range` of `src`, read [`CHUNK_FRAMES`] at a time.
+/// `None` when cancelled.
+fn sample_peak_db_range(src: &dyn Samples, range: Range<u64>, cancel: &AtomicBool) -> Option<f64> {
+    let mut buf = vec![0f32; CHUNK_FRAMES];
+    let mut top = 0f32;
+    let mut at = range.start;
+    while at < range.end {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        let n = (range.end - at).min(CHUNK_FRAMES as u64) as usize;
+        src.read(at as usize, &mut buf[..n]);
+        top = buf[..n].iter().fold(top, |m, x| m.max(x.abs()));
+        at += n as u64;
+    }
+    Some(db(f64::from(top)))
+}
+
 /// An open DC stretch: frames `start..end` whose window means share one sign.
 struct DcRun {
     start: u64,
@@ -627,6 +650,7 @@ fn dc_close(run: DcRun, channel: usize, cfg: &Config, sink: &mut Sink) {
             start: run.start,
             end: run.end,
             value: run.sum / run.frames as f64,
+            sample_peak: 0.0,
         });
     }
 }

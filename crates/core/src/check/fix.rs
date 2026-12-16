@@ -8,15 +8,36 @@
 //! - Mains hum: Noise Reduction with its default settings (K4.5 captures the noise print first).
 //! - Plosive: High-Pass Filter at [`PLOSIVE_CUTOFF_HZ`] and 24 dB per octave.
 //! - DC offset: Remove DC Offset.
-//! - Clipping and true peak: no fix yet (K4.6 adds them), so [`suggest`] gives `None`.
+//! - Clipping: DeClipper at its default settings (`threshold_db` -0.1, `min_run` 3) on the finding's
+//!   range and channels (Q10, Q11: a release build may offer and run it). A run longer than
+//!   [`declip::MAX_REPAIR_RUN`] frames is a held level, not a clipped peak, and DeClipper leaves it
+//!   alone: [`apply`] then returns an edit for which [`Edit::is_noop`] is true. That is how a
+//!   caller learns "not fixable"; it must not push such an edit as a History step.
+//! - True peak: the Dynamics limiter alone (compressor and expander off, limiter on) with
+//!   `limit_db` at [`TRUE_PEAK_CEILING_DB`] minus the finding's intersample excess
+//!   (`value - sample_peak`) minus [`TRUE_PEAK_MARGIN_DB`], so the limiter's sample ceiling puts the
+//!   true peak at or under the ceiling. `None` when that `limit_db` is outside the effect's range or
+//!   not finite. Label "Limiter", Audition's word for that section of Dynamics. The fix's range is
+//!   the finding's range padded by [`TRUE_PEAK_SUPPORT_FRAMES`] on each side (the interpolator
+//!   reads that many neighbours, so they shape the peak too), clamped to the document by [`apply`].
+//!   The limiter delays its audio by its lookahead ([`LIMITER_LOOKAHEAD_MS`]), so [`apply`] feeds it
+//!   ahead of the range and writes back only the padded range, aligned to the original (see
+//!   `apply_with_lookahead`).
+//!
+//! Order: the declip comes before the true-peak fix. A clipped plateau is also a true-peak over, and
+//! DeClipper redraws it (often higher, as the real peak); limiting first would flatten the plateau
+//! further and DeClipper would then find no clipped run to redraw. After the declip, rescan: the
+//! true-peak findings left are the ones to fix.
 
 use std::ops::Range;
 use std::sync::atomic::AtomicBool;
 
 use super::{Finding, Kind};
+use crate::diagnostics::declip;
 use crate::doc::DocState;
 use crate::doc::edit::{self, Crossfades, Edit, EditError};
-use crate::effects::{self, AMPLIFY_MAX_GAIN_DB, MIN_GAIN_DB, Params};
+use crate::effects::{self, AMPLIFY_MAX_GAIN_DB, MIN_GAIN_DB, Params, RunContext};
+use crate::settings::DEFAULT_TRUE_PEAK_DBTP;
 
 /// Every channel: the mask of a finding that covers all of them.
 pub const ALL_CHANNELS: ChannelMask = u64::MAX;
@@ -31,6 +52,30 @@ pub const PLOSIVE_CUTOFF_HZ: f64 = 120.0;
 /// The plosive fix's `slope` setting: the index of High-Pass Filter's slope choice, which is 1 for
 /// 24 dB per octave (choices `12`, `24`).
 pub const PLOSIVE_SLOPE_CHOICE: f64 = 1.0;
+
+/// The true-peak fix's ceiling, dBTP: the default `true_peak_ceiling_dbtp` (`suggest` is pure, so it
+/// cannot read the session's setting).
+pub const TRUE_PEAK_CEILING_DB: f64 = DEFAULT_TRUE_PEAK_DBTP as f64;
+
+/// The true-peak fix's lookahead, ms (Dynamics allows 0 to 10).
+pub const LIMITER_LOOKAHEAD_MS: f64 = 5.0;
+
+/// Safety margin under the ceiling, dB, subtracted from the true-peak fix's `limit_db`: the
+/// excess `value - sample_peak` is measured on the loudest sample, and the limiter's gain moves
+/// it by a little, and a tone that starts or ends abruptly makes the interpolator overshoot at its
+/// edges (measured on the planted tone: 0.1 to 0.15 dB over the ceiling at 0.1 dB of margin, clean
+/// at 0.3 dB). So the true peak after one fix lands under the ceiling only with this margin.
+pub const TRUE_PEAK_MARGIN_DB: f64 = 0.3;
+
+/// Input frames the true-peak interpolator reads on each side of a sample, so the frames the
+/// true-peak fix pads its range by. soundcraft's `LoudnessMeter` (the meter `loudness::measure`
+/// and a finding's `value` use) is a 12-tap FIR (`TP_TAPS` in soundcraft-dsp's `meter.rs`, private
+/// to it), and one sample reaches 11 later outputs; the scan's own detector reads 8 on each side
+/// (`HALF_TAPS`). The larger, 12, covers both.
+pub const TRUE_PEAK_SUPPORT_FRAMES: u64 = 12;
+
+/// The range of the Dynamics `limit_db` setting, dB.
+const LIMIT_DB_RANGE: std::ops::RangeInclusive<f64> = -60.0..=0.0;
 
 /// A fix a finding suggests.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,10 +99,16 @@ pub enum Operation {
     Effect { id: &'static str, settings: Vec<(&'static str, f64)> },
     /// Delete the range.
     Delete,
+    /// Run DeClipper with these settings (`declip::Params`).
+    DeClip { threshold_db: f64, min_run: u32 },
 }
 
-/// The fix for `finding`, or `None` when no existing tool answers it (clipping, true peak), when
-/// its range is empty, or when its level is outside what the tool accepts.
+/// The fix for `finding`, or `None` when its range is empty, its channel is past the mask, or its
+/// level is outside what the tool accepts. Pure: it reads only the finding.
+///
+/// Apply a Clipping fix before a True peak one, then rescan: see the module doc. A True peak fix's
+/// range is the finding's padded by [`TRUE_PEAK_SUPPORT_FRAMES`] each side; it is clamped to the
+/// document when applied, because `suggest` does not know the length.
 pub fn suggest(finding: &Finding) -> Option<Fix> {
     if finding.start >= finding.end {
         return None;
@@ -81,13 +132,46 @@ pub fn suggest(finding: &Finding) -> Option<Fix> {
             Operation::Effect { id: "high_pass", settings: vec![("cutoff", PLOSIVE_CUTOFF_HZ), ("slope", PLOSIVE_SLOPE_CHOICE)] },
         ),
         Kind::DcOffset => ("Remove DC Offset", Operation::Effect { id: "dc_offset", settings: Vec::new() }),
-        Kind::Clipping | Kind::TruePeak => return None,
+        Kind::Clipping => {
+            let d = declip::Params::default();
+            (declip::LABEL, Operation::DeClip { threshold_db: d.threshold_db, min_run: d.min_run })
+        }
+        Kind::TruePeak => {
+            let limit_db = TRUE_PEAK_CEILING_DB - (finding.value - finding.sample_peak) - TRUE_PEAK_MARGIN_DB;
+            if !limit_db.is_finite() || !LIMIT_DB_RANGE.contains(&limit_db) {
+                return None;
+            }
+            (
+                "Limiter",
+                Operation::Effect {
+                    id: "dynamics",
+                    settings: vec![
+                        ("comp_on", 0.0),
+                        ("expand_on", 0.0),
+                        ("limit_on", 1.0),
+                        ("comp_ratio", 1.0),
+                        ("expand_ratio", 1.0),
+                        ("limit_db", limit_db),
+                        ("lookahead_ms", LIMITER_LOOKAHEAD_MS),
+                    ],
+                },
+            )
+        }
     };
-    Some(Fix { label, range: finding.start..finding.end, channels, operation })
+    let range = if finding.kind == Kind::TruePeak {
+        finding.start.saturating_sub(TRUE_PEAK_SUPPORT_FRAMES)..finding.end.saturating_add(TRUE_PEAK_SUPPORT_FRAMES)
+    } else {
+        finding.start..finding.end
+    };
+    Some(Fix { label, range, channels, operation })
 }
 
-/// Run `fix` on `doc` as one undoable edit, on the fix's range and channels.
+/// Run `fix` on `doc` as one undoable edit, on the fix's range and channels. The edit keeps the
+/// document's length and changes no frame outside the fix's range (clamped to the document). A Clipping fix on a held level
+/// (a run past DeClipper's repair limit) gives an edit with [`Edit::is_noop`] true: not fixable.
 pub fn apply(doc: &DocState, fix: &Fix, crossfades: Crossfades, cancel: &AtomicBool) -> Result<Edit, EditError> {
+    let clamped = fix.range.start.min(doc.len_frames())..fix.range.end.min(doc.len_frames());
+    let fix = &Fix { range: clamped, ..fix.clone() };
     let channels = edit::ChannelMask::from_bits(fix.channels).within(doc.channel_count());
     match &fix.operation {
         Operation::Delete => edit::delete(doc, fix.range.clone(), channels, crossfades),
@@ -103,9 +187,69 @@ pub fn apply(doc: &DocState, fix: &Fix, crossfades: Crossfades, cancel: &AtomicB
                 params[i] = value;
             }
             effects::validate(effect, &params).map_err(EditError::Unsupported)?;
+            let delay =
+                descs.iter().position(|p| p.id == "lookahead_ms").map_or(0, |i| (params[i] * f64::from(doc.sample_rate()) / 1000.0).round() as u64);
+            if delay > 0 {
+                return apply_with_lookahead(effect, &params, doc, fix.range.clone(), channels, crossfades, cancel, delay);
+            }
             effects::apply(effect, &params, doc, fix.range.clone(), channels, crossfades, cancel)
         }
+        Operation::DeClip { threshold_db, min_run } => {
+            let params = declip::Params { threshold_db: *threshold_db, min_run: *min_run };
+            params.validate().map_err(EditError::Unsupported)?;
+            Ok(declip::declip(doc, fix.range.clone(), channels, &params, crossfades, cancel)?.edit)
+        }
     }
+}
+
+/// Run a stateful `effect` that delays its audio by `delay` frames, so the range comes out aligned.
+/// The edit covers exactly `range`: the first `delay` frames of output (silence) are dropped after
+/// feeding the effect from the range start, and the `delay` frames past the range end are read from
+/// the document (zeros past its end) so the range's last frames get their lookahead; their output is
+/// not written. Nothing outside `range` changes and the length is unchanged.
+#[allow(clippy::too_many_arguments)]
+fn apply_with_lookahead(
+    effect: &dyn effects::Effect,
+    params: &[f64],
+    doc: &DocState,
+    range: Range<u64>,
+    channels: edit::ChannelMask,
+    crossfades: Crossfades,
+    cancel: &AtomicBool,
+    delay: u64,
+) -> Result<Edit, EditError> {
+    let active = channels.active(doc.channel_count());
+    let ctx = RunContext { doc, range: range.clone(), channels: active.clone(), sample_rate: doc.sample_rate() };
+    let mut run = effect
+        .begin(params, &ctx)
+        .map_err(EditError::Io)?
+        .ok_or_else(|| EditError::Unsupported(format!("{} keeps no state to align", effect.name())))?;
+    let len = doc.len_frames();
+    let mut fed = range.start;
+    let mut feed = |n: usize, out: &mut [&mut [f32]]| -> std::io::Result<()> {
+        let mut input = vec![vec![0.0f32; n]; active.len()];
+        for (buf, &c) in input.iter_mut().zip(&active) {
+            if fed < len {
+                let want = (len - fed).min(n as u64) as usize;
+                doc.read(c, fed, &mut buf[..want]).map_err(|e| std::io::Error::other(format!("{e:?}")))?;
+            }
+        }
+        let ins: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
+        run.process(fed.min(len.saturating_sub(1)), &ins, out)?;
+        fed += n as u64;
+        Ok(())
+    };
+    let n = delay as usize;
+    let mut sink = vec![vec![0.0f32; n]; active.len()];
+    let mut warmed = false;
+    edit::replace_range(doc, range.clone(), channels, effect.name(), crossfades, cancel, |_, _, output| {
+        if !warmed {
+            let mut sinks: Vec<&mut [f32]> = sink.iter_mut().map(Vec::as_mut_slice).collect();
+            feed(n, &mut sinks)?;
+            warmed = true;
+        }
+        feed(output.first().map_or(0, |o| o.len()), output)
+    })
 }
 
 /// The mask with only `channel`'s bit set; `None` past the 64 channels a mask holds.
@@ -120,7 +264,7 @@ mod tests {
     use crate::effects::{Effect, HighPass};
 
     fn finding(kind: Kind, channel: Option<usize>, start: u64, end: u64, value: f64) -> Finding {
-        Finding { kind, severity: Severity::Warning, channel, start, end, value }
+        Finding { kind, severity: Severity::Warning, channel, start, end, value, sample_peak: 0.0 }
     }
 
     fn operation_of(finding: &Finding) -> Option<Operation> {
@@ -160,8 +304,52 @@ mod tests {
         assert_eq!(operation_of(&dc), effect("dc_offset", Vec::new()));
 
         let clipping = finding(Kind::Clipping, Some(0), 0, 480_000, 1.0);
-        assert_eq!(suggest(&clipping), None);
-        assert_eq!(operation_of(&finding(Kind::TruePeak, Some(0), 0, 480_000, 0.5)), None);
+        assert_eq!(operation_of(&clipping), Some(Operation::DeClip { threshold_db: -0.1, min_run: 3 }));
+        assert_eq!(suggest(&clipping).map(|f| (f.label, f.channels)), Some(("DeClipper", 0b1)));
+
+        // Intersample excess 2.9 dB (-0.5 over a sample peak of -3.4): the limiter goes that far
+        // below the -1 dBTP ceiling.
+        let over = Finding { sample_peak: -3.4, ..finding(Kind::TruePeak, Some(1), 0, 480_000, -0.5) };
+        let limit_db: f64 = -1.0 - (-0.5 - -3.4) - 0.3;
+        assert!((limit_db + 4.2).abs() < 1e-9);
+        assert_eq!(suggest(&over).map(|f| f.range), Some(0..480_012));
+        let mid = Finding { sample_peak: -3.4, ..finding(Kind::TruePeak, Some(1), 100, 101, -0.5) };
+        assert_eq!(suggest(&mid).map(|f| f.range), Some(88..113));
+        assert_eq!(
+            operation_of(&over),
+            effect(
+                "dynamics",
+                vec![
+                    ("comp_on", 0.0),
+                    ("expand_on", 0.0),
+                    ("limit_on", 1.0),
+                    ("comp_ratio", 1.0),
+                    ("expand_ratio", 1.0),
+                    ("limit_db", limit_db),
+                    ("lookahead_ms", 5.0)
+                ]
+            )
+        );
+        assert_eq!(suggest(&over).map(|f| (f.label, f.channels)), Some(("Limiter", 0b10)));
+    }
+
+    #[test]
+    fn the_support_constant_covers_the_scan_interpolator() {
+        // soundcraft's meter (12 taps) is private; the scan's own interpolator is `HALF_TAPS`.
+        assert_eq!(TRUE_PEAK_SUPPORT_FRAMES, 12);
+        assert!(TRUE_PEAK_SUPPORT_FRAMES >= crate::check::HALF_TAPS as u64);
+    }
+
+    #[test]
+    fn no_true_peak_fix_when_the_limit_is_out_of_reach() {
+        let tp = |value: f64, sample_peak: f64| Finding { sample_peak, ..finding(Kind::TruePeak, Some(0), 0, 480_000, value) };
+        // Excess 70 dB: limit_db would be -71, below -60.
+        assert_eq!(suggest(&tp(0.0, -70.0)), None);
+        // Negative excess past the ceiling: limit_db above 0.
+        assert_eq!(suggest(&tp(-10.0, 0.0)), None);
+        assert_eq!(suggest(&tp(f64::NAN, 0.0)), None);
+        assert_eq!(suggest(&tp(0.0, f64::NEG_INFINITY)), None);
+        assert!(suggest(&tp(0.0, 0.0)).is_some());
     }
 
     #[test]
