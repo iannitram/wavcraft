@@ -120,9 +120,18 @@ def main():
         assert state["stale"] == "0", state
         steps_before, findings_before = steps(c), int(state["findings"])
 
+        # Hold a job with the test-only slow job (2 s per chunk) so the refusal does not depend on
+        # how fast the fix is, then cancel it (no step) and wait for busy=0.
+        assert c.ask("JOB testslow 2000") == "OK"
+        assert "busy=1" in c.ask("STATE"), "the held job is running"
+        assert c.ask_raw("CHECK fix 0").startswith("ERR wait for the current job"), "a fix while a job runs"
+        assert c.ask("JOB cancel") == "OK"
+        wait_idle(c)
+        assert steps(c) == steps_before, "a cancelled job adds no step"
+        print("PASS CHECK fix is refused while a job runs")
+
         answer = c.ask("CHECK fix 0")
         assert answer == "OK", answer
-        assert c.ask_raw("CHECK fix 0").startswith("ERR wait for the current job"), "a second fix while one runs"
         wait_idle(c)
         assert steps(c) == steps_before + 1, answer
         state = c.check_state()

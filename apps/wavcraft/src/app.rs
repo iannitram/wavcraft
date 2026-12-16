@@ -4904,7 +4904,7 @@ impl WaveApp {
                 let current = rows.iter().position(|row| row.range == selection);
                 let fixes = check_fix::fix_labels(&checked.report);
                 let stale = self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current()));
-                let can_fix = !stale && !self.check_run.running() && self.running.is_none() && self.rebuilding.is_none();
+                let can_fix = self.fix_blocked().is_none();
                 if stale {
                     ui.small("Stale: scan again");
                 }

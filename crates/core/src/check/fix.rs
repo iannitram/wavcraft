@@ -11,7 +11,7 @@
 //! - Clipping and true peak: no fix yet (K4.6 adds them), so [`suggest`] gives `None`.
 
 use std::ops::Range;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{Finding, Kind};
 use crate::doc::DocState;
@@ -86,11 +86,40 @@ pub fn suggest(finding: &Finding) -> Option<Fix> {
     Some(Fix { label, range: finding.start..finding.end, channels, operation })
 }
 
-/// Run `fix` on `doc` as one undoable edit, on the fix's range and channels.
+/// Run `fix` on `doc` as one undoable edit, on the fix's range and channels. See
+/// [`apply_with_progress`], which this is without a progress callback.
 pub fn apply(doc: &DocState, fix: &Fix, crossfades: Crossfades, cancel: &AtomicBool) -> Result<Edit, EditError> {
+    apply_with_progress(doc, fix, crossfades, cancel, &mut |_| {})
+}
+
+/// [`apply`] that reports progress (0.0 to 1.0) to `progress`. The progress is staged, not
+/// per-frame: neither `edit::delete` nor `effects::apply` exposes a hook, so it is 0.0 at the
+/// start, 0.5 once the fix is resolved and checked (the work starts), and 1.0 when it is done.
+///
+/// `cancel` is checked before the work and, for a Delete (which cannot be stopped part way, and
+/// whose signature has no flag), again after it: a set flag gives [`EditError::Cancelled`] and the
+/// edit is dropped, so no History step is made. An effect checks the flag between chunks itself.
+pub fn apply_with_progress(
+    doc: &DocState,
+    fix: &Fix,
+    crossfades: Crossfades,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f64),
+) -> Result<Edit, EditError> {
+    progress(0.0);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(EditError::Cancelled);
+    }
     let channels = edit::ChannelMask::from_bits(fix.channels).within(doc.channel_count());
-    match &fix.operation {
-        Operation::Delete => edit::delete(doc, fix.range.clone(), channels, crossfades),
+    let edit = match &fix.operation {
+        Operation::Delete => {
+            progress(0.5);
+            let edit = edit::delete(doc, fix.range.clone(), channels, crossfades)?;
+            if cancel.load(Ordering::Relaxed) {
+                return Err(EditError::Cancelled);
+            }
+            edit
+        }
         Operation::Effect { id, settings } => {
             let effect = effects::find(id).ok_or_else(|| EditError::Unsupported(format!("no effect {id:?}")))?;
             let descs = effect.parameters();
@@ -103,9 +132,12 @@ pub fn apply(doc: &DocState, fix: &Fix, crossfades: Crossfades, cancel: &AtomicB
                 params[i] = value;
             }
             effects::validate(effect, &params).map_err(EditError::Unsupported)?;
-            effects::apply(effect, &params, doc, fix.range.clone(), channels, crossfades, cancel)
+            progress(0.5);
+            effects::apply(effect, &params, doc, fix.range.clone(), channels, crossfades, cancel)?
         }
-    }
+    };
+    progress(1.0);
+    Ok(edit)
 }
 
 /// The mask with only `channel`'s bit set; `None` past the 64 channels a mask holds.
@@ -171,5 +203,48 @@ mod tests {
         assert_eq!(suggest(&finding(Kind::LoudnessDrift, None, 0, 480_000, f64::NAN)), None);
         assert_eq!(suggest(&finding(Kind::DcOffset, Some(64), 0, 480_000, 0.03)), None);
         assert_eq!(suggest(&finding(Kind::DcOffset, Some(63), 0, 480_000, 0.03)).map(|f| f.channels), Some(1u64 << 63));
+    }
+
+    fn doc(name: &str, frames: usize) -> DocState {
+        use crate::doc::{Channel, Piece, SourceFormat};
+        use crate::store::{Store, StoreOptions};
+        let dir = std::env::temp_dir().join(format!("wavcraft-fix-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = Store::create_with(&dir, StoreOptions::default()).unwrap();
+        let data = vec![0.25f32; frames];
+        let ch = Channel::from_pieces([Piece::whole(store.append(&data).unwrap()).unwrap()]);
+        DocState::new(store, vec![ch], 48_000, SourceFormat::synthetic(48_000, 1)).unwrap()
+    }
+
+    fn fix_of(operation: Operation) -> Fix {
+        Fix { label: "Test", range: 1000..2000, channels: ALL_CHANNELS, operation }
+    }
+
+    #[test]
+    fn a_cancel_flag_already_set_stops_a_delete_and_an_effect_fix() {
+        let d = doc("cancel", 4800);
+        let cancel = AtomicBool::new(true);
+        let xf = Crossfades::default();
+        let delete = fix_of(Operation::Delete);
+        assert!(matches!(apply(&d, &delete, xf, &cancel), Err(EditError::Cancelled)));
+        let dc = fix_of(Operation::Effect { id: "dc_offset", settings: Vec::new() });
+        assert!(matches!(apply(&d, &dc, xf, &cancel), Err(EditError::Cancelled)));
+        assert_eq!(d.len_frames(), 4800);
+    }
+
+    #[test]
+    fn progress_rises_to_one_for_a_delete_and_an_effect() {
+        let d = doc("progress", 4800);
+        let cancel = AtomicBool::new(false);
+        for operation in [Operation::Delete, Operation::Effect { id: "dc_offset", settings: Vec::new() }] {
+            let mut seen = Vec::new();
+            let edit = apply_with_progress(&d, &fix_of(operation), Crossfades::default(), &cancel, &mut |p| seen.push(p));
+            assert!(edit.is_ok());
+            assert_eq!(seen.first(), Some(&0.0));
+            assert_eq!(seen.last(), Some(&1.0));
+            assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+            assert!(seen.iter().any(|&p| p > 0.0 && p < 1.0), "{seen:?}");
+        }
     }
 }

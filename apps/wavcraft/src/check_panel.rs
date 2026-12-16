@@ -15,21 +15,35 @@ use wavcraft_core::loudness::{self, Loudness};
 /// it, with or without a button, so the severity text sits in the same place on all rows.
 const FIX_COLUMN_WIDTH: f32 = 36.0;
 
-/// Where the parts of one findings row go, worked out from the row's rectangle alone.
+/// Width of the time column ("0:12.000" at 14 pt is about 54 pt).
+const TIME_COLUMN_WIDTH: f32 = 56.0;
+
+/// Width of the severity column ("Warning" at 14 pt).
+const SEVERITY_COLUMN_WIDTH: f32 = 54.0;
+
+/// Space between the kind, time and severity columns.
+const COLUMN_GAP: f32 = 4.0;
+
+/// Where the parts of one findings row go, worked out from the row's rectangle alone. The columns
+/// are fixed: the kind takes what is left, and a kind label too long for it is cut with an ellipsis
+/// (so no label can reach the time), then time, severity and the Fix button, which never overlap.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct RowLayout {
-    kind_left: f32,
-    time_center: f32,
-    severity_right: f32,
+    kind: egui::Rect,
+    time: egui::Rect,
+    severity: egui::Rect,
     button: egui::Rect,
 }
 
 fn row_layout(rect: egui::Rect, space: f32) -> RowLayout {
-    let button = egui::Rect::from_min_max(
-        egui::pos2(rect.right() - space - FIX_COLUMN_WIDTH, rect.top() + 2.0),
-        egui::pos2(rect.right() - space, rect.bottom() - 2.0),
-    );
-    RowLayout { kind_left: rect.left() + space, time_center: rect.left() + rect.width() * 0.42, severity_right: button.left() - space, button }
+    let (top, bottom) = (rect.top(), rect.bottom());
+    let column = |left: f32, right: f32| egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right.max(left), bottom));
+    let button =
+        egui::Rect::from_min_max(egui::pos2(rect.right() - space - FIX_COLUMN_WIDTH, top + 2.0), egui::pos2(rect.right() - space, bottom - 2.0));
+    let severity = column(button.left() - space - SEVERITY_COLUMN_WIDTH, button.left() - space);
+    let time = column(severity.left() - COLUMN_GAP - TIME_COLUMN_WIDTH, severity.left() - COLUMN_GAP);
+    let kind = column(rect.left() + space, time.left() - COLUMN_GAP);
+    RowLayout { kind, time, severity, button }
 }
 
 /// Where a drawn row put its pieces (read by the tests).
@@ -37,9 +51,18 @@ fn row_layout(rect: egui::Rect, space: f32) -> RowLayout {
 #[cfg_attr(not(test), allow(dead_code))]
 struct RowRects {
     row: egui::Rect,
+    kind: egui::Rect,
     time: egui::Rect,
     severity: egui::Rect,
+    columns: RowLayout,
     button: Option<egui::Rect>,
+}
+
+/// `text` on one line, cut with an ellipsis to fit `width`.
+fn fitted(ui: &egui::Ui, text: &str, font: egui::FontId, color: egui::Color32, width: f32) -> std::sync::Arc<egui::Galley> {
+    let mut job = egui::text::LayoutJob::simple_singleline(text.to_string(), font, color);
+    job.wrap = egui::text::TextWrapping { max_width: width, max_rows: 1, break_anywhere: true, overflow_character: Some('\u{2026}') };
+    ui.painter().layout_job(job)
 }
 
 /// Draw one selectable row per finding, with a small Fix button on each row whose entry in `fixes`
@@ -76,9 +99,14 @@ fn draw_rows(
         let at = row_layout(rect, m.space_m);
         let center_y = rect.center().y;
         let font = egui::FontId::proportional(m.text_14);
-        ui.painter().text(egui::pos2(at.kind_left, center_y), egui::Align2::LEFT_CENTER, row.kind, font.clone(), color);
-        let time = ui.painter().text(egui::pos2(at.time_center, center_y), egui::Align2::CENTER_CENTER, &row.time, font.clone(), color);
-        let severity = ui.painter().text(egui::pos2(at.severity_right, center_y), egui::Align2::RIGHT_CENTER, row.severity, font, color);
+        let kind_galley = fitted(ui, row.kind, font.clone(), color, at.kind.width());
+        let kind_pos = egui::pos2(at.kind.left(), center_y - kind_galley.size().y / 2.0);
+        let kind = egui::Rect::from_min_size(kind_pos, kind_galley.size());
+        ui.painter().galley(kind_pos, kind_galley, color);
+        let time_at = egui::pos2(at.time.center().x, center_y);
+        let time = ui.painter().text(time_at, egui::Align2::CENTER_CENTER, &row.time, font.clone(), color);
+        let severity_at = egui::pos2(at.severity.right(), center_y);
+        let severity = ui.painter().text(severity_at, egui::Align2::RIGHT_CENTER, row.severity, font, color);
         let mut fix_hit = false;
         let mut button = None;
         if let Some(Some(label)) = fixes.get(index) {
@@ -95,7 +123,7 @@ fn draw_rows(
         if response.clicked() && !fix_hit && fix_clicked != Some(index) {
             clicked = Some(index);
         }
-        rects.push(RowRects { row: rect, time, severity, button });
+        rects.push(RowRects { row: rect, kind, time, severity, columns: at, button });
     }
     ((clicked, fix_clicked), rects)
 }
@@ -420,6 +448,62 @@ mod tests {
         assert_eq!(gap, without[1].row.top() - without[0].row.top(), "the second row sits at the same place with and without a button");
         // The severity text is in the same column on rows with and without a Fix button.
         assert_eq!(with[0].severity.right(), with[1].severity.right());
+    }
+
+    /// Every kind, written as a match so a new kind is a compile error here until it is listed.
+    fn all_kinds() -> Vec<Kind> {
+        let kinds = [Kind::LoudnessDrift, Kind::DeadAir, Kind::MainsHum, Kind::Plosive, Kind::DcOffset, Kind::Clipping, Kind::TruePeak];
+        for kind in kinds {
+            match kind {
+                Kind::LoudnessDrift | Kind::DeadAir | Kind::MainsHum | Kind::Plosive | Kind::DcOffset | Kind::Clipping | Kind::TruePeak => {}
+            }
+        }
+        kinds.to_vec()
+    }
+
+    #[test]
+    fn no_kind_label_overlaps_another_column_at_the_default_width() {
+        let ctx = egui::Context::default();
+        let rows: Vec<check::list::Row> = all_kinds()
+            .into_iter()
+            .map(|kind| check::list::Row {
+                kind: check::list::kind_label(kind),
+                time: "0:12.000".to_string(),
+                severity: check::list::severity_label(check::Severity::Warning),
+                range: 0..1,
+            })
+            .collect();
+        let fixes = vec![Some("Fix"); rows.len()];
+        let width = 268.0 - 2.0 * crate::theme::metrics().space_m;
+        let mut rects = Vec::new();
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            ui.set_max_width(width);
+            rects = draw_rows(ui, &rows, None, &fixes, true).1;
+        });
+        output.textures_delta.clear();
+        assert_eq!(rects.len(), rows.len());
+        let height = crate::theme::metrics().finding_row_height;
+        for (row, r) in rows.iter().zip(&rects) {
+            let c = r.columns;
+            let button = r.button.expect("every kind has a button here");
+            let parts = [("kind", c.kind), ("time", c.time), ("severity", c.severity), ("button", button)];
+            for (i, (an, a)) in parts.iter().enumerate() {
+                for (bn, b) in &parts[i + 1..] {
+                    assert!(!a.intersects(*b), "{}: {an} {a:?} overlaps {bn} {b:?}", row.kind);
+                }
+            }
+            // Catches: a label wider than its column (drawn text outside the column rectangle).
+            for (name, text, column) in [("kind", r.kind, c.kind), ("time", r.time, c.time), ("severity", r.severity, c.severity)] {
+                assert!(
+                    text.left() >= column.left() - 0.01 && text.right() <= column.right() + 0.01,
+                    "{}: {name} text {text:?} leaves {column:?}",
+                    row.kind
+                );
+            }
+            assert!(r.row.contains_rect(button), "{}", row.kind);
+            assert_eq!(r.row.height(), height, "{}", row.kind);
+        }
+        assert!(rects.iter().all(|r| r.row.height() == rects[0].row.height()));
     }
 
     #[test]

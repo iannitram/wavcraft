@@ -300,33 +300,160 @@ fn a_second_fix_or_a_job_is_refused_while_one_runs_and_the_panel_rows_match_the_
     idle(&mut app);
     assert_eq!(steps(&mut app), steps_before + 1);
     assert_eq!(findings(&mut app), findings_before - 1);
-    // Another background job in flight refuses a fix; a rebuild in flight does too.
+    // Another background job in flight refuses a fix (JOB testslow is the deterministic hold).
     assert_eq!(ask(&mut app, "JOB testslow 20"), "OK");
     let dead = row_of(&mut app, "Dead air");
     assert_eq!(ask(&mut app, &format!("CHECK fix {dead}")), busy);
     assert_eq!(ask(&mut app, "JOB cancel"), "OK");
     idle(&mut app);
+    // (A rebuild in flight is covered by `the_panel_button_is_disabled_exactly_when_the_command_refuses`.)
 }
 
 #[test]
-fn a_cancelled_fix_leaves_the_list_fresh_and_unchanged() {
-    // Catches: a cancelled fix that adopts the new list without its step, or marks the list stale.
-    if ran_in_silent_child("a_cancelled_fix_leaves_the_list_fresh_and_unchanged") {
+fn the_panel_button_is_disabled_exactly_when_the_command_refuses() {
+    // Catches: a Fix button that looks enabled while the command would refuse (running job, rebuild,
+    // stale list, scan running, no file), or the panel and the command using different rules.
+    if ran_in_silent_child("the_panel_button_is_disabled_exactly_when_the_command_refuses") {
+        return;
+    }
+    // Saving and opening are in the same rule (`fix_blocked`) but cannot be set up headlessly.
+    let dir = scratch("blocked");
+    let mut app = checked(&dir);
+    let dead = row_of(&mut app, "Dead air");
+    let line = format!("CHECK fix {dead}");
+    let agrees = |app: &mut WaveApp, expect: Option<&str>| {
+        let panel_blocked = app.fix_blocked();
+        assert_eq!(panel_blocked.as_deref(), expect);
+        // The command refuses with the very text the panel predicate gives, and only then.
+        if let Some(why) = panel_blocked {
+            assert_eq!(ask(app, &line), why);
+        }
+    };
+    agrees(&mut app, None);
+    // A job running.
+    assert_eq!(ask(&mut app, "JOB testslow 20"), "OK");
+    agrees(&mut app, Some("ERR wait for the current job to finish"));
+    assert_eq!(ask(&mut app, "JOB cancel"), "OK");
+    idle(&mut app);
+    agrees(&mut app, None);
+    // A rebuild in flight.
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.rebuilding = Some(rx);
+    agrees(&mut app, Some("ERR wait for the current job to finish"));
+    app.rebuilding = None;
+    drop(tx);
+    // A scan running.
+    assert_eq!(ask(&mut app, "CHECK run"), "OK");
+    agrees(&mut app, Some("ERR CHECK fix: a scan is running"));
+    frames_until(&mut app, |a| ask(a, "CHECK state").starts_with("OK running=0 progress=100 "));
+    agrees(&mut app, None);
+    // A stale list.
+    let dc = row_of(&mut app, "DC offset");
+    fix_row(&mut app, dc);
+    assert!(ask(&mut app, "ACTION edit.undo").starts_with("OK"));
+    idle(&mut app);
+    agrees(&mut app, Some("ERR CHECK fix: the list is stale, run CHECK run again"));
+    // No file open.
+    let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
+    let empty = WaveApp::new(&cc, None, Some(dir.join("sessions2")), false);
+    assert_eq!(empty.fix_blocked().as_deref(), Some("ERR CHECK fix needs a file open"));
+}
+
+#[test]
+fn cancelling_a_delete_fix_before_it_starts_pushes_no_step_and_keeps_the_list() {
+    // Catches: a Delete fix that ignores Cancel and still lands its History step. The job is held
+    // before it starts (the test hook), cancelled, then released: the cancel is certainly set.
+    if ran_in_silent_child("cancelling_a_delete_fix_before_it_starts_pushes_no_step_and_keeps_the_list") {
         return;
     }
     let mut app = checked(&scratch("cancel"));
     let before = rows(&mut app);
-    let steps_before = steps(&mut app);
+    let (steps_before, frames_before) = (steps(&mut app), field(&ask(&mut app, "STATE"), "frames="));
+    let findings_before = findings(&mut app);
     let dead = row_of(&mut app, "Dead air");
+    let gate = super::check_fix::tests_hold::set();
     assert_eq!(ask(&mut app, &format!("CHECK fix {dead}")), "OK");
+    assert!(app.running.is_some());
     assert_eq!(ask(&mut app, "JOB cancel"), "OK");
+    gate.store(true, std::sync::atomic::Ordering::Relaxed);
     idle(&mut app);
-    // The worker may have finished before it saw the flag; either way the list matches the document.
+    assert_eq!(steps(&mut app), steps_before, "a cancelled fix pushes no step");
+    assert_eq!(field(&ask(&mut app, "STATE"), "frames="), frames_before, "the document is unchanged");
+    let state = ask(&mut app, "CHECK state");
+    assert_eq!(field(&state, "stale="), "0", "{state}");
+    assert_eq!(findings(&mut app), findings_before);
+    assert_eq!(rows(&mut app), before);
+}
+
+/// Fix the DC row, then move history by `how`: the list must be stale and refuse a fix.
+fn stale_after(name: &str, how: impl Fn(&mut WaveApp)) {
+    let mut app = checked(&scratch(name));
+    let dc = row_of(&mut app, "DC offset");
+    fix_row(&mut app, dc);
     assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "0");
-    if steps(&mut app) == steps_before {
-        assert_eq!(rows(&mut app), before);
-    } else {
-        assert_eq!(steps(&mut app), steps_before + 1);
-        assert_eq!(findings(&mut app), before.len() - 1);
+    how(&mut app);
+    idle(&mut app);
+    let steps_before = steps(&mut app);
+    assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "1", "{name}");
+    let answer = ask(&mut app, "CHECK fix 0");
+    assert!(answer.starts_with("ERR ") && answer.contains("stale"), "{name}: {answer}");
+    assert_eq!(steps(&mut app), steps_before);
+}
+
+#[test]
+fn the_list_is_stale_after_a_redo_a_history_jump_and_another_edit() {
+    // Catches: staleness tracked for undo only. Undo then redo lands on the fix's step again, but
+    // the list was adopted for that step, so redo back to it is fresh; the redo test goes one past:
+    // undo twice then redo once, which is a step the list was not made for.
+    if ran_in_silent_child("the_list_is_stale_after_a_redo_a_history_jump_and_another_edit") {
+        return;
     }
+    // Redo: fix DC then Dead air (two steps); undo both, redo one.
+    let mut app = checked(&scratch("stale-redo"));
+    let dc = row_of(&mut app, "DC offset");
+    fix_row(&mut app, dc);
+    let dead = row_of(&mut app, "Dead air");
+    fix_row(&mut app, dead);
+    assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "0");
+    assert!(ask(&mut app, "ACTION edit.undo").starts_with("OK"));
+    assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "1");
+    assert!(ask(&mut app, "ACTION edit.redo").starts_with("OK"));
+    // Redo returns to the step the list was adopted for.
+    assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "0");
+    assert!(ask(&mut app, "ACTION edit.undo").starts_with("OK"));
+    assert!(ask(&mut app, "ACTION edit.undo").starts_with("OK"));
+    assert!(ask(&mut app, "ACTION edit.redo").starts_with("OK"));
+    assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "1", "redo onto a step the list was not made for");
+    idle(&mut app);
+    let answer = ask(&mut app, "CHECK fix 0");
+    assert!(answer.contains("stale"), "{answer}");
+    // A History jump to the first step.
+    stale_after("stale-jump", |app| {
+        let answer = ask(app, "HISTORY 0");
+        assert!(answer.starts_with("OK"), "{answer}");
+    });
+    // Another edit: a Delete of the selection through the app's own command.
+    stale_after("stale-edit", |app| {
+        assert!(ask(app, "SELECT 100 200").starts_with("OK"));
+        let answer = ask(app, "ACTION edit.delete");
+        assert!(answer.starts_with("OK"), "{answer}");
+    });
+}
+
+#[test]
+fn a_true_peak_row_has_no_fix_and_no_button() {
+    // Catches: a fix offered for True peak before K4.6 adds one (`suggest` is None for it on this
+    // branch). The planted clip also yields a True peak finding, so the fixture has one.
+    if ran_in_silent_child("a_true_peak_row_has_no_fix_and_no_button") {
+        return;
+    }
+    let mut app = checked(&scratch("truepeak"));
+    let all = rows(&mut app);
+    let tp = row_of(&mut app, "True peak");
+    let labels = app.check_run.report().map(super::check_fix::fix_labels).expect("a report");
+    assert_eq!(labels[tp], None, "{all:?}");
+    let steps_before = steps(&mut app);
+    let answer = ask(&mut app, &format!("CHECK fix {tp}"));
+    assert_eq!(answer, format!("ERR CHECK fix: no fix for row {tp}"));
+    assert_eq!(steps(&mut app), steps_before);
 }
