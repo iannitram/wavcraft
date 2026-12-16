@@ -58,6 +58,7 @@ use wavcraft_core::store::default_sessions_root;
 use wavcraft_core::transport::{self, Follow, Mode, Scrub as DragTracker, Transport};
 use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit};
 
+mod check_fix;
 mod spectral;
 use wavcraft_core::workspaces::{self, Snapshot, Workspaces};
 use wavcraft_core::{
@@ -366,6 +367,8 @@ struct Opening {
 /// undo step when it finishes.
 struct Running {
     job: jobs::Job,
+    /// Set for a `CHECK fix` job (K4.8): what `finish_job` does with the list when the step lands.
+    fix: Option<check_fix::PendingFix>,
 }
 
 /// What a shown size estimate was worked out for: the choice and the document step.
@@ -4899,13 +4902,22 @@ impl WaveApp {
                     .with_mp3(mp3, channels);
                 let selection = self.selection.start() as u64..self.selection.end() as u64;
                 let current = rows.iter().position(|row| row.range == selection);
-                let clicked = egui::ScrollArea::vertical()
+                let fixes = check_fix::fix_labels(&checked.report);
+                let stale = self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current()));
+                let can_fix = self.fix_blocked().is_none();
+                if stale {
+                    ui.small("Stale: scan again");
+                }
+                let (clicked, fix_clicked) = egui::ScrollArea::vertical()
                     .auto_shrink([false, true])
-                    .show(ui, |ui| crate::check_panel::findings_rows(ui, &rows, current))
+                    .show(ui, |ui| crate::check_panel::findings_list(ui, &rows, current, &fixes, can_fix))
                     .inner;
                 crate::check_panel::summary_box(ui, &summary);
                 if let Some(index) = clicked {
                     let _ = self.control_request(&format!("CHECK click {index}"), ui.ctx());
+                }
+                if let Some(index) = fix_clicked {
+                    let _ = self.control_request(&format!("CHECK fix {index}"), ui.ctx());
                 }
             }
             "transcript" => {
@@ -9405,7 +9417,7 @@ impl WaveApp {
         };
         let channels = editor.channels.within(base.channel_count());
         let job = jobs::Job::spawn_replace(base, range, channels, label, editor.crossfades, Some(wake), producer);
-        self.running = Some(Running { job });
+        self.running = Some(Running { job, fix: None });
         self.halt_play();
         self.error = None;
         self.notice = None;
@@ -9437,7 +9449,7 @@ impl WaveApp {
         let job = jobs::Job::spawn_with(base, "Convert Sample Type", Some(wake), move |doc, cancel, progress| {
             convert::convert(doc, &settings, cancel, progress)
         });
-        self.running = Some(Running { job });
+        self.running = Some(Running { job, fix: None });
         self.halt_play();
         self.error = None;
         self.notice = None;
@@ -9551,7 +9563,7 @@ impl WaveApp {
             JobPoll::Running => return,
             JobPoll::Done(r) => r,
         };
-        let Some(Running { job }) = self.running.take() else { return };
+        let Some(Running { job, fix }) = self.running.take() else { return };
         match result {
             Ok(edit) => {
                 let Some(editor) = self.editor.as_mut() else { return };
@@ -9565,7 +9577,13 @@ impl WaveApp {
                 // A conversion (A161) changes the rate: the selection keeps its place in time.
                 let (old_rate, new_rate, new_len) = (job.base().sample_rate(), edit.state.sample_rate(), edit.state.len_frames() as usize);
                 editor.history.push_edit(edit);
-                self.notice = Some(label);
+                // A fix that changed nothing (a held level DeClipper leaves alone) records no step
+                // and keeps its row: the finding is still there.
+                let unfixable = fix.is_some() && !changed;
+                if let Some(fix) = fix.filter(|_| changed) {
+                    self.finish_check_fix(fix);
+                }
+                self.notice = Some(if unfixable { format!("{label}: this finding cannot be fixed") } else { label });
                 if changed && old_rate != new_rate {
                     let scale = |f: usize| (wavcraft_core::doc::rescale_frame(f as u64, old_rate, new_rate) as usize).min(new_len);
                     self.selection = Selection { anchor: scale(self.selection.anchor), head: scale(self.selection.head) };
@@ -10806,8 +10824,7 @@ impl WaveApp {
                     let running = u8::from(self.check_run.running());
                     let progress = (self.check_run.progress() * 100.0).round() as u32;
                     let findings = self.check_run.report().map_or(0, |r| r.findings.len());
-                    let stale =
-                        self.check_run.checked().is_some_and(|c| self.editor.as_ref().is_none_or(|e| !Arc::ptr_eq(e.history.current(), &c.state)));
+                    let stale = self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current()));
                     let row = self.check_row.map_or_else(|| "-".to_string(), |r| r.to_string());
                     format!("OK running={running} progress={progress} findings={findings} stale={} row={row}", u8::from(stale))
                 }
@@ -10826,6 +10843,10 @@ impl WaveApp {
                 command if command == "click" || command.starts_with("click ") => {
                     let row_index = command.strip_prefix("click ").and_then(|value| value.trim().parse::<usize>().ok());
                     self.select_and_play_finding("click", row_index)
+                }
+                command if command == "fix" || command.starts_with("fix ") => {
+                    let row_index = command.strip_prefix("fix ").and_then(|value| value.trim().parse::<usize>().ok());
+                    self.check_fix(row_index, ctx)
                 }
                 command if command == "pin" || command.starts_with("pin ") => {
                     let row_index = command.strip_prefix("pin ").and_then(|value| value.trim().parse::<usize>().ok());
@@ -10861,7 +10882,7 @@ impl WaveApp {
                         Err(_) => "ERR CHECK verify <mp3>".to_string(),
                     }
                 }
-                _ => "ERR CHECK run|cancel|state|list|summary|click <row>|pin <row>|verify <mp3>".to_string(),
+                _ => "ERR CHECK run|cancel|state|list|summary|click <row>|fix <row>|pin <row>|verify <mp3>".to_string(),
             },
             "FILLERS" => self.control_fillers(rest, ctx),
             "RUN_SCRIPT" => {
@@ -13908,7 +13929,7 @@ impl WaveApp {
                 if ui.button("Cancel").clicked() {
                     self.check_run.cancel();
                 }
-            } else if self.check_run.checked().is_some_and(|c| self.editor.as_ref().is_none_or(|e| !Arc::ptr_eq(e.history.current(), &c.state))) {
+            } else if self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current())) {
                 ui.label("Episode Check report is stale; run it again");
             } else if let Some(e) = self.transcript_run.error().or_else(|| self.check_run.error()) {
                 ui.colored_label(theme::pal().cursor, e);
@@ -17782,6 +17803,10 @@ fn parse_lasso_points(tokens: &[&str], total: usize) -> Option<Vec<(usize, f32)>
     }
     (out.len() >= 3).then_some(out)
 }
+
+#[cfg(test)]
+#[path = "k4_8_check_fix_tests.rs"]
+mod k4_8_check_fix_tests;
 
 #[cfg(test)]
 #[path = "k3_4_check_nav_tests.rs"]
