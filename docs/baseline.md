@@ -349,3 +349,14 @@ cargo test --release -p wavcraft-testkit --test m2_episode_map_bench -- --ignore
 | Rebuild after 10 s middle delete (`rebuild_ms`) | 20.08, 20.28, 20.16 ms | < 500 ms | yes |
 
 Output of the last run: `M2.6 3h Episode Map (1920 cols): build_ms=3290.14 rebuild_ms=20.16`, then `test result: FAILED. 0 passed; 1 failed` on the `build_ms` assert. The build limit is missed by about 1.3 s on this handheld; the limit stands and the test keeps failing until the open or the build gets faster. An earlier record of 1361.52 ms timed only the build after the open returned.
+
+### After the first-build speed-up (#1821)
+
+Same machine, file, command and `build_ms` span as above, on `main` at `3ce6a882` plus the 16-bit fast path in `io::stream_pcm`. Before the change on the same tree, two runs gave `build_ms=3423.10` and `3540.86`; timing `stream_pcm` showed `read_exact` about 260 ms, `deinterleave` about 890 ms and `Builder::flush` (f32 to i16 exactness check, then append) about 1700 ms.
+
+| Measure | Result | Limit | Inside the limit |
+| --- | --- | --- | --- |
+| Open plus build all columns (`build_ms`) | 1834.16, 1785.24 ms (two runs, nothing else running) | < 2000 ms | yes |
+| Rebuild after 10 s middle delete (`rebuild_ms`) | 20.40, 21.01 ms | < 500 ms | yes |
+
+Output: `M2.6 3h Episode Map (1920 cols): build_ms=1834.16 rebuild_ms=20.40`, `test result: ok. 1 passed`, then `build_ms=1785.24 rebuild_ms=21.01`, `test result: ok. 1 passed`. The margin is about 9%.
