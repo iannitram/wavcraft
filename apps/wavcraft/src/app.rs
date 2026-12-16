@@ -5655,12 +5655,9 @@ impl WaveApp {
         let mut changed = false;
         for (zone, rect) in &rects {
             let (strip, icon) = match zone {
-                DockSide::Left => {
-                    (Rect::from_x_y_ranges(rect.right() - GRAB..=rect.right() + GRAB, rect.y_range()), egui::CursorIcon::ResizeHorizontal)
-                }
-                DockSide::Right => {
-                    (Rect::from_x_y_ranges(rect.left() - GRAB..=rect.left() + GRAB, rect.y_range()), egui::CursorIcon::ResizeHorizontal)
-                }
+                // The strip stays inside the dock so it does not cover the fade handles (E1.2, #1809).
+                DockSide::Left => (Rect::from_x_y_ranges(rect.right() - GRAB..=rect.right(), rect.y_range()), egui::CursorIcon::ResizeHorizontal),
+                DockSide::Right => (Rect::from_x_y_ranges(rect.left()..=rect.left() + GRAB, rect.y_range()), egui::CursorIcon::ResizeHorizontal),
                 _ => (Rect::from_x_y_ranges(rect.x_range(), rect.top() - GRAB..=rect.top() + GRAB), egui::CursorIcon::ResizeVertical),
             };
             let r = ui.interact(strip, egui::Id::new(("divider", zone.name())), Sense::click_and_drag());

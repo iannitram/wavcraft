@@ -1,12 +1,14 @@
 //! Graphic EQ (B055): fixed-band sliders for quick tonal shaping. One peaking filter per band
 //! (RBJ cookbook form), cascaded, with the filter memory of every channel carried from chunk to
-//! chunk by the [`Run`].
+//! chunk by the [`Run`]. In the 20- and 30-band layouts the top slider is instead an RBJ high
+//! shelf from [`SHELF_HZ`] (16 kHz, at most 0.4 times the rate), labelled >16k in the dialog:
+//! bands below the shelf are fitted around it, bands at or above it add to it.
 //!
 //! Settings: `bands` (10, 20 or 30), `g01_db`..`g30_db`, `range_db`, `master_db`. Sliders beyond the chosen
 //! band count are ignored (they keep their value, so switching to more bands brings them back).
 //! Neighbouring filters overlap, so the filter gains are fitted to make the combined response hit
 //! the slider values at the band centres. With every slider and the master at 0 no filter is
-//! left, so the audio comes out bit-identical. Bands at or above 0.45 times the sample rate are skipped too. Sliders
+//! left, so the audio comes out bit-identical. Peaking bands at or above 0.45 times the sample rate are skipped too. Sliders
 //! travel -60 to +60 dB and the master -50 to +50 dB; `range_db` is Audition's Range (the span
 //! the dialog's sliders show, 12 to 120 dB) and does not change the sound.
 
@@ -19,14 +21,15 @@ use super::{Effect, ParamDesc, Run, RunContext};
 
 /// 10 bands, one octave apart.
 pub const CENTRES_10: [f64; 10] = [31.5, 63.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
-/// 20 bands, half an octave apart.
+/// 20 bands, half an octave apart, at the centres Audition's 20-band dialog labels (<31 to >22k).
 pub const CENTRES_20: [f64; 20] = [
-    25.0, 35.0, 50.0, 70.0, 100.0, 140.0, 200.0, 280.0, 400.0, 560.0, 800.0, 1100.0, 1600.0, 2200.0, 3150.0, 4500.0, 6300.0, 9000.0, 12500.0, 18000.0,
+    31.0, 44.0, 63.0, 88.0, 125.0, 180.0, 250.0, 355.0, 500.0, 710.0, 1000.0, 1400.0, 2000.0, 2800.0, 4000.0, 5600.0, 8000.0, 11300.0, 16000.0,
+    22000.0,
 ];
-/// 30 bands, a third of an octave apart.
+/// 30 bands, a third of an octave apart, at the centres Audition's 30-band dialog labels (<31 to >25k).
 pub const CENTRES_30: [f64; 30] = [
-    25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0, 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0, 2500.0,
-    3150.0, 4000.0, 5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0,
+    31.0, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0, 400.0, 500.0, 630.0, 800.0, 1000.0, 1250.0, 1600.0, 2000.0, 2500.0,
+    3200.0, 4000.0, 5000.0, 6300.0, 8000.0, 10000.0, 12500.0, 16000.0, 20000.0, 25000.0,
 ];
 /// Filter Q per layout. Chosen so neighbouring bands overlap: a little under the Q whose
 /// bandwidth equals the band spacing.
@@ -36,6 +39,9 @@ pub const Q_30: f64 = 3.6;
 
 /// Highest band centre used, as a share of the sample rate.
 const MAX_CENTRE: f64 = 0.45;
+/// The 20- and 30-band layouts' top slider is a treble shelf from about this frequency (owner
+/// ruling, 2026-12-14), so it is heard at 44.1 and 48 kHz although Audition labels it >22k/>25k.
+pub const SHELF_HZ: f64 = 16000.0;
 
 macro_rules! gains {
     ($($id:literal $label:literal),*) => {
@@ -86,6 +92,22 @@ fn peaking(centre: f64, q: f64, db: f64, rate: f64) -> Coef {
     let cw = w.cos();
     let a0 = 1.0 + alpha / a;
     Coef { b0: (1.0 + alpha * a) / a0, b1: -2.0 * cw / a0, b2: (1.0 - alpha * a) / a0, a1: -2.0 * cw / a0, a2: (1.0 - alpha / a) / a0 }
+}
+
+/// RBJ high shelf (slope 1), normalised by a0.
+fn high_shelf(corner: f64, db: f64, rate: f64) -> Coef {
+    let a = 10f64.powf(db / 40.0);
+    let w = 2.0 * PI * corner / rate;
+    let (cw, alpha) = (w.cos(), w.sin() / 2.0 * 2f64.sqrt());
+    let k = 2.0 * a.sqrt() * alpha;
+    let a0 = (a + 1.0) - (a - 1.0) * cw + k;
+    Coef {
+        b0: a * ((a + 1.0) + (a - 1.0) * cw + k) / a0,
+        b1: -2.0 * a * ((a - 1.0) + (a + 1.0) * cw) / a0,
+        b2: a * ((a + 1.0) + (a - 1.0) * cw - k) / a0,
+        a1: 2.0 * ((a - 1.0) - (a + 1.0) * cw) / a0,
+        a2: ((a + 1.0) - (a - 1.0) * cw - k) / a0,
+    }
 }
 
 /// Magnitude of a biquad at angular frequency `w`, in dB.
@@ -180,11 +202,18 @@ impl Effect for GraphicEq {
             _ => (&CENTRES_30, Q_30),
         };
         let rate = ctx.sample_rate as f64;
+        // 20 and 30 bands: the top slider is a treble shelf on top of the curve. Bands below its
+        // corner are fitted around it so they still read as set; bands above it add to it.
+        let top = centres.len() - 1;
+        let shelf = (top > 9 && params[1 + top] != 0.0).then(|| high_shelf(SHELF_HZ.min(0.4 * rate), params[1 + top], rate));
         // Only bands below the limit take part; the rest are skipped whatever their slider says.
-        let live: Vec<usize> = (0..centres.len()).filter(|i| centres[*i] < MAX_CENTRE * rate).collect();
-        let targets: Vec<f64> = live.iter().map(|i| params[1 + i]).collect();
+        let live: Vec<usize> = (0..centres.len()).filter(|i| centres[*i] < MAX_CENTRE * rate && !(top > 9 && *i == top)).collect();
+        let shelf_at = |c: f64| shelf.as_ref().filter(|_| c < SHELF_HZ).map_or(0.0, |s| response_db(s, 2.0 * PI * c / rate));
+        let targets: Vec<f64> = live.iter().map(|i| params[1 + i] - shelf_at(centres[*i])).collect();
         let fitted = fit_gains(&live.iter().map(|i| centres[*i]).collect::<Vec<_>>(), q, &targets, rate);
-        let stages: Vec<Coef> = live.iter().zip(&fitted).filter(|(_, g)| g.abs() > 1e-9).map(|(i, g)| peaking(centres[*i], q, *g, rate)).collect();
+        let mut stages: Vec<Coef> =
+            live.iter().zip(&fitted).filter(|(_, g)| g.abs() > 1e-9).map(|(i, g)| peaking(centres[*i], q, *g, rate)).collect();
+        stages.extend(shelf);
         let master = params[MASTER];
         Ok(Some(Box::new(EqRun { state: vec![vec![State::default(); stages.len()]; ctx.channels.len()], stages, master: 10f64.powf(master / 20.0) })))
     }

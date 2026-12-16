@@ -304,3 +304,63 @@ fn modulation_streams_reset_lfo_phase_deterministically() {
         assert_eq!((al, ar), (el, er), "{id}: reset state diverged from fresh stream");
     }
 }
+
+#[test]
+fn guitar_suite_distortions_follow_the_measured_curves_and_boxes_colour_the_sound() {
+    use wavcraft_core::effects::guitar_suite::distortion_curve;
+    // At 50 %, as measured from Audition: small-signal gain and ceiling.
+    let (g, c) = distortion_curve(0, 50.0);
+    assert!((20.0 * g.log10() - 13.05).abs() < 0.01 && (c - 0.316).abs() < 1e-9);
+    let (g, c) = distortion_curve(2, 100.0);
+    assert!((20.0 * g.log10() - 44.5).abs() < 0.5 && (c - 0.108).abs() < 1e-3);
+    let tmp = TempDir::new("guitar");
+    let tone: Vec<f32> = (0..RATE as usize).map(|n| (std::f64::consts::PI * 2.0 * 1000.0 * n as f64 / RATE as f64).sin() as f32).collect();
+    let d = doc(&tmp.0, &[tone]);
+    // Straight Fuzz alone: a hard clip at the ceiling.
+    let out = read(&run("guitar_suite", "dist_bypass=off dist_type=2 dist_amount=50", &d, 0..0), 0);
+    let peak = out.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!((peak - 0.207).abs() < 0.002, "clip ceiling {peak}");
+    // Every box changes the sound and stays bounded.
+    for b in 0..15 {
+        let out = read(&run("guitar_suite", &format!("box_bypass=off box={b}"), &d, 0..0), 0);
+        assert!(out.iter().all(|v| v.is_finite() && v.abs() < 20.0), "box {b}");
+    }
+}
+
+#[test]
+fn new_effect_streams_reset_deterministically() {
+    let warm_l: Vec<f32> = (0..4096).map(|i| ((i as f32 * 0.03).sin()) * 0.6).collect();
+    let warm_r: Vec<f32> = (0..4096).map(|i| ((i as f32 * 0.05).cos()) * 0.6).collect();
+    let probe_l: Vec<f32> = (0..1024).map(|i| ((i as f32 * 0.07).sin()) * 0.5).collect();
+    let probe_r: Vec<f32> = (0..1024).map(|i| ((i as f32 * 0.09).cos()) * 0.5).collect();
+    for (id, args) in [
+        ("chorus_flanger", "mode=1 speed=2.7 width=86 intensity=87 transience=52"),
+        ("guitar_suite", "comp_bypass=off filter_bypass=off dist_bypass=off dist_amount=50 box_bypass=off"),
+        ("hard_limiter", "mode=1 max_amplitude_db=-6 boost_db=10 lookahead_ms=7 release_ms=100"),
+        ("single_band_compressor", "threshold_db=-20 ratio=4 attack_ms=1 release_ms=50"),
+        ("single_band_compressor", "threshold_db=-20 ratio=4 attack_ms=0 release_ms=0"),
+        ("tube_compressor", "threshold_db=-20 ratio=4 attack_ms=10 release_ms=200"),
+        ("multiband_compressor", "b1_threshold_db=-20 b2_threshold_db=-18 limit_threshold_db=-6 brickwall=on"),
+        ("dynamics_processing", "lookahead_ms=3 t1_db=-20 s0_type=1 s0_ratio=4 s1_type=2 s1_ratio=1000"),
+        (
+            "scientific_filter",
+            "type=2 mode=3 cutoff_hz=950 high_cutoff_hz=1050 by=1 transition_hz=10 high_width_hz=80 stop_attn_db=6 pass_ripple_db=0.01",
+        ),
+        ("stereo_expander", "center_pan=-50 expand=200"),
+        ("graphic_phase_shifter", "scale=1 channel=2 fft_size=0 spline=1 points=3 p1_hz=20 p1_deg=90 p2_hz=1000 p2_deg=-90 p3_hz=24000 p3_deg=0"),
+    ] {
+        let e = effects::find(id).unwrap();
+        let params = effects::parse_params(e, args).unwrap();
+        let mut used = effects::open_stream(e, &params, 2, RATE).unwrap();
+        let (mut wl, mut wr) = (vec![0.0f32; warm_l.len()], vec![0.0f32; warm_r.len()]);
+        used.process_block(&[&warm_l, &warm_r], &mut [&mut wl, &mut wr]);
+        used.reset();
+        let (mut al, mut ar) = (vec![0.0f32; probe_l.len()], vec![0.0f32; probe_r.len()]);
+        used.process_block(&[&probe_l, &probe_r], &mut [&mut al, &mut ar]);
+
+        let mut fresh = effects::open_stream(e, &params, 2, RATE).unwrap();
+        let (mut el, mut er) = (vec![0.0f32; probe_l.len()], vec![0.0f32; probe_r.len()]);
+        fresh.process_block(&[&probe_l, &probe_r], &mut [&mut el, &mut er]);
+        assert_eq!((al, ar), (el, er), "{id} ({args}): reset state diverged from fresh stream");
+    }
+}

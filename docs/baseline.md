@@ -124,6 +124,16 @@ or 07.
 To repeat: `wavcraft-edit-bench <dev root>/craft/wavcraft-testkit-out/long-3h-48k-stereo-16.wav` and
 test 10 as above, through the gate.
 
+**Test 10 re-run on the Windows build machine (2026-12-15, issue #1720).** Measured by me on commit
+`deeb0b10`, an RTX 3090 Ti desktop running Windows 11, release build, one run. Kit written with
+`cargo run --release -p wavcraft-testkit --bin wavcraft-testkit -- B:/dev/craft/wavcraft-wt/1720-kit --long`,
+then test 10 with
+`WAVCRAFT_KIT=B:/dev/craft/wavcraft-wt/1720-kit TEMP=B:/dev/craft/wavcraft-wt/1720-tmp
+TMP=B:/dev/craft/wavcraft-wt/1720-tmp cargo test --release -p wavcraft-testkit --test edits --
+--ignored --nocapture`. It passed and printed `steps kept: 201, dropped by the cap: 0, history holds
+845947196 beyond the current state`; `undo all (200): 57.379 ms total, slowest Some(506.9µs)`;
+bit-identical to the opened file. Open 4.94 s, each whole-file hash about 5 s, test 10 total 16.0 s.
+
 ## Issue #68: zoomed-out spectrogram, floor and picture lag (2026-11-03)
 
 Measured on this Windows host (24 threads, release build), not the machine the table above used.
@@ -322,3 +332,20 @@ and ran it:
 ```
 
 It printed `rack_3fx_1h_seconds=9.280` (exit 0). That is under the 30 second line.
+
+## Episode Map 3-hour build and rebuild (M2.6, #1676)
+
+AMD handheld (SteamOS, Ryzen Z1 Extreme, 15 GiB shared with graphics; power limits spl/sppt/fppt 20/30/35 W, not the 20/20/20 MACHINES.md names), Linux release build in the `craft-build` container, 3-hour 48 kHz stereo 16-bit kit file (`long-3h-48k-stereo-16.wav`, 1920 columns), measured on 2026-12-15 at commit `deeb0b10` (`main`) plus this change. `build_ms` runs from the start of `open(...)` until `episode_map::columns` returns, as the issue says.
+
+Command:
+
+```
+cargo test --release -p wavcraft-testkit --test m2_episode_map_bench -- --ignored --nocapture
+```
+
+| Measure | Result | Limit | Inside the limit |
+| --- | --- | --- | --- |
+| Open plus build all columns (`build_ms`) | 3425.90, 3285.55, 3290.14 ms (three runs; the first overlapped a background build) | < 2000 ms | **no** |
+| Rebuild after 10 s middle delete (`rebuild_ms`) | 20.08, 20.28, 20.16 ms | < 500 ms | yes |
+
+Output of the last run: `M2.6 3h Episode Map (1920 cols): build_ms=3290.14 rebuild_ms=20.16`, then `test result: FAILED. 0 passed; 1 failed` on the `build_ms` assert. The build limit is missed by about 1.3 s on this handheld; the limit stands and the test keeps failing until the open or the build gets faster. An earlier record of 1361.52 ms timed only the build after the open returned.
