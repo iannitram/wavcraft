@@ -58,6 +58,7 @@ use wavcraft_core::store::default_sessions_root;
 use wavcraft_core::transport::{self, Follow, Mode, Scrub as DragTracker, Transport};
 use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit};
 
+mod check_fix;
 mod spectral;
 use wavcraft_core::workspaces::{self, Snapshot, Workspaces};
 use wavcraft_core::{
@@ -4899,13 +4900,22 @@ impl WaveApp {
                     .with_mp3(mp3, channels);
                 let selection = self.selection.start() as u64..self.selection.end() as u64;
                 let current = rows.iter().position(|row| row.range == selection);
-                let clicked = egui::ScrollArea::vertical()
+                let fixes: Vec<_> = checked.report.findings.iter().map(|f| wavcraft_core::check::fix::suggest(f).map(|fix| fix.label)).collect();
+                let stale = self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current()));
+                let can_fix = !stale && !self.check_run.running();
+                if stale {
+                    ui.small("Stale: scan again");
+                }
+                let (clicked, fix_clicked) = egui::ScrollArea::vertical()
                     .auto_shrink([false, true])
-                    .show(ui, |ui| crate::check_panel::findings_rows(ui, &rows, current))
+                    .show(ui, |ui| crate::check_panel::findings_list(ui, &rows, current, &fixes, can_fix))
                     .inner;
                 crate::check_panel::summary_box(ui, &summary);
                 if let Some(index) = clicked {
                     let _ = self.control_request(&format!("CHECK click {index}"), ui.ctx());
+                }
+                if let Some(index) = fix_clicked {
+                    let _ = self.control_request(&format!("CHECK fix {index}"), ui.ctx());
                 }
             }
             "transcript" => {
@@ -10806,8 +10816,7 @@ impl WaveApp {
                     let running = u8::from(self.check_run.running());
                     let progress = (self.check_run.progress() * 100.0).round() as u32;
                     let findings = self.check_run.report().map_or(0, |r| r.findings.len());
-                    let stale =
-                        self.check_run.checked().is_some_and(|c| self.editor.as_ref().is_none_or(|e| !Arc::ptr_eq(e.history.current(), &c.state)));
+                    let stale = self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current()));
                     let row = self.check_row.map_or_else(|| "-".to_string(), |r| r.to_string());
                     format!("OK running={running} progress={progress} findings={findings} stale={} row={row}", u8::from(stale))
                 }
@@ -10826,6 +10835,10 @@ impl WaveApp {
                 command if command == "click" || command.starts_with("click ") => {
                     let row_index = command.strip_prefix("click ").and_then(|value| value.trim().parse::<usize>().ok());
                     self.select_and_play_finding("click", row_index)
+                }
+                command if command == "fix" || command.starts_with("fix ") => {
+                    let row_index = command.strip_prefix("fix ").and_then(|value| value.trim().parse::<usize>().ok());
+                    self.check_fix(row_index, ctx)
                 }
                 command if command == "pin" || command.starts_with("pin ") => {
                     let row_index = command.strip_prefix("pin ").and_then(|value| value.trim().parse::<usize>().ok());
@@ -10861,7 +10874,7 @@ impl WaveApp {
                         Err(_) => "ERR CHECK verify <mp3>".to_string(),
                     }
                 }
-                _ => "ERR CHECK run|cancel|state|list|summary|click <row>|pin <row>|verify <mp3>".to_string(),
+                _ => "ERR CHECK run|cancel|state|list|summary|click <row>|fix <row>|pin <row>|verify <mp3>".to_string(),
             },
             "FILLERS" => self.control_fillers(rest, ctx),
             "RUN_SCRIPT" => {
@@ -13908,7 +13921,7 @@ impl WaveApp {
                 if ui.button("Cancel").clicked() {
                     self.check_run.cancel();
                 }
-            } else if self.check_run.checked().is_some_and(|c| self.editor.as_ref().is_none_or(|e| !Arc::ptr_eq(e.history.current(), &c.state))) {
+            } else if self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current())) {
                 ui.label("Episode Check report is stale; run it again");
             } else if let Some(e) = self.transcript_run.error().or_else(|| self.check_run.error()) {
                 ui.colored_label(theme::pal().cursor, e);
@@ -17782,6 +17795,10 @@ fn parse_lasso_points(tokens: &[&str], total: usize) -> Option<Vec<(usize, f32)>
     }
     (out.len() >= 3).then_some(out)
 }
+
+#[cfg(test)]
+#[path = "k4_8_check_fix_tests.rs"]
+mod k4_8_check_fix_tests;
 
 #[cfg(test)]
 #[path = "k3_4_check_nav_tests.rs"]

@@ -11,10 +11,19 @@ use wavcraft_core::DocState;
 use wavcraft_core::check::{self, Report};
 use wavcraft_core::loudness::{self, Loudness};
 
-/// Draw one selectable row per finding and return the index of a clicked row.
-pub fn findings_rows(ui: &mut egui::Ui, rows: &[check::list::Row], current: Option<usize>) -> Option<usize> {
+/// Draw one selectable row per finding, with a small Fix button on each row whose entry in `fixes`
+/// is a label (K4.8); the button is disabled unless `can_fix`. Returns (clicked row, row whose Fix
+/// was clicked).
+pub fn findings_list(
+    ui: &mut egui::Ui,
+    rows: &[check::list::Row],
+    current: Option<usize>,
+    fixes: &[Option<&'static str>],
+    can_fix: bool,
+) -> (Option<usize>, Option<usize>) {
     let m = crate::theme::metrics();
     let mut clicked = None;
+    let mut fix_clicked = None;
     for (index, row) in rows.iter().enumerate() {
         let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), m.finding_row_height), egui::Sense::click());
         if current == Some(index) {
@@ -27,11 +36,21 @@ pub fn findings_rows(ui: &mut egui::Ui, rows: &[check::list::Row], current: Opti
         ui.painter().text(egui::pos2(left, center_y), egui::Align2::LEFT_CENTER, row.kind, font.clone(), color);
         ui.painter().text(egui::pos2(rect.center().x, center_y), egui::Align2::CENTER_CENTER, &row.time, font.clone(), color);
         ui.painter().text(egui::pos2(rect.right() - m.space_m, center_y), egui::Align2::RIGHT_CENTER, row.severity, font, color);
+        if let Some(Some(label)) = fixes.get(index) {
+            let button = egui::Rect::from_center_size(egui::pos2(rect.center().x + 110.0, center_y), egui::vec2(40.0, m.finding_row_height - 4.0));
+            let fix = ui.put(button, |ui: &mut egui::Ui| ui.add_enabled(can_fix, egui::Button::new("Fix").small())).on_hover_text(*label);
+            if can_fix && fix.clicked() {
+                fix_clicked = Some(index);
+            } else if response.clicked() && !fix.hovered() {
+                clicked = Some(index);
+            }
+            continue;
+        }
         if response.clicked() {
             clicked = Some(index);
         }
     }
-    clicked
+    (clicked, fix_clicked)
 }
 
 /// Draw the "Ready to publish" summary block at the bottom of the Findings panel (K5.3 + K5.4).
@@ -67,6 +86,8 @@ pub struct CheckRun {
     checked: Option<Checked>,
     error: Option<String>,
     refresh: Option<Refresh>,
+    /// The step the report's rows match after `CHECK fix` (K4.8); `None` means the scanned step.
+    adopted: Option<Arc<DocState>>,
 }
 
 /// The summary's loudness re-measured on a worker for a step after the checked one (K5.3).
@@ -83,6 +104,7 @@ impl CheckRun {
     pub fn start(&mut self, state: Arc<DocState>, ctx: &egui::Context) {
         self.cancel();
         self.checked = None;
+        self.adopted = None;
         let (tx, rx) = channel();
         let progress = Arc::new(AtomicU32::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -129,7 +151,22 @@ impl CheckRun {
             r.cancel.store(true, Ordering::Relaxed);
         }
         self.checked = None;
+        self.adopted = None;
         self.error = None;
+    }
+
+    /// True when a report exists whose rows no longer match `current` (history moved by anything
+    /// but a fix from the list).
+    pub fn is_stale(&self, current: Option<&Arc<DocState>>) -> bool {
+        self.checked.as_ref().is_some_and(|c| current.is_none_or(|cur| !Arc::ptr_eq(cur, self.adopted.as_ref().unwrap_or(&c.state))))
+    }
+
+    /// After a fix: the list is `report` and its rows match `state`.
+    pub fn adopt(&mut self, state: Arc<DocState>, report: Report) {
+        if let Some(c) = self.checked.as_mut() {
+            c.report = report;
+            self.adopted = Some(state);
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -242,7 +279,7 @@ mod tests {
         let mut origin = egui::Pos2::ZERO;
         let mut output = ctx.run_ui(Default::default(), |ui| {
             origin = ui.available_rect_before_wrap().min;
-            findings_rows(ui, &rows, Some(0));
+            findings_list(ui, &rows, Some(0), &[], false);
         });
         output.textures_delta.clear();
         let pos = egui::pos2(origin.x + 12.0, origin.y + 42.0);
@@ -255,7 +292,7 @@ mod tests {
                 ],
                 ..Default::default()
             },
-            |ui| clicked = findings_rows(ui, &rows, Some(0)),
+            |ui| clicked = findings_list(ui, &rows, Some(0), &[], false).0,
         );
         output.textures_delta.clear();
         let mut output = ctx.run_ui(
@@ -266,7 +303,7 @@ mod tests {
                 ],
                 ..Default::default()
             },
-            |ui| clicked = findings_rows(ui, &rows, Some(0)),
+            |ui| clicked = findings_list(ui, &rows, Some(0), &[], false).0,
         );
         output.textures_delta.clear();
         // Catches: clicking the second finding's row rectangle returns its list index.
@@ -301,18 +338,18 @@ mod tests {
         let mut output = ctx.run_ui(Default::default(), |ui| {
             origin = ui.available_rect_before_wrap().min;
             fill = ui.visuals().selection.bg_fill;
-            findings_rows(ui, &rows, Some(1));
+            findings_list(ui, &rows, Some(1), &[], false);
         });
         output.textures_delta.clear();
         let highlighted = rects_filled(&output.shapes, fill);
-        // Catches: removing the highlight from findings_rows paints no rectangle in the selection colour, so this fails.
+        // Catches: removing the highlight from findings_list paints no rectangle in the selection colour, so this fails.
         assert_eq!(highlighted.len(), 1, "exactly one row is highlighted");
         // The second row sits below the first (28 pt tall, plus the spacing between rows).
         assert!(highlighted[0].min.y >= origin.y + 28.0, "the highlight is on the second row, not the first");
         assert!((highlighted[0].height() - 28.0).abs() < 0.01, "a highlight covers one 28 pt row");
 
         let mut output = ctx.run_ui(Default::default(), |ui| {
-            findings_rows(ui, &rows, None);
+            findings_list(ui, &rows, None, &[], false);
         });
         output.textures_delta.clear();
         // Catches: a highlight drawn with no current row (current == None) makes this fail.
