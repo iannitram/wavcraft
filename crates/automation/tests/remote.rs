@@ -6,6 +6,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use wavcraft_automation::remote::Remote;
 use wavcraft_automation::{Backend, Request};
@@ -128,4 +129,29 @@ fn a_failed_open_is_an_error() {
     let mut remote = Remote::connect(port, TOKEN).expect("the token is accepted");
     let err = remote.execute(&Request::Open(PathBuf::from("missing.wav"))).expect_err("the open failed in the app");
     assert!(err.contains("could not open"), "{err}");
+}
+
+#[test]
+fn a_silent_app_ends_the_wait_with_an_error() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let (done, finished) = mpsc::channel::<()>();
+    let server = std::thread::spawn(move || {
+        let Ok((mut stream, _)) = listener.accept() else { return };
+        let mut lines = BufReader::new(stream.try_clone().expect("clone")).lines();
+        let _token = lines.next();
+        let _ = writeln!(stream, "OK");
+        let _request = lines.next(); // the request arrives and no answer ever follows
+        let _ = finished.recv(); // keep the socket open until the test is over
+    });
+    let mut remote = Remote::connect(port, TOKEN).expect("the token is accepted");
+    remote.set_reply_timeout(Duration::from_millis(300)).expect("a timeout above zero is accepted");
+    let started = Instant::now();
+    let answer = remote.execute(&Request::Select { start: 1, end: 2 });
+    let waited = started.elapsed();
+    let _ = done.send(());
+    let _ = server.join();
+    let why = answer.expect_err("a silent app is an error, not a hang");
+    assert!(why.contains("did not answer"), "the message names the problem: {why}");
+    assert!(waited < Duration::from_secs(10), "the wait ended on its own after {waited:?}");
 }

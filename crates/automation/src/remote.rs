@@ -14,6 +14,9 @@ use crate::{Backend, Request};
 /// How long an `OPEN` or a `SAVE` may take before the remote gives up waiting for `busy=0`.
 const JOB_TIMEOUT: Duration = Duration::from_secs(600);
 
+/// How long a single request may wait for its answer line before the remote gives up.
+const REPLY_TIMEOUT: Duration = Duration::from_secs(600);
+
 /// A connection to a running app's control channel.
 pub struct Remote {
     reader: BufReader<TcpStream>,
@@ -24,6 +27,7 @@ impl Remote {
     /// Connect to `127.0.0.1:<port>` and present `token`. Fails when the app refuses the token.
     pub fn connect(port: u16, token: &str) -> io::Result<Remote> {
         let stream = TcpStream::connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
+        stream.set_read_timeout(Some(REPLY_TIMEOUT))?;
         let writer = stream.try_clone()?;
         let mut remote = Remote { reader: BufReader::new(stream), writer };
         let answer = remote.round_trip(&format!("TOKEN {token}"))?;
@@ -44,12 +48,23 @@ impl Remote {
         Remote::connect(port, &token)
     }
 
+    /// Give up on a request when the app has not answered within `limit` (`connect` sets 600 s).
+    /// A zero `limit` is refused, as the standard library refuses it.
+    pub fn set_reply_timeout(&mut self, limit: Duration) -> io::Result<()> {
+        self.reader.get_ref().set_read_timeout(Some(limit))
+    }
+
     /// Send one line and read the answer line.
     fn round_trip(&mut self, line: &str) -> io::Result<String> {
         writeln!(self.writer, "{line}")?;
         let mut answer = String::new();
-        if self.reader.read_line(&mut answer)? == 0 {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the app closed the control channel"));
+        match self.reader.read_line(&mut answer) {
+            Ok(0) => return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the app closed the control channel")),
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "the app did not answer the request in time"));
+            }
+            Err(e) => return Err(e),
         }
         Ok(answer.trim_end().to_string())
     }
