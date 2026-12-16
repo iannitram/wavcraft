@@ -58,7 +58,7 @@ pub const CHUNK_FRAMES: usize = 65_536;
 /// Most findings one scan keeps. Past this the report is [`Report::truncated`].
 pub const MAX_FINDINGS: usize = 100_000;
 /// Taps of the true peak interpolator on each side of a sample.
-const HALF_TAPS: usize = 8;
+pub(crate) const HALF_TAPS: usize = 8;
 /// Positions per sample: 4x oversampling. Phase 0 is the sample itself, so 3 are interpolated.
 const PHASES: usize = 4;
 
@@ -112,6 +112,10 @@ pub struct Finding {
     /// loudness (LU), signed: positive when louder than the file, negative when quieter. Mains
     /// hum: the fundamental (Hz). Plosive: the loudest low-band frame RMS (dBFS).
     pub value: f64,
+    /// True peak: the largest local intersample excess in dB over the finding's range: for each
+    /// frame, the true peak there (the scan detector's measure) minus the largest `|sample|` in
+    /// that frame's interpolation window. 0.0 for every other kind, unused.
+    pub excess_db: f64,
 }
 
 /// What a scan found.
@@ -435,7 +439,9 @@ pub fn scan_with(channels: &[&dyn Samples], cfg: &Config, cancel: &AtomicBool, p
     for finding in &mut sink.findings {
         if finding.kind == Kind::TruePeak {
             let Some(src) = finding.channel.and_then(|c| channels.get(c)) else { continue };
-            finding.value = true_peak_db_range(*src, finding.start..finding.end, cfg.sample_rate, cancel)?;
+            let range = finding.start..finding.end;
+            finding.value = true_peak_db_range(*src, range.clone(), cfg.sample_rate, cancel)?;
+            finding.excess_db = local_excess_db(*src, range, cancel)?;
         }
     }
     // Each channel's DC, hum and plosive passes and the drift pass read the file once each.
@@ -520,15 +526,15 @@ struct Carry {
 }
 
 fn clip_finding(channel: usize, start: u64, end: u64, top: f32) -> Finding {
-    Finding { kind: Kind::Clipping, severity: Severity::Error, channel: Some(channel), start, end, value: f64::from(top) }
+    Finding { kind: Kind::Clipping, severity: Severity::Error, channel: Some(channel), start, end, value: f64::from(top), excess_db: 0.0 }
 }
 
 fn true_peak_finding(channel: usize, start: u64, end: u64, top: f32) -> Finding {
-    Finding { kind: Kind::TruePeak, severity: Severity::Error, channel: Some(channel), start, end, value: db(f64::from(top)) }
+    Finding { kind: Kind::TruePeak, severity: Severity::Error, channel: Some(channel), start, end, value: db(f64::from(top)), excess_db: 0.0 }
 }
 
 fn dead_air_finding(start: u64, end: u64, top: f32) -> Finding {
-    Finding { kind: Kind::DeadAir, severity: Severity::Warning, channel: None, start, end, value: db(f64::from(top)) }
+    Finding { kind: Kind::DeadAir, severity: Severity::Warning, channel: None, start, end, value: db(f64::from(top)), excess_db: 0.0 }
 }
 
 fn db(x: f64) -> f64 {
@@ -609,6 +615,35 @@ fn true_peak_db_range(src: &dyn Samples, range: Range<u64>, sample_rate: u32, ca
     Some(f64::from(meter.true_peak_db()))
 }
 
+/// The largest local intersample excess (dB) in `range` of `src`: over every frame, the true peak
+/// at it ([`true_peak_at`], the detector's own measure) minus the largest `|sample|` in its
+/// interpolation window (`HALF_TAPS - 1` before to `HALF_TAPS` after), in dB. Frames whose window
+/// is silent are skipped; 0.0 when none count. Read [`CHUNK_FRAMES`] at a time. `None` when
+/// cancelled.
+fn local_excess_db(src: &dyn Samples, range: Range<u64>, cancel: &AtomicBool) -> Option<f64> {
+    let kernel = kernel();
+    let mut buf = vec![0f32; CHUNK_FRAMES + 2 * HALF_TAPS];
+    let mut best = f64::NEG_INFINITY;
+    let mut at = range.start;
+    while at < range.end {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        let n = (range.end - at).min(CHUNK_FRAMES as u64) as usize;
+        read_padded(src, at as i64 - HALF_TAPS as i64, &mut buf[..n + 2 * HALF_TAPS]);
+        for i in 0..n {
+            let centre = i + HALF_TAPS;
+            let window_top = buf[centre + 1 - HALF_TAPS..=centre + HALF_TAPS].iter().fold(0f32, |m, x| m.max(x.abs()));
+            if window_top > 0.0 {
+                let excess = db(f64::from(true_peak_at(&buf, centre, &kernel))) - db(f64::from(window_top));
+                best = best.max(excess);
+            }
+        }
+        at += n as u64;
+    }
+    Some(if best.is_finite() { best } else { 0.0 })
+}
+
 /// An open DC stretch: frames `start..end` whose window means share one sign.
 struct DcRun {
     start: u64,
@@ -627,6 +662,7 @@ fn dc_close(run: DcRun, channel: usize, cfg: &Config, sink: &mut Sink) {
             start: run.start,
             end: run.end,
             value: run.sum / run.frames as f64,
+            excess_db: 0.0,
         });
     }
 }

@@ -2,6 +2,7 @@
 
 Newest first. One line per change of stage, release or decision that the next session needs.
 
+- 2026-12-16 Open: the 16-bit fast path appends the session store on a writer thread while the main thread reads and converts, so the first Episode Map build of a 3-hour 48 kHz stereo file on the AMD handheld drops from about 1.8 s to about 1.5 s against the 2 s limit; blocks, order and errors are unchanged (M2.6, #1834).
 - 2026-12-15 Open: 16-bit little-endian PCM WAV is converted straight to i16 blocks, so the first Episode Map build of a 3-hour 48 kHz stereo file on the AMD handheld drops from about 3.4 s to about 1.8 s against the 2 s limit; the stored blocks are byte for byte the same (M2.6, #1821).
 - 2026-12-10 Transcript panel: a filler and pause finder under the words, with a tick and time per row, Remove Selected, Remove All and Shorten Pauses To, each edit one History step (L4.5, #1665).
 - 2026-12-10 Release builds: `release.yml` builds the Linux, macOS and Windows bundles with SHA-256 sums and smoke runs (no publish step), Windows ships a console companion `wavcraft.com`, and CI runs the notices, ABX and panels-doc checks (S5.2, #1695).

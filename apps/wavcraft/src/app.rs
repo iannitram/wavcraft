@@ -9577,10 +9577,13 @@ impl WaveApp {
                 // A conversion (A161) changes the rate: the selection keeps its place in time.
                 let (old_rate, new_rate, new_len) = (job.base().sample_rate(), edit.state.sample_rate(), edit.state.len_frames() as usize);
                 editor.history.push_edit(edit);
-                if let Some(fix) = fix {
+                // A fix that changed nothing (a held level DeClipper leaves alone) records no step
+                // and keeps its row: the finding is still there.
+                let unfixable = fix.is_some() && !changed;
+                if let Some(fix) = fix.filter(|_| changed) {
                     self.finish_check_fix(fix);
                 }
-                self.notice = Some(label);
+                self.notice = Some(if unfixable { format!("{label}: this finding cannot be fixed") } else { label });
                 if changed && old_rate != new_rate {
                     let scale = |f: usize| (wavcraft_core::doc::rescale_frame(f as u64, old_rate, new_rate) as usize).min(new_len);
                     self.selection = Selection { anchor: scale(self.selection.anchor), head: scale(self.selection.head) };

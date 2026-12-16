@@ -656,12 +656,62 @@ fn stream_pcm(job: &mut Job<'_>, store: &Store, data_start: u64, frames: u64, ki
     Ok(b)
 }
 
+/// Chunks buffered between the reader and the writer thread.
+const WRITER_CHUNKS: usize = 4;
+
+/// One chunk's worth of i16 planes, one per channel, each with room for [`CHUNK_FRAMES`] samples.
+fn chunk_planes(channels: usize) -> Result<Vec<Vec<i16>>, OpenError> {
+    let mut planes = Vec::new();
+    for _ in 0..channels {
+        let mut v = Vec::new();
+        v.try_reserve_exact(CHUNK_FRAMES).map_err(|_| OpenError::Io("not enough memory to open a file with this many channels".into()))?;
+        planes.push(v);
+    }
+    Ok(planes)
+}
+
+/// De-interleave one chunk of 16-bit little-endian samples into `planes`, clearing them first
+/// (the common shapes written out for speed, as `deinterleave` does).
+fn deinterleave_i16(bytes: &[u8], block: usize, planes: &mut [Vec<i16>]) {
+    match planes {
+        [mono] => {
+            mono.clear();
+            mono.extend(bytes.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s)));
+        }
+        [l, r] => {
+            l.clear();
+            r.clear();
+            for f in bytes.as_chunks::<4>().0 {
+                l.push(i16::from_le_bytes([f[0], f[1]]));
+                r.push(i16::from_le_bytes([f[2], f[3]]));
+            }
+        }
+        many => {
+            for p in many.iter_mut() {
+                p.clear();
+            }
+            for f in bytes.chunks_exact(block) {
+                for (p, s) in many.iter_mut().zip(f.as_chunks::<2>().0) {
+                    p.push(i16::from_le_bytes(*s));
+                }
+            }
+        }
+    }
+}
+
 /// The fast path of [`stream_pcm`] for 16-bit little-endian signed PCM (stored as
 /// [`Encoding::I16`]): each chunk's bytes are de-interleaved straight into one `Vec<i16>` per
 /// channel, reused across chunks, and appended with the store's i16 append. The f32 planes and
 /// the exactness check are skipped: an i16 divided by 32768 round-trips exactly, so what the
 /// general path writes is the file's own bytes, which is what this writes — the same blocks in
 /// the same order, with the same progress, cancel, space and disk-full behaviour.
+///
+/// The appends run on a writer thread: the reader converts a chunk into a set of i16 planes,
+/// sends it over a bounded channel, and the writer appends each channel in order and sends the
+/// planes back on a second channel for reuse (so no chunk allocates). The reader keeps the
+/// progress/cancel check, the read and the conversion. The first error wins: a writer error
+/// comes back as [`write_error`], and if the reader fails first the writer is stopped and its
+/// result dropped.
 fn stream_pcm_i16(job: &mut Job<'_>, store: &Store, data_start: u64, frames: u64, channels: usize) -> Result<Builder, OpenError> {
     // Check buffer size before allocation, as the general path does.
     let block = 2 * channels;
@@ -679,55 +729,79 @@ fn stream_pcm_i16(job: &mut Job<'_>, store: &Store, data_start: u64, frames: u64
         .filter(|n| *n <= MAX_SCRATCH_BYTES)
         .ok_or_else(|| unsupported(format!("{channels} channels at once is more than WavCraft opens")))?;
 
-    let mut planes: Vec<Vec<i16>> = Vec::new();
-    for _ in 0..channels {
-        let mut v = Vec::new();
-        v.try_reserve_exact(CHUNK_FRAMES).map_err(|_| OpenError::Io("not enough memory to open a file with this many channels".into()))?;
-        planes.push(v);
+    // The pool of plane sets. It holds one more than the channel's capacity, so a full channel
+    // (plus the buffer the writer is appending) can never leave the reader without one: the two
+    // sides cannot block on each other.
+    let mut free = Vec::with_capacity(WRITER_CHUNKS + 1);
+    for _ in 0..WRITER_CHUNKS + 1 {
+        free.push(chunk_planes(channels)?);
     }
-    let mut built: Vec<Channel> = (0..channels).map(|_| Channel::new()).collect();
+
+    let (chunk_tx, chunk_rx) = std::sync::mpsc::sync_channel::<Vec<Vec<i16>>>(WRITER_CHUNKS);
+    // Room for every set, so handing one back never blocks the writer.
+    let (back_tx, back_rx) = std::sync::mpsc::sync_channel::<Vec<Vec<i16>>>(WRITER_CHUNKS + 1);
 
     job.file.seek(SeekFrom::Start(data_start))?;
-    let mut done = 0u64;
-    while done < frames {
-        job.check(data_start + done * block as u64)?;
-        let n = (frames - done).min(CHUNK_FRAMES as u64) as usize;
-        let bytes = buf.get_mut(..n * block).ok_or_else(|| OpenError::Io("chunk buffer".into()))?;
-        job.file.read_exact(bytes)?;
-        // Into the i16 planes, no f32 in between (the common shapes written out for speed, as
-        // `deinterleave` does).
-        match planes.as_mut_slice() {
-            [mono] => {
-                mono.clear();
-                mono.extend(bytes.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s)));
-            }
-            [l, r] => {
-                l.clear();
-                r.clear();
-                for f in bytes.as_chunks::<4>().0 {
-                    l.push(i16::from_le_bytes([f[0], f[1]]));
-                    r.push(i16::from_le_bytes([f[2], f[3]]));
-                }
-            }
-            many => {
-                for p in many.iter_mut() {
-                    p.clear();
-                }
-                for f in bytes.chunks_exact(block) {
-                    for (p, s) in many.iter_mut().zip(f.as_chunks::<2>().0) {
-                        p.push(i16::from_le_bytes(*s));
+
+    let built = std::thread::scope(|scope| {
+        let writer = scope.spawn(move || -> Result<Vec<Channel>, io::Error> {
+            let mut built: Vec<Channel> = (0..channels).map(|_| Channel::new()).collect();
+            while let Ok(planes) = chunk_rx.recv() {
+                for (plane, ch) in planes.iter().zip(built.iter_mut()) {
+                    let handle = store.append_i16(plane)?;
+                    if let Some(p) = Piece::whole(handle) {
+                        ch.push(p);
                     }
                 }
+                // Hand the planes back for reuse. The reader may be done and gone by now, with
+                // chunks still queued: keep writing those, so a failed hand-back is ignored.
+                let _ = back_tx.send(planes);
             }
-        }
-        for (plane, ch) in planes.iter().zip(built.iter_mut()) {
-            let handle = store.append_i16(plane).map_err(|e| write_error(store, e))?;
-            if let Some(p) = Piece::whole(handle) {
-                ch.push(p);
+            Ok(built)
+        });
+
+        let read = (|| -> Result<(), OpenError> {
+            let mut done = 0u64;
+            while done < frames {
+                job.check(data_start + done * block as u64)?;
+                let n = (frames - done).min(CHUNK_FRAMES as u64) as usize;
+                let bytes = buf.get_mut(..n * block).ok_or_else(|| OpenError::Io("chunk buffer".into()))?;
+                job.file.read_exact(bytes)?;
+                let mut planes = match free.pop() {
+                    Some(p) => p,
+                    None => match back_rx.recv() {
+                        Ok(p) => p,
+                        // The writer stopped; its error is taken on the join below.
+                        Err(_) => return Ok(()),
+                    },
+                };
+                deinterleave_i16(bytes, block, &mut planes);
+                if chunk_tx.send(planes).is_err() {
+                    // The writer stopped; its error is taken on the join below.
+                    return Ok(());
+                }
+                while let Ok(p) = back_rx.try_recv() {
+                    free.push(p);
+                }
+                done += n as u64;
             }
+            Ok(())
+        })();
+
+        // The reader is done (or failed): stop the writer and take its result.
+        drop(chunk_tx);
+        drop(back_rx);
+        let writer_result = writer.join();
+        match read {
+            Err(e) => Err(e),
+            Ok(()) => match writer_result {
+                Ok(Ok(built)) => Ok(built),
+                Ok(Err(e)) => Err(write_error(store, e)),
+                Err(_) => Err(OpenError::Io("the writer thread panicked".into())),
+            },
         }
-        done += n as u64;
-    }
+    })?;
+
     // The planes are spent (every chunk appended); the Builder the general path returns holds
     // empty planes too, so this is the same state.
     Ok(Builder { store: store.clone(), channels: built, planes: Vec::new(), encoding: Encoding::I16, i16s: Vec::new(), i24s: Vec::new() })
@@ -1381,7 +1455,8 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::AtomicBool;
 
-    use super::{Encoding, OpenOptions, SampleFormat, SourceSamples, open, store_encoding};
+    use super::{Encoding, OpenError, OpenOptions, SampleFormat, SourceSamples, open, store_encoding};
+    use crate::store::StoreOptions;
 
     const FULL: &[u8] = include_bytes!("../tests/fixtures/q367-full.flac");
     const TRUNCATED: &[u8] = include_bytes!("../tests/fixtures/q367-truncated.flac");
@@ -1528,6 +1603,51 @@ mod tests {
                 assert!(got.iter().all(|g| g.3 == Encoding::I16));
             }
         }
+    }
+
+    #[test]
+    fn sixteen_bit_wav_write_error_reaches_the_caller() {
+        // A store whose size limit is passed on the second chunk: the writer thread's append
+        // fails, and the caller still sees it as the disk-full error it was.
+        let channels = 2;
+        let frames = 2 * super::CHUNK_FRAMES + 12_345;
+        let (bytes, _) = wav16(channels, frames);
+        let t = TempDir::new("wav16-diskfull");
+        let path = t.0.join("input.wav");
+        assert!(std::fs::write(&path, &bytes).is_ok());
+        let one_chunk = (super::CHUNK_FRAMES * channels * 2) as u64;
+        let store = StoreOptions { max_bytes: Some(one_chunk + 1), ..StoreOptions::default() };
+        let opts = OpenOptions { sessions_root: Some(t.0.join("sessions")), store, ..OpenOptions::default() };
+        let err = open(&path, &opts, &mut |_| {}, &AtomicBool::new(false)).expect_err("the store's size limit");
+        assert!(matches!(err, OpenError::DiskFull { .. }), "got {err:?}");
+    }
+
+    #[test]
+    fn sixteen_bit_wav_cancel_reaches_the_caller() {
+        // The cancel flag is set between chunks, once the writer thread has work: the caller
+        // still sees a cancelled open, with the thread stopped.
+        let channels = 2;
+        let frames = 2 * super::CHUNK_FRAMES + 12_345;
+        let (bytes, _) = wav16(channels, frames);
+        let t = TempDir::new("wav16-cancel");
+        let path = t.0.join("input.wav");
+        assert!(std::fs::write(&path, &bytes).is_ok());
+        let opts = OpenOptions { sessions_root: Some(t.0.join("sessions")), ..OpenOptions::default() };
+        let cancel = AtomicBool::new(false);
+        let mut checks = 0u32;
+        let err = open(
+            &path,
+            &opts,
+            &mut |_| {
+                checks += 1;
+                if checks >= 2 {
+                    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            },
+            &cancel,
+        )
+        .expect_err("cancelled");
+        assert_eq!(err, OpenError::Cancelled);
     }
 
     #[test]
