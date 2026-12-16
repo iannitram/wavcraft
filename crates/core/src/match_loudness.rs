@@ -85,6 +85,8 @@ impl Target {
     };
     /// "Broadcast (-23 LUFS, -1 dBTP)".
     pub const BROADCAST: Target = Target { lufs: -23.0, ..Target::PODCAST };
+    /// "AES speech (-18 LUFS, -1 dBTP)", Audition's third v1 preset (`docs/v1/audition-behaviour.md`).
+    pub const AES_SPEECH: Target = Target { lufs: -18.0, ..Target::PODCAST };
 
     /// The loudness this target aims at, LUFS: [`EBU_R128_LUFS`] in EBU R128 mode, else `lufs`.
     pub fn goal_lufs(&self) -> f64 {
@@ -102,7 +104,11 @@ impl Default for Target {
 }
 
 /// The presets, with the names the panel shows.
-pub const PRESETS: [(&str, Target); 2] = [("Podcast (-16 LUFS, -1 dBTP)", Target::PODCAST), ("Broadcast (-23 LUFS, -1 dBTP)", Target::BROADCAST)];
+pub const PRESETS: [(&str, Target); 3] = [
+    ("Podcast (-16 LUFS, -1 dBTP)", Target::PODCAST),
+    ("Broadcast (-23 LUFS, -1 dBTP)", Target::BROADCAST),
+    ("AES speech (-18 LUFS, -1 dBTP)", Target::AES_SPEECH),
+];
 
 /// What [`plan`] decides from a measurement.
 #[derive(Debug, Clone, Copy, PartialEq)]

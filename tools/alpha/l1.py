@@ -283,6 +283,26 @@ def main():
         assert steps_after == initial_steps + 1, f"expected steps={initial_steps + 1}, got {steps_after}"
         print("PASS 65 s file transcribes to 3 words and steps up by 1", state)
 
+        saved = os.path.join(work, "x.wav")
+        c.ask("SAVE " + saved)
+        sidecar = saved + ".transcript.json"
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if os.path.isfile(sidecar) and "busy=0" in c.ask("STATE"):
+                break
+            time.sleep(.1)
+        assert os.path.isfile(sidecar), f"Save As wrote no sidecar at {sidecar}"
+        c.ask("OPEN " + saved)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            state = c.transcript_state()
+            status = c.ask("STATE")
+            if "frames=3120000 " in status and "busy=0" in status and state.get("words") == "3":
+                break
+            time.sleep(.1)
+        assert state.get("running") == "0" and state.get("words") == "3", state
+        print("PASS sidecar x.wav.transcript.json saves and reopens with words=3", state)
+
         c.ask("OPEN " + long_file)
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
