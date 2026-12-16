@@ -625,6 +625,14 @@ fn stream_pcm(job: &mut Job<'_>, store: &Store, data_start: u64, frames: u64, ki
     let encoding = store_encoding(SourceSamples::Pcm { bytes: kind.bytes(), float: matches!(kind, PcmKind::Float { .. }) });
     job.check_space(store, frames, channels, encoding, false)?;
 
+    // 16-bit little-endian signed PCM is stored as I16 blocks whose bytes are the file's bytes:
+    // the f32 detour and the exactness check that undoes it are skipped (an i16 divided by 32768
+    // round-trips exactly, so the check can only ever pass). Same blocks, same order, same
+    // progress, cancel and errors as the general path below.
+    if matches!(kind, PcmKind::Int { bytes: 2, big_endian: false, unsigned: false }) && encoding == Encoding::I16 {
+        return stream_pcm_i16(job, store, data_start, frames, channels);
+    }
+
     // Check buffer size before allocation
     let block = kind.bytes() * channels;
     let buf_len = CHUNK_FRAMES.checked_mul(block).filter(|n| *n <= MAX_SCRATCH_BYTES).ok_or_else(|| unsupported("too many channels"))?;
@@ -646,6 +654,83 @@ fn stream_pcm(job: &mut Job<'_>, store: &Store, data_start: u64, frames: u64, ki
         done += n as u64;
     }
     Ok(b)
+}
+
+/// The fast path of [`stream_pcm`] for 16-bit little-endian signed PCM (stored as
+/// [`Encoding::I16`]): each chunk's bytes are de-interleaved straight into one `Vec<i16>` per
+/// channel, reused across chunks, and appended with the store's i16 append. The f32 planes and
+/// the exactness check are skipped: an i16 divided by 32768 round-trips exactly, so what the
+/// general path writes is the file's own bytes, which is what this writes — the same blocks in
+/// the same order, with the same progress, cancel, space and disk-full behaviour.
+fn stream_pcm_i16(job: &mut Job<'_>, store: &Store, data_start: u64, frames: u64, channels: usize) -> Result<Builder, OpenError> {
+    // Check buffer size before allocation, as the general path does.
+    let block = 2 * channels;
+    let buf_len = CHUNK_FRAMES.checked_mul(block).filter(|n| *n <= MAX_SCRATCH_BYTES).ok_or_else(|| unsupported("too many channels"))?;
+
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(buf_len).map_err(|_| OpenError::Io("not enough memory to open this file".into()))?;
+    buf.resize(buf_len, 0u8);
+
+    // The scratch limit the general path's Builder makes, checked before any allocation, so a
+    // file with too many channels is refused the same way.
+    channels
+        .checked_mul(CHUNK_FRAMES)
+        .and_then(|n| n.checked_mul(4))
+        .filter(|n| *n <= MAX_SCRATCH_BYTES)
+        .ok_or_else(|| unsupported(format!("{channels} channels at once is more than WavCraft opens")))?;
+
+    let mut planes: Vec<Vec<i16>> = Vec::new();
+    for _ in 0..channels {
+        let mut v = Vec::new();
+        v.try_reserve_exact(CHUNK_FRAMES).map_err(|_| OpenError::Io("not enough memory to open a file with this many channels".into()))?;
+        planes.push(v);
+    }
+    let mut built: Vec<Channel> = (0..channels).map(|_| Channel::new()).collect();
+
+    job.file.seek(SeekFrom::Start(data_start))?;
+    let mut done = 0u64;
+    while done < frames {
+        job.check(data_start + done * block as u64)?;
+        let n = (frames - done).min(CHUNK_FRAMES as u64) as usize;
+        let bytes = buf.get_mut(..n * block).ok_or_else(|| OpenError::Io("chunk buffer".into()))?;
+        job.file.read_exact(bytes)?;
+        // Into the i16 planes, no f32 in between (the common shapes written out for speed, as
+        // `deinterleave` does).
+        match planes.as_mut_slice() {
+            [mono] => {
+                mono.clear();
+                mono.extend(bytes.as_chunks::<2>().0.iter().map(|s| i16::from_le_bytes(*s)));
+            }
+            [l, r] => {
+                l.clear();
+                r.clear();
+                for f in bytes.as_chunks::<4>().0 {
+                    l.push(i16::from_le_bytes([f[0], f[1]]));
+                    r.push(i16::from_le_bytes([f[2], f[3]]));
+                }
+            }
+            many => {
+                for p in many.iter_mut() {
+                    p.clear();
+                }
+                for f in bytes.chunks_exact(block) {
+                    for (p, s) in many.iter_mut().zip(f.as_chunks::<2>().0) {
+                        p.push(i16::from_le_bytes(*s));
+                    }
+                }
+            }
+        }
+        for (plane, ch) in planes.iter().zip(built.iter_mut()) {
+            let handle = store.append_i16(plane).map_err(|e| write_error(store, e))?;
+            if let Some(p) = Piece::whole(handle) {
+                ch.push(p);
+            }
+        }
+        done += n as u64;
+    }
+    // The planes are spent (every chunk appended); the Builder the general path returns holds
+    // empty planes too, so this is the same state.
+    Ok(Builder { store: store.clone(), channels: built, planes: Vec::new(), encoding: Encoding::I16, i16s: Vec::new(), i24s: Vec::new() })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1344,6 +1429,61 @@ mod tests {
         match result {
             Ok(doc) => (doc.len_frames(), doc.source().warnings.clone()),
             Err(_) => (0, Vec::new()),
+        }
+    }
+
+    /// A 16-bit PCM WAV with `frames` frames of `channels` channels of deterministic samples,
+    /// including the extremes, and the same samples as f32 the general path decodes them to.
+    fn wav16(channels: usize, frames: usize) -> (Vec<u8>, Vec<Vec<f32>>) {
+        let mut data = Vec::new();
+        let mut want = vec![Vec::new(); channels];
+        for f in 0..frames {
+            for (c, w) in want.iter_mut().enumerate() {
+                let v: i16 = match (f + c) % 7 {
+                    0 => i16::MIN,
+                    1 => i16::MAX,
+                    _ => ((f * 31 + c * 977) % 65_536) as u16 as i16,
+                };
+                data.extend_from_slice(&v.to_le_bytes());
+                w.push(super::decode_sample(&v.to_le_bytes(), super::PcmKind::Int { bytes: 2, big_endian: false, unsigned: false }));
+            }
+        }
+        let align = (channels * 2) as u16;
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&16u32.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&(channels as u16).to_le_bytes());
+        b.extend_from_slice(&48_000u32.to_le_bytes());
+        b.extend_from_slice(&(48_000 * u32::from(align)).to_le_bytes());
+        b.extend_from_slice(&align.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        b.extend_from_slice(&data);
+        (b, want)
+    }
+
+    #[test]
+    fn sixteen_bit_wav_opens_with_the_same_samples_bit_for_bit() {
+        // More than two chunks and a partial last one, for mono, stereo and three channels (the
+        // general shape).
+        for channels in [1usize, 2, 3] {
+            let frames = 2 * super::CHUNK_FRAMES + 12_345;
+            let (bytes, want) = wav16(channels, frames);
+            let t = TempDir::new(&format!("wav16-{channels}"));
+            let path = t.0.join("input.wav");
+            assert!(std::fs::write(&path, &bytes).is_ok());
+            let opts = OpenOptions { sessions_root: Some(t.0.join("sessions")), ..OpenOptions::default() };
+            let doc = open(&path, &opts, &mut |_| {}, &AtomicBool::new(false)).expect("opens");
+            assert_eq!(doc.len_frames(), frames as u64);
+            for (ch, w) in want.iter().enumerate() {
+                let mut got = vec![0.0f32; frames];
+                assert_eq!(doc.read(ch, 0, &mut got).expect("reads"), frames);
+                assert!(got.iter().zip(w).all(|(a, b)| a.to_bits() == b.to_bits()), "{channels} channels, channel {ch}");
+            }
         }
     }
 
