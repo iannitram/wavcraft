@@ -73,6 +73,8 @@ fn frames_until(app: &mut WaveApp, done: impl Fn(&mut WaveApp) -> bool) {
             app.finish_opening();
             app.pump_open_queue(ui.ctx());
             app.check_run.poll();
+            app.finish_rebuild();
+            app.finish_job(ui.ctx());
         });
         output.textures_delta.clear();
         if done(app) {
@@ -81,6 +83,27 @@ fn frames_until(app: &mut WaveApp, done: impl Fn(&mut WaveApp) -> bool) {
         assert!(Instant::now() < deadline, "timed out");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Wait for the fix job and the rebuild after it to finish.
+fn idle(app: &mut WaveApp) {
+    frames_until(app, |a| a.running.is_none() && a.rebuilding.is_none());
+}
+
+/// `CHECK fix <row>`: it answers `OK` at once, the step and the list land when the job ends.
+fn fix_row(app: &mut WaveApp, row: usize) {
+    let answer = ask(app, &format!("CHECK fix {row}"));
+    assert_eq!(answer, "OK", "{answer}");
+    idle(app);
+}
+
+/// The mean of the left channel over `range` frames of the open document.
+fn left_mean(app: &WaveApp, range: std::ops::Range<u32>) -> f32 {
+    let doc = app.editor.as_ref().expect("a file is open").history.current().clone();
+    let mut buf = vec![0.0f32; (range.end - range.start) as usize];
+    let n = doc.read(0, u64::from(range.start), &mut buf).expect("read");
+    assert_eq!(n, buf.len());
+    buf.iter().sum::<f32>() / buf.len() as f32
 }
 
 fn ask(app: &mut WaveApp, line: &str) -> String {
@@ -148,12 +171,18 @@ fn fixing_dc_offset_is_one_step_drops_the_row_and_undo_makes_the_list_stale() {
     assert_eq!((before[row].1, before[row].2), (u64::from(DC.start), u64::from(DC.end)), "{before:?}");
     let (steps_before, findings_before) = (steps(&mut app), findings(&mut app));
     assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "0");
-    let answer = ask(&mut app, &format!("CHECK fix {row}"));
-    assert!(answer.starts_with("OK "), "{answer}");
+    let dc_before = left_mean(&app, DC);
+    assert!(dc_before.abs() > 0.05, "the planted offset is in the audio: {dc_before}");
+    assert_eq!(ask(&mut app, &format!("CHECK fix {row}")), "OK");
+    // The job is in flight: nothing has landed yet.
+    assert!(app.running.is_some());
+    assert_eq!(steps(&mut app), steps_before);
+    idle(&mut app);
     assert_eq!(steps(&mut app), steps_before + 1);
     assert_eq!(findings(&mut app), findings_before - 1);
-    assert_eq!(field(&answer, "steps="), (steps_before + 1).to_string());
-    assert_eq!(field(&answer, "findings="), (findings_before - 1).to_string());
+    // Catches: a fix that records a step but leaves the offset in the samples.
+    let dc_after = left_mean(&app, DC);
+    assert!(dc_after.abs() < 0.01, "the offset is gone: {dc_after}");
     assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "0");
     // An effect keeps the length, so the other rows stay where they were.
     let mut expected = before.clone();
@@ -161,9 +190,11 @@ fn fixing_dc_offset_is_one_step_drops_the_row_and_undo_makes_the_list_stale() {
     assert_eq!(rows(&mut app), expected);
     assert!(ask(&mut app, "ACTION edit.undo").starts_with("OK"));
     assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "1");
-    // A new scan clears it.
+    // Undo brings the offset back, and a new scan finds it again.
+    assert!(left_mean(&app, DC).abs() > 0.05);
     scan(&mut app);
     assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "0");
+    assert_eq!(rows(&mut app), before);
 }
 
 #[test]
@@ -178,8 +209,7 @@ fn fixing_dead_air_deletes_it_and_shifts_the_later_rows() {
     let row = row_of(&mut app, "Dead air");
     let (start, end) = (before[row].1, before[row].2);
     let (steps_before, frames_before) = (steps(&mut app), field(&ask(&mut app, "STATE"), "frames="));
-    let answer = ask(&mut app, &format!("CHECK fix {row}"));
-    assert!(answer.starts_with("OK "), "{answer}");
+    fix_row(&mut app, row);
     assert_eq!(steps(&mut app), steps_before + 1);
     assert_eq!(findings(&mut app), before.len() - 1);
     let frames_after: u64 = field(&ask(&mut app, "STATE"), "frames=").parse().expect("frames");
@@ -204,10 +234,13 @@ fn a_bad_row_a_row_without_a_fix_and_a_second_fix_are_refused() {
     }
     let mut app = checked(&scratch("refuse"));
     let n = rows(&mut app).len();
-    for line in ["CHECK fix", "CHECK fix x", &format!("CHECK fix {n}")] {
-        let answer = ask(&mut app, line);
-        assert!(answer.starts_with("ERR CHECK fix <row>, 0 to"), "{line}: {answer}");
+    let out_of_range = ask(&mut app, &format!("CHECK fix {n}"));
+    assert_eq!(out_of_range, format!("ERR CHECK fix <row>, 0 to {}", n - 1));
+    // Catches: a negative row parsed as something else (or acted on): it answers as an out-of-range row.
+    for line in ["CHECK fix", "CHECK fix x", "CHECK fix -1"] {
+        assert_eq!(ask(&mut app, line), out_of_range, "{line}");
     }
+    assert_eq!(steps(&mut app), 1);
     let clip = row_of(&mut app, "Clipping");
     let steps_before = steps(&mut app);
     let answer = ask(&mut app, &format!("CHECK fix {clip}"));
@@ -216,7 +249,7 @@ fn a_bad_row_a_row_without_a_fix_and_a_second_fix_are_refused() {
     // Fix the same row number twice: the second acts on what is now at that row (the Clipping row
     // takes the dead air's place at 0), so it has no fix and records nothing.
     let dead = row_of(&mut app, "Dead air");
-    assert!(ask(&mut app, &format!("CHECK fix {dead}")).starts_with("OK "));
+    fix_row(&mut app, dead);
     assert_eq!(rows(&mut app).iter().filter(|r| r.0 == "Dead air").count(), 0);
     let again = ask(&mut app, &format!("CHECK fix {dead}"));
     assert!(again.starts_with("ERR ") && again.contains("no fix"), "{again}");
@@ -231,11 +264,69 @@ fn a_stale_list_is_not_fixed() {
     }
     let mut app = checked(&scratch("stale"));
     let dc = row_of(&mut app, "DC offset");
-    assert!(ask(&mut app, &format!("CHECK fix {dc}")).starts_with("OK "));
+    fix_row(&mut app, dc);
     assert!(ask(&mut app, "ACTION edit.undo").starts_with("OK"));
+    idle(&mut app);
     let steps_before = steps(&mut app);
     let answer = ask(&mut app, &format!("CHECK fix {dc}"));
     assert!(answer.starts_with("ERR ") && answer.contains("stale"), "{answer}");
     assert_eq!(steps(&mut app), steps_before);
     assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "1");
+}
+
+#[test]
+fn a_second_fix_or_a_job_is_refused_while_one_runs_and_the_panel_rows_match_the_verb() {
+    // Catches: a second CHECK fix (or one during another job or a rebuild) starting a second worker,
+    // and the panel's row i meaning another row than `CHECK fix i`.
+    if ran_in_silent_child("a_second_fix_or_a_job_is_refused_while_one_runs_and_the_panel_rows_match_the_verb") {
+        return;
+    }
+    let mut app = checked(&scratch("busy"));
+    let all = rows(&mut app);
+    let labels = app.check_run.report().map(super::check_fix::fix_labels).expect("a report");
+    assert_eq!(labels.len(), all.len());
+    for (i, row) in all.iter().enumerate() {
+        // The panel shows a button on row i exactly when `CHECK fix i` has a fix for it.
+        let has_fix = matches!(row.0.as_str(), "DC offset" | "Dead air");
+        assert_eq!(labels[i].is_some(), has_fix, "row {i} {row:?}");
+    }
+    let dc = row_of(&mut app, "DC offset");
+    assert!(labels[dc].is_some());
+    let busy = "ERR wait for the current job to finish";
+    let (steps_before, findings_before) = (steps(&mut app), findings(&mut app));
+    assert_eq!(ask(&mut app, &format!("CHECK fix {dc}")), "OK");
+    assert_eq!(ask(&mut app, &format!("CHECK fix {dc}")), busy);
+    assert_eq!(ask(&mut app, "CHECK fix 0"), busy);
+    idle(&mut app);
+    assert_eq!(steps(&mut app), steps_before + 1);
+    assert_eq!(findings(&mut app), findings_before - 1);
+    // Another background job in flight refuses a fix; a rebuild in flight does too.
+    assert_eq!(ask(&mut app, "JOB testslow 20"), "OK");
+    let dead = row_of(&mut app, "Dead air");
+    assert_eq!(ask(&mut app, &format!("CHECK fix {dead}")), busy);
+    assert_eq!(ask(&mut app, "JOB cancel"), "OK");
+    idle(&mut app);
+}
+
+#[test]
+fn a_cancelled_fix_leaves_the_list_fresh_and_unchanged() {
+    // Catches: a cancelled fix that adopts the new list without its step, or marks the list stale.
+    if ran_in_silent_child("a_cancelled_fix_leaves_the_list_fresh_and_unchanged") {
+        return;
+    }
+    let mut app = checked(&scratch("cancel"));
+    let before = rows(&mut app);
+    let steps_before = steps(&mut app);
+    let dead = row_of(&mut app, "Dead air");
+    assert_eq!(ask(&mut app, &format!("CHECK fix {dead}")), "OK");
+    assert_eq!(ask(&mut app, "JOB cancel"), "OK");
+    idle(&mut app);
+    // The worker may have finished before it saw the flag; either way the list matches the document.
+    assert_eq!(field(&ask(&mut app, "CHECK state"), "stale="), "0");
+    if steps(&mut app) == steps_before {
+        assert_eq!(rows(&mut app), before);
+    } else {
+        assert_eq!(steps(&mut app), steps_before + 1);
+        assert_eq!(findings(&mut app), before.len() - 1);
+    }
 }

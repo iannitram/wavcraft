@@ -367,6 +367,8 @@ struct Opening {
 /// undo step when it finishes.
 struct Running {
     job: jobs::Job,
+    /// Set for a `CHECK fix` job (K4.8): what `finish_job` does with the list when the step lands.
+    fix: Option<check_fix::PendingFix>,
 }
 
 /// What a shown size estimate was worked out for: the choice and the document step.
@@ -4900,9 +4902,9 @@ impl WaveApp {
                     .with_mp3(mp3, channels);
                 let selection = self.selection.start() as u64..self.selection.end() as u64;
                 let current = rows.iter().position(|row| row.range == selection);
-                let fixes: Vec<_> = checked.report.findings.iter().map(|f| wavcraft_core::check::fix::suggest(f).map(|fix| fix.label)).collect();
+                let fixes = check_fix::fix_labels(&checked.report);
                 let stale = self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current()));
-                let can_fix = !stale && !self.check_run.running();
+                let can_fix = !stale && !self.check_run.running() && self.running.is_none() && self.rebuilding.is_none();
                 if stale {
                     ui.small("Stale: scan again");
                 }
@@ -9415,7 +9417,7 @@ impl WaveApp {
         };
         let channels = editor.channels.within(base.channel_count());
         let job = jobs::Job::spawn_replace(base, range, channels, label, editor.crossfades, Some(wake), producer);
-        self.running = Some(Running { job });
+        self.running = Some(Running { job, fix: None });
         self.halt_play();
         self.error = None;
         self.notice = None;
@@ -9447,7 +9449,7 @@ impl WaveApp {
         let job = jobs::Job::spawn_with(base, "Convert Sample Type", Some(wake), move |doc, cancel, progress| {
             convert::convert(doc, &settings, cancel, progress)
         });
-        self.running = Some(Running { job });
+        self.running = Some(Running { job, fix: None });
         self.halt_play();
         self.error = None;
         self.notice = None;
@@ -9561,7 +9563,7 @@ impl WaveApp {
             JobPoll::Running => return,
             JobPoll::Done(r) => r,
         };
-        let Some(Running { job }) = self.running.take() else { return };
+        let Some(Running { job, fix }) = self.running.take() else { return };
         match result {
             Ok(edit) => {
                 let Some(editor) = self.editor.as_mut() else { return };
@@ -9575,6 +9577,9 @@ impl WaveApp {
                 // A conversion (A161) changes the rate: the selection keeps its place in time.
                 let (old_rate, new_rate, new_len) = (job.base().sample_rate(), edit.state.sample_rate(), edit.state.len_frames() as usize);
                 editor.history.push_edit(edit);
+                if let Some(fix) = fix {
+                    self.finish_check_fix(fix);
+                }
                 self.notice = Some(label);
                 if changed && old_rate != new_rate {
                     let scale = |f: usize| (wavcraft_core::doc::rescale_frame(f as u64, old_rate, new_rate) as usize).min(new_len);

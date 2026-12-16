@@ -11,6 +11,37 @@ use wavcraft_core::DocState;
 use wavcraft_core::check::{self, Report};
 use wavcraft_core::loudness::{self, Loudness};
 
+/// Width of the column at the right edge that holds a row's Fix button (K4.8). Every row reserves
+/// it, with or without a button, so the severity text sits in the same place on all rows.
+const FIX_COLUMN_WIDTH: f32 = 36.0;
+
+/// Where the parts of one findings row go, worked out from the row's rectangle alone.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RowLayout {
+    kind_left: f32,
+    time_center: f32,
+    severity_right: f32,
+    button: egui::Rect,
+}
+
+fn row_layout(rect: egui::Rect, space: f32) -> RowLayout {
+    let button = egui::Rect::from_min_max(
+        egui::pos2(rect.right() - space - FIX_COLUMN_WIDTH, rect.top() + 2.0),
+        egui::pos2(rect.right() - space, rect.bottom() - 2.0),
+    );
+    RowLayout { kind_left: rect.left() + space, time_center: rect.left() + rect.width() * 0.42, severity_right: button.left() - space, button }
+}
+
+/// Where a drawn row put its pieces (read by the tests).
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(test), allow(dead_code))]
+struct RowRects {
+    row: egui::Rect,
+    time: egui::Rect,
+    severity: egui::Rect,
+    button: Option<egui::Rect>,
+}
+
 /// Draw one selectable row per finding, with a small Fix button on each row whose entry in `fixes`
 /// is a label (K4.8); the button is disabled unless `can_fix`. Returns (clicked row, row whose Fix
 /// was clicked).
@@ -21,36 +52,52 @@ pub fn findings_list(
     fixes: &[Option<&'static str>],
     can_fix: bool,
 ) -> (Option<usize>, Option<usize>) {
+    draw_rows(ui, rows, current, fixes, can_fix).0
+}
+
+fn draw_rows(
+    ui: &mut egui::Ui,
+    rows: &[check::list::Row],
+    current: Option<usize>,
+    fixes: &[Option<&'static str>],
+    can_fix: bool,
+) -> ((Option<usize>, Option<usize>), Vec<RowRects>) {
     let m = crate::theme::metrics();
     let mut clicked = None;
     let mut fix_clicked = None;
+    let mut rects = Vec::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
+        // The whole row is allocated here, so every row is as tall as `finding_row_height`.
         let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), m.finding_row_height), egui::Sense::click());
         if current == Some(index) {
             ui.painter().rect_filled(rect, 0.0, ui.visuals().selection.bg_fill);
         }
         let color = ui.visuals().text_color();
-        let left = rect.left() + m.space_m;
+        let at = row_layout(rect, m.space_m);
         let center_y = rect.center().y;
         let font = egui::FontId::proportional(m.text_14);
-        ui.painter().text(egui::pos2(left, center_y), egui::Align2::LEFT_CENTER, row.kind, font.clone(), color);
-        ui.painter().text(egui::pos2(rect.center().x, center_y), egui::Align2::CENTER_CENTER, &row.time, font.clone(), color);
-        ui.painter().text(egui::pos2(rect.right() - m.space_m, center_y), egui::Align2::RIGHT_CENTER, row.severity, font, color);
+        ui.painter().text(egui::pos2(at.kind_left, center_y), egui::Align2::LEFT_CENTER, row.kind, font.clone(), color);
+        let time = ui.painter().text(egui::pos2(at.time_center, center_y), egui::Align2::CENTER_CENTER, &row.time, font.clone(), color);
+        let severity = ui.painter().text(egui::pos2(at.severity_right, center_y), egui::Align2::RIGHT_CENTER, row.severity, font, color);
+        let mut fix_hit = false;
+        let mut button = None;
         if let Some(Some(label)) = fixes.get(index) {
-            let button = egui::Rect::from_center_size(egui::pos2(rect.center().x + 110.0, center_y), egui::vec2(40.0, m.finding_row_height - 4.0));
-            let fix = ui.put(button, |ui: &mut egui::Ui| ui.add_enabled(can_fix, egui::Button::new("Fix").small())).on_hover_text(*label);
+            // A child Ui at the button's rectangle: it does not move the list's cursor.
+            let mut child =
+                ui.new_child(egui::UiBuilder::new().max_rect(at.button).layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)));
+            let fix = child.add_enabled(can_fix, egui::Button::new("Fix").small()).on_hover_text(*label);
+            fix_hit = ui.rect_contains_pointer(at.button);
             if can_fix && fix.clicked() {
                 fix_clicked = Some(index);
-            } else if response.clicked() && !fix.hovered() {
-                clicked = Some(index);
             }
-            continue;
+            button = Some(at.button);
         }
-        if response.clicked() {
+        if response.clicked() && !fix_hit && fix_clicked != Some(index) {
             clicked = Some(index);
         }
+        rects.push(RowRects { row: rect, time, severity, button });
     }
-    (clicked, fix_clicked)
+    ((clicked, fix_clicked), rects)
 }
 
 /// Draw the "Ready to publish" summary block at the bottom of the Findings panel (K5.3 + K5.4).
@@ -308,6 +355,91 @@ mod tests {
         output.textures_delta.clear();
         // Catches: clicking the second finding's row rectangle returns its list index.
         assert_eq!(clicked, Some(1));
+    }
+
+    fn two_rows() -> Vec<check::list::Row> {
+        vec![
+            check::list::Row { kind: "DC offset", time: "0:12.000".to_string(), severity: "Warning", range: 576_000..672_000 },
+            check::list::Row { kind: "Clipping", time: "0:06.000".to_string(), severity: "Error", range: 288_000..288_480 },
+        ]
+    }
+
+    /// Press and release at `pos` over `rows` (three frames); the result of the releasing frame.
+    fn click_at(
+        ctx: &egui::Context,
+        rows: &[check::list::Row],
+        fixes: &[Option<&'static str>],
+        can_fix: bool,
+        pos: egui::Pos2,
+    ) -> (Option<usize>, Option<usize>) {
+        let frame = |events: Vec<egui::Event>| {
+            let mut got = (None, None);
+            let mut output = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                ui.set_max_width(268.0 - 2.0 * crate::theme::metrics().space_m);
+                got = findings_list(ui, rows, None, fixes, can_fix);
+            });
+            output.textures_delta.clear();
+            got
+        };
+        let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+        frame(vec![]);
+        frame(vec![egui::Event::PointerMoved(pos), button(true)]);
+        frame(vec![egui::Event::PointerMoved(pos), button(false)])
+    }
+
+    /// The rectangles of a frame drawn at the default workbench width (268 pt) less the panel margins.
+    fn rects_at_default_width(ctx: &egui::Context, fixes: &[Option<&'static str>]) -> Vec<RowRects> {
+        let rows = two_rows();
+        let mut rects = Vec::new();
+        let width = 268.0 - 2.0 * crate::theme::metrics().space_m;
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            ui.set_max_width(width);
+            rects = draw_rows(ui, &rows, None, fixes, true).1;
+        });
+        output.textures_delta.clear();
+        rects
+    }
+
+    #[test]
+    fn the_fix_button_clears_the_severity_text_and_every_row_is_as_tall() {
+        let ctx = egui::Context::default();
+        let with = rects_at_default_width(&ctx, &[Some("Remove DC offset"), None]);
+        let m = crate::theme::metrics();
+        // Catches: a button laid over the severity label or outside the row, or a row with a button
+        // taller or shorter than one without (the old ui.put left the cursor 2 px short).
+        let button = with[0].button.expect("row 0 has a Fix button");
+        assert!(with[1].button.is_none());
+        assert!(!button.intersects(with[0].severity), "{button:?} overlaps {:?}", with[0].severity);
+        assert!(!with[0].time.intersects(with[0].severity), "time overlaps severity");
+        assert!(with[0].row.contains_rect(button), "{button:?} leaves the row {:?}", with[0].row);
+        assert!(with[0].severity.left() >= with[0].time.right(), "{:?} {:?}", with[0].time, with[0].severity);
+        assert_eq!(with[0].row.height(), m.finding_row_height);
+        assert_eq!(with[1].row.height(), with[0].row.height());
+        let gap = with[1].row.top() - with[0].row.top();
+        let without = rects_at_default_width(&ctx, &[None, None]);
+        assert_eq!(gap, without[1].row.top() - without[0].row.top(), "the second row sits at the same place with and without a button");
+        // The severity text is in the same column on rows with and without a Fix button.
+        assert_eq!(with[0].severity.right(), with[1].severity.right());
+    }
+
+    #[test]
+    fn a_fix_click_reports_the_fix_and_a_row_click_reports_the_row() {
+        let ctx = egui::Context::default();
+        let rows = two_rows();
+        let fixes = [Some("Remove DC offset"), None];
+        let rects = rects_at_default_width(&ctx, &fixes);
+        // Rects are at the origin of an unpositioned frame, the same one `click_at` draws in.
+        let button = rects[0].button.expect("button").center();
+        // Catches: a Fix click that is also reported as a row click, or not reported at all.
+        assert_eq!(click_at(&ctx, &rows, &fixes, true, button), (None, Some(0)));
+        // A click on the row's name selects the row, not the fix.
+        let name = egui::pos2(rects[0].row.left() + 12.0, rects[0].row.center().y);
+        assert_eq!(click_at(&ctx, &rows, &fixes, true, name), (Some(0), None));
+        // A row with no fix has no button: its right end is a row click.
+        let plain = egui::pos2(rects[1].row.right() - 20.0, rects[1].row.center().y);
+        assert_eq!(click_at(&ctx, &rows, &fixes, true, plain), (Some(1), None));
+        // With fixing off the button does nothing and is not a row click either.
+        assert_eq!(click_at(&ctx, &rows, &fixes, false, button), (None, None));
     }
 
     /// The rectangles in a frame that are filled with `fill`, looking inside shape groups too.

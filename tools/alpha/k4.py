@@ -34,6 +34,16 @@ def make_wav(path):
             out.writeframesraw(frames)
 
 
+def wait_idle(c):
+    """CHECK fix runs as a background job: wait until STATE says busy=0."""
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if "busy=0" in c.ask("STATE"):
+            return
+        time.sleep(.1)
+    raise RuntimeError("the fix job did not finish")
+
+
 def steps(c):
     return int(dict(f.split("=", 1) for f in c.ask("STATE").split()[1:])["steps"])
 
@@ -111,12 +121,16 @@ def main():
         steps_before, findings_before = steps(c), int(state["findings"])
 
         answer = c.ask("CHECK fix 0")
+        assert answer == "OK", answer
+        assert c.ask_raw("CHECK fix 0").startswith("ERR wait for the current job"), "a second fix while one runs"
+        wait_idle(c)
         assert steps(c) == steps_before + 1, answer
         state = c.check_state()
         assert int(state["findings"]) == findings_before - 1 and state["stale"] == "0", state
         print("PASS CHECK fix 0 is one step and drops one finding", answer)
 
         c.ask("ACTION edit.undo")
+        wait_idle(c)
         state = c.check_state()
         assert state["stale"] == "1", state
         assert c.ask_raw("CHECK fix 0").startswith("ERR"), "a stale list should not be fixed"
