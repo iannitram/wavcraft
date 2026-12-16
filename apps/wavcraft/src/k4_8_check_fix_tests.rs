@@ -124,6 +124,11 @@ fn scan(app: &mut WaveApp) {
 fn checked(dir: &Path) -> WaveApp {
     let wav = dir.join("faults.wav");
     write_wav(&wav);
+    checked_file(dir, &wav)
+}
+
+/// [`checked`] on a WAV already written at `wav`.
+fn checked_file(dir: &Path, wav: &Path) -> WaveApp {
     let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
     let mut app = WaveApp::new(&cc, None, Some(dir.join("sessions")), false);
     (app.settings_path, app.recent_path) = (None, None);
@@ -226,10 +231,10 @@ fn fixing_dead_air_deletes_it_and_shifts_the_later_rows() {
 }
 
 #[test]
-fn a_bad_row_a_row_without_a_fix_and_a_second_fix_are_refused() {
-    // Catches: a panic or silent OK for a row past the end, a Fix on a Clipping row, and a second
+fn a_bad_row_is_refused_and_a_second_fix_takes_the_new_row() {
+    // Catches: a panic or silent OK for a row past the end, and a second
     // CHECK fix of the same row number acting on the old row instead of what moved into its place.
-    if ran_in_silent_child("a_bad_row_a_row_without_a_fix_and_a_second_fix_are_refused") {
+    if ran_in_silent_child("a_bad_row_is_refused_and_a_second_fix_takes_the_new_row") {
         return;
     }
     let mut app = checked(&scratch("refuse"));
@@ -241,19 +246,15 @@ fn a_bad_row_a_row_without_a_fix_and_a_second_fix_are_refused() {
         assert_eq!(ask(&mut app, line), out_of_range, "{line}");
     }
     assert_eq!(steps(&mut app), 1);
-    let clip = row_of(&mut app, "Clipping");
-    let steps_before = steps(&mut app);
-    let answer = ask(&mut app, &format!("CHECK fix {clip}"));
-    assert!(answer.starts_with("ERR ") && answer.contains("no fix"), "{answer}");
-    assert_eq!(steps(&mut app), steps_before);
     // Fix the same row number twice: the second acts on what is now at that row (the Clipping row
-    // takes the dead air's place at 0), so it has no fix and records nothing.
+    // takes the dead air's place at 0), not on the row already fixed.
+    let steps_before = steps(&mut app);
     let dead = row_of(&mut app, "Dead air");
     fix_row(&mut app, dead);
     assert_eq!(rows(&mut app).iter().filter(|r| r.0 == "Dead air").count(), 0);
-    let again = ask(&mut app, &format!("CHECK fix {dead}"));
-    assert!(again.starts_with("ERR ") && again.contains("no fix"), "{again}");
-    assert_eq!(steps(&mut app), steps_before + 1);
+    assert_eq!(rows(&mut app)[dead].0, "Clipping");
+    fix_row(&mut app, dead);
+    assert_eq!(steps(&mut app), steps_before + 2);
 }
 
 #[test]
@@ -287,7 +288,7 @@ fn a_second_fix_or_a_job_is_refused_while_one_runs_and_the_panel_rows_match_the_
     assert_eq!(labels.len(), all.len());
     for (i, row) in all.iter().enumerate() {
         // The panel shows a button on row i exactly when `CHECK fix i` has a fix for it.
-        let has_fix = matches!(row.0.as_str(), "DC offset" | "Dead air");
+        let has_fix = matches!(row.0.as_str(), "DC offset" | "Dead air" | "Clipping" | "True peak");
         assert_eq!(labels[i].is_some(), has_fix, "row {i} {row:?}");
     }
     let dc = row_of(&mut app, "DC offset");
@@ -441,19 +442,43 @@ fn the_list_is_stale_after_a_redo_a_history_jump_and_another_edit() {
 }
 
 #[test]
-fn a_true_peak_row_has_no_fix_and_no_button() {
-    // Catches: a fix offered for True peak before K4.6 adds one (`suggest` is None for it on this
-    // branch). The planted clip also yields a True peak finding, so the fixture has one.
-    if ran_in_silent_child("a_true_peak_row_has_no_fix_and_no_button") {
+fn a_true_peak_row_has_the_limiter_fix() {
+    // Catches: the panel or verb not offering K4.6's limiter for True peak, or the fix not
+    // landing as one History step with its row dropped. The planted clip also yields a True peak
+    // finding, so the fixture has one.
+    if ran_in_silent_child("a_true_peak_row_has_the_limiter_fix") {
         return;
     }
     let mut app = checked(&scratch("truepeak"));
-    let all = rows(&mut app);
     let tp = row_of(&mut app, "True peak");
     let labels = app.check_run.report().map(super::check_fix::fix_labels).expect("a report");
-    assert_eq!(labels[tp], None, "{all:?}");
-    let steps_before = steps(&mut app);
-    let answer = ask(&mut app, &format!("CHECK fix {tp}"));
-    assert_eq!(answer, format!("ERR CHECK fix: no fix for row {tp}"));
+    assert_eq!(labels[tp], Some("Limiter"));
+    let (steps_before, findings_before) = (steps(&mut app), findings(&mut app));
+    fix_row(&mut app, tp);
+    assert_eq!(steps(&mut app), steps_before + 1);
+    assert_eq!(findings(&mut app), findings_before - 1);
+}
+
+#[test]
+fn a_held_level_that_cannot_be_declipped_keeps_its_row_and_records_no_step() {
+    // Catches: a row dropped as if it had been fixed when DeClipper changes nothing (a run past
+    // its repair limit): the clipped stretch is made one constant 1600-frame plateau.
+    if ran_in_silent_child("a_held_level_that_cannot_be_declipped_keeps_its_row_and_records_no_step") {
+        return;
+    }
+    let dir = scratch("held");
+    let wav = dir.join("faults.wav");
+    write_wav(&wav);
+    let mut bytes = std::fs::read(&wav).expect("read the test WAV");
+    for i in CLIP {
+        let at = 44 + i as usize * 4;
+        bytes[at..at + 2].copy_from_slice(&32767_i16.to_le_bytes());
+    }
+    std::fs::write(&wav, bytes).expect("rewrite the test WAV");
+    let mut app = checked_file(&dir, &wav);
+    let (all, steps_before) = (rows(&mut app), steps(&mut app));
+    let clip = row_of(&mut app, "Clipping");
+    fix_row(&mut app, clip);
     assert_eq!(steps(&mut app), steps_before);
+    assert_eq!(rows(&mut app), all);
 }

@@ -360,3 +360,17 @@ Same machine, file, command and `build_ms` span as above, on `main` at `3ce6a882
 | Rebuild after 10 s middle delete (`rebuild_ms`) | 20.40, 21.01 ms | < 500 ms | yes |
 
 Output: `M2.6 3h Episode Map (1920 cols): build_ms=1834.16 rebuild_ms=20.40`, `test result: ok. 1 passed`, then `build_ms=1785.24 rebuild_ms=21.01`, `test result: ok. 1 passed`. The margin is about 9%.
+
+### With the store written on a writer thread (#1834)
+
+Same machine, file, command and `build_ms` span, on `sat/1834-writer-thread` (the #1821 change plus the writer thread in `io::stream_pcm_i16`), five runs with nothing else running:
+
+```
+M2.6 3h Episode Map (1920 cols): build_ms=1493.66 rebuild_ms=21.86
+M2.6 3h Episode Map (1920 cols): build_ms=1478.49 rebuild_ms=17.59
+M2.6 3h Episode Map (1920 cols): build_ms=1468.91 rebuild_ms=18.45
+M2.6 3h Episode Map (1920 cols): build_ms=1468.17 rebuild_ms=18.29
+M2.6 3h Episode Map (1920 cols): build_ms=1462.60 rebuild_ms=18.53
+```
+
+Each run ended `test result: ok. 1 passed; 0 failed`. The target was 1700 ms or less on each of five runs: met, with the worst run 1493.66 ms. The #1821 change alone gave 1785 to 1903 ms.
