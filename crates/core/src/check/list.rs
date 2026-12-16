@@ -124,7 +124,7 @@ mod tests {
     }
 
     fn finding(kind: Kind, severity: Severity, start: u64, end: u64) -> Finding {
-        Finding { kind, severity, channel: Some(0), start, end, value: 0.0, sample_peak: 0.0 }
+        Finding { kind, severity, channel: Some(0), start, end, value: 0.0, excess_db: 0.0 }
     }
 
     fn report(findings: Vec<Finding>) -> Report {

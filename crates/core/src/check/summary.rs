@@ -90,7 +90,7 @@ mod tests {
     }
 
     fn finding() -> Finding {
-        Finding { kind: Kind::Clipping, severity: Severity::Error, channel: Some(0), start: 0, end: 8, value: 1.0, sample_peak: 0.0 }
+        Finding { kind: Kind::Clipping, severity: Severity::Error, channel: Some(0), start: 0, end: 8, value: 1.0, excess_db: 0.0 }
     }
 
     #[test]

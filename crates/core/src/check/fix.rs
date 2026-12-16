@@ -14,15 +14,19 @@
 //!   alone: [`apply`] then returns an edit for which [`Edit::is_noop`] is true. That is how a
 //!   caller learns "not fixable"; it must not push such an edit as a History step.
 //! - True peak: the Dynamics limiter alone (compressor and expander off, limiter on) with
-//!   `limit_db` at [`TRUE_PEAK_CEILING_DB`] minus the finding's intersample excess
-//!   (`value - sample_peak`) minus [`TRUE_PEAK_MARGIN_DB`], so the limiter's sample ceiling puts the
+//!   `limit_db` at [`TRUE_PEAK_CEILING_DB`] minus the finding's largest local intersample excess
+//!   (`Finding::excess_db`) minus [`TRUE_PEAK_MARGIN_DB`], so the limiter's sample ceiling puts the
 //!   true peak at or under the ceiling. `None` when that `limit_db` is outside the effect's range or
-//!   not finite. Label "Limiter", Audition's word for that section of Dynamics. The fix's range is
-//!   the finding's range padded by [`TRUE_PEAK_SUPPORT_FRAMES`] on each side (the interpolator
-//!   reads that many neighbours, so they shape the peak too), clamped to the document by [`apply`].
-//!   The limiter delays its audio by its lookahead ([`LIMITER_LOOKAHEAD_MS`]), so [`apply`] feeds it
-//!   ahead of the range and writes back only the padded range, aligned to the original (see
-//!   `apply_with_lookahead`).
+//!   not finite. Label "Limiter", Audition's word for that section of Dynamics. Two pads widen the
+//!   range, each added in one place: [`suggest`] pads the finding's range by
+//!   [`TRUE_PEAK_SUPPORT_FRAMES`] on each side (the interpolator reads that many neighbours, so they
+//!   shape the peak too); [`apply`] then pads that by the crossfade edge length (+1 frame), because
+//!   `replace_range` crossfades the first and last edge frames of the written range with the old
+//!   audio and `suggest` does not know the `Crossfades`; the result is clamped to the document. So
+//!   the finding and its support frames get full weight. The limiter delays its audio by its
+//!   lookahead ([`LIMITER_LOOKAHEAD_MS`]); [`apply`] feeds it ahead of the range and writes back
+//!   only the (padded) range, aligned to the original (see `apply_with_lookahead`): the lookahead
+//!   does not change the written range.
 //!
 //! Order: the declip comes before the true-peak fix. A clipped plateau is also a true-peak over, and
 //! DeClipper redraws it (often higher, as the real peak); limiting first would flatten the plateau
@@ -61,8 +65,8 @@ pub const TRUE_PEAK_CEILING_DB: f64 = DEFAULT_TRUE_PEAK_DBTP as f64;
 pub const LIMITER_LOOKAHEAD_MS: f64 = 5.0;
 
 /// Safety margin under the ceiling, dB, subtracted from the true-peak fix's `limit_db`: the
-/// excess `value - sample_peak` is measured on the loudest sample, and the limiter's gain moves
-/// it by a little, and a tone that starts or ends abruptly makes the interpolator overshoot at its
+/// excess (`Finding::excess_db`) is measured on the input, and the limiter's gain moves it by a
+/// little, and a tone that starts or ends abruptly makes the interpolator overshoot at its
 /// edges (measured on the planted tone: 0.1 to 0.15 dB over the ceiling at 0.1 dB of margin, clean
 /// at 0.3 dB). So the true peak after one fix lands under the ceiling only with this margin.
 pub const TRUE_PEAK_MARGIN_DB: f64 = 0.3;
@@ -107,8 +111,8 @@ pub enum Operation {
 /// level is outside what the tool accepts. Pure: it reads only the finding.
 ///
 /// Apply a Clipping fix before a True peak one, then rescan: see the module doc. A True peak fix's
-/// range is the finding's padded by [`TRUE_PEAK_SUPPORT_FRAMES`] each side; it is clamped to the
-/// document when applied, because `suggest` does not know the length.
+/// range is the finding's padded by [`TRUE_PEAK_SUPPORT_FRAMES`] each side; [`apply`] pads it more by
+/// the crossfade edge and clamps it to the document, because `suggest` knows neither.
 pub fn suggest(finding: &Finding) -> Option<Fix> {
     if finding.start >= finding.end {
         return None;
@@ -137,7 +141,7 @@ pub fn suggest(finding: &Finding) -> Option<Fix> {
             (declip::LABEL, Operation::DeClip { threshold_db: d.threshold_db, min_run: d.min_run })
         }
         Kind::TruePeak => {
-            let limit_db = TRUE_PEAK_CEILING_DB - (finding.value - finding.sample_peak) - TRUE_PEAK_MARGIN_DB;
+            let limit_db = TRUE_PEAK_CEILING_DB - finding.excess_db - TRUE_PEAK_MARGIN_DB;
             if !limit_db.is_finite() || !LIMIT_DB_RANGE.contains(&limit_db) {
                 return None;
             }
@@ -167,10 +171,17 @@ pub fn suggest(finding: &Finding) -> Option<Fix> {
 }
 
 /// Run `fix` on `doc` as one undoable edit, on the fix's range and channels. The edit keeps the
-/// document's length and changes no frame outside the fix's range (clamped to the document). A Clipping fix on a held level
-/// (a run past DeClipper's repair limit) gives an edit with [`Edit::is_noop`] true: not fixable.
+/// document's length and changes no frame outside the fix's range (clamped to the document; the
+/// limiter fix also widens it by the crossfade edge, see the module doc). A fix whose range is empty
+/// once clamped (past the end, or reversed) is a stale finding: every operation refuses it with
+/// [`EditError::Unsupported`] and changes nothing (DeClipper would take an empty range as the whole
+/// file). A Clipping fix on a held level (a run past DeClipper's repair limit) gives an edit with
+/// [`Edit::is_noop`] true: not fixable.
 pub fn apply(doc: &DocState, fix: &Fix, crossfades: Crossfades, cancel: &AtomicBool) -> Result<Edit, EditError> {
     let clamped = fix.range.start.min(doc.len_frames())..fix.range.end.min(doc.len_frames());
+    if clamped.is_empty() {
+        return Err(EditError::Unsupported("the finding is outside the document: scan again".into()));
+    }
     let fix = &Fix { range: clamped, ..fix.clone() };
     let channels = edit::ChannelMask::from_bits(fix.channels).within(doc.channel_count());
     match &fix.operation {
@@ -190,7 +201,11 @@ pub fn apply(doc: &DocState, fix: &Fix, crossfades: Crossfades, cancel: &AtomicB
             let delay =
                 descs.iter().position(|p| p.id == "lookahead_ms").map_or(0, |i| (params[i] * f64::from(doc.sample_rate()) / 1000.0).round() as u64);
             if delay > 0 {
-                return apply_with_lookahead(effect, &params, doc, fix.range.clone(), channels, crossfades, cancel, delay);
+                // The limiter: pad by the edge crossfade (+1, as DeClip's `write_fixes` does) so the
+                // finding and its support frames are past the fade-in and before the fade-out.
+                let edge = Crossfades::frames(crossfades.edge, doc.sample_rate()).saturating_add(1);
+                let range = fix.range.start.saturating_sub(edge)..fix.range.end.saturating_add(edge).min(doc.len_frames());
+                return apply_with_lookahead(effect, &params, doc, range, channels, crossfades, cancel, delay);
             }
             effects::apply(effect, &params, doc, fix.range.clone(), channels, crossfades, cancel)
         }
@@ -264,7 +279,7 @@ mod tests {
     use crate::effects::{Effect, HighPass};
 
     fn finding(kind: Kind, channel: Option<usize>, start: u64, end: u64, value: f64) -> Finding {
-        Finding { kind, severity: Severity::Warning, channel, start, end, value, sample_peak: 0.0 }
+        Finding { kind, severity: Severity::Warning, channel, start, end, value, excess_db: 0.0 }
     }
 
     fn operation_of(finding: &Finding) -> Option<Operation> {
@@ -309,11 +324,11 @@ mod tests {
 
         // Intersample excess 2.9 dB (-0.5 over a sample peak of -3.4): the limiter goes that far
         // below the -1 dBTP ceiling.
-        let over = Finding { sample_peak: -3.4, ..finding(Kind::TruePeak, Some(1), 0, 480_000, -0.5) };
-        let limit_db: f64 = -1.0 - (-0.5 - -3.4) - 0.3;
+        let over = Finding { excess_db: 2.9, ..finding(Kind::TruePeak, Some(1), 0, 480_000, -0.5) };
+        let limit_db: f64 = -1.0 - 2.9 - 0.3;
         assert!((limit_db + 4.2).abs() < 1e-9);
         assert_eq!(suggest(&over).map(|f| f.range), Some(0..480_012));
-        let mid = Finding { sample_peak: -3.4, ..finding(Kind::TruePeak, Some(1), 100, 101, -0.5) };
+        let mid = Finding { excess_db: 2.9, ..finding(Kind::TruePeak, Some(1), 100, 101, -0.5) };
         assert_eq!(suggest(&mid).map(|f| f.range), Some(88..113));
         assert_eq!(
             operation_of(&over),
@@ -342,14 +357,14 @@ mod tests {
 
     #[test]
     fn no_true_peak_fix_when_the_limit_is_out_of_reach() {
-        let tp = |value: f64, sample_peak: f64| Finding { sample_peak, ..finding(Kind::TruePeak, Some(0), 0, 480_000, value) };
-        // Excess 70 dB: limit_db would be -71, below -60.
-        assert_eq!(suggest(&tp(0.0, -70.0)), None);
-        // Negative excess past the ceiling: limit_db above 0.
-        assert_eq!(suggest(&tp(-10.0, 0.0)), None);
-        assert_eq!(suggest(&tp(f64::NAN, 0.0)), None);
-        assert_eq!(suggest(&tp(0.0, f64::NEG_INFINITY)), None);
-        assert!(suggest(&tp(0.0, 0.0)).is_some());
+        let tp = |excess_db: f64| Finding { excess_db, ..finding(Kind::TruePeak, Some(0), 0, 480_000, -0.5) };
+        // Excess 70 dB: limit_db would be -71.3, below -60.
+        assert_eq!(suggest(&tp(70.0)), None);
+        // Negative excess: limit_db above 0.
+        assert_eq!(suggest(&tp(-10.0)), None);
+        assert_eq!(suggest(&tp(f64::NAN)), None);
+        assert_eq!(suggest(&tp(f64::INFINITY)), None);
+        assert!(suggest(&tp(0.0)).is_some());
     }
 
     #[test]
