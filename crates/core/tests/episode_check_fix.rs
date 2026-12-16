@@ -8,6 +8,7 @@ use wavcraft_core::check::{self, Finding, Kind, Report};
 use wavcraft_core::doc::edit::Crossfades;
 use wavcraft_core::doc::history::History;
 use wavcraft_core::doc::{Channel, DocState, Piece, SourceFormat};
+use wavcraft_core::noise;
 use wavcraft_core::store::{BLOCK_FRAMES, Store, StoreOptions};
 
 const RATE: u32 = 48_000;
@@ -176,13 +177,52 @@ fn each_fix_is_one_step_and_undo_is_bit_identical() {
         assert!(of_kind(&rescan, kind).is_empty(), "{kind:?} remains after its fix: {:?}", of_kind(&rescan, kind));
 
         assert!(history.undo().is_some(), "{kind:?}: undo");
-        let undone = content(history.current());
-        assert_eq!(undone.len(), original.len(), "{kind:?}: channel count");
-        for (c, (got, want)) in undone.iter().zip(original.iter()).enumerate() {
-            assert_eq!(got.len(), want.len(), "{kind:?}: channel {c} length");
-            for (i, (a, b)) in got.iter().zip(want.iter()).enumerate() {
-                assert_eq!(a.to_bits(), b.to_bits(), "{kind:?}: channel {c} frame {i} is not bit-identical after undo");
-            }
+        assert_same_bits(history.current(), &original, &format!("{kind:?}"));
+    }
+}
+
+/// Assert that `doc` holds exactly the samples in `want`, bit for bit, after undo.
+fn assert_same_bits(doc: &DocState, want: &[Vec<f32>], label: &str) {
+    let got = content(doc);
+    assert_eq!(got.len(), want.len(), "{label}: channel count");
+    for (c, (got, want)) in got.iter().zip(want.iter()).enumerate() {
+        assert_eq!(got.len(), want.len(), "{label}: channel {c} length");
+        for (i, (a, b)) in got.iter().zip(want.iter()).enumerate() {
+            assert_eq!(a.to_bits(), b.to_bits(), "{label}: channel {c} frame {i} is not bit-identical after undo");
         }
     }
+}
+
+/// Mains hum is one fix: Noise Reduction, which captures its own noise print first. The hum is the
+/// 50 Hz one `every_fault` plants on channel 0 from 30 s to 40 s (a 60 Hz variant would be
+/// `add_hum(.., 60.0, ..)` on a separate signal; none is planted here). The print is cleared
+/// first, so the test passes only if apply captures one itself. This is the only test in this
+/// binary that touches the session's noise print.
+#[test]
+fn hum_fix_is_one_step_and_undo_is_bit_identical() {
+    noise::clear();
+    let dir = TempDir::new("hum");
+    let s = store(&dir);
+    let (ch0, ch1, _) = every_fault();
+    let doc = doc_from(&s, &[ch0, ch1]);
+    let original = content(&doc);
+    let mut history = History::new(doc, u64::MAX);
+
+    let report = check::scan_doc(history.current(), &AtomicBool::new(false), &mut |_| {}).unwrap().expect("scan gives a report");
+    let findings = of_kind(&report, Kind::MainsHum);
+    assert_eq!(findings.len(), 1, "one mains hum finding: {findings:?}");
+    let fix = check::fix::suggest(&findings[0]).expect("the finding suggests a fix");
+
+    let before = history.steps().len();
+    let edit =
+        check::fix::apply(history.current(), &fix, Crossfades::NONE, &AtomicBool::new(false)).unwrap_or_else(|e| panic!("hum: apply failed: {e}"));
+    history.push_edit(edit);
+    assert_eq!(history.steps().len(), before + 1, "hum: one History step");
+    assert!(noise::current().is_some(), "apply captured a noise print");
+
+    let rescan = check::scan_doc(history.current(), &AtomicBool::new(false), &mut |_| {}).unwrap().expect("rescan gives a report");
+    assert!(of_kind(&rescan, Kind::MainsHum).is_empty(), "hum remains after its fix: {:?}", of_kind(&rescan, Kind::MainsHum));
+
+    assert!(history.undo().is_some(), "hum: undo");
+    assert_same_bits(history.current(), &original, "hum");
 }
