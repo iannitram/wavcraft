@@ -125,6 +125,7 @@ pub(super) fn plosive_pass(src: &dyn Samples, channel: usize, cfg: &Config, sink
                 start: (start * frame) as u64,
                 end: (end * frame) as u64,
                 value: db(top),
+                excess_db: 0.0,
             });
             (i, done) = (end, end);
         } else {

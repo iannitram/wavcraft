@@ -70,6 +70,7 @@ pub(super) fn drift_pass(channels: &[&dyn Samples], len: u64, cfg: &Config, sink
                             start,
                             end: stop,
                             value: dir * top,
+                            excess_db: 0.0,
                         });
                     }
                 }

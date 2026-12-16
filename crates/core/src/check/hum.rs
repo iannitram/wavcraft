@@ -69,7 +69,7 @@ pub(super) fn hum_pass(src: &dyn Samples, channel: usize, cfg: &Config, sink: &m
             Some(fine) => refine(fine, src, hz, (start, end), rate, margin),
             None => (start, end),
         };
-        sink.push(Finding { kind: Kind::MainsHum, severity: Severity::Warning, channel: Some(channel), start, end, value: hz });
+        sink.push(Finding { kind: Kind::MainsHum, severity: Severity::Warning, channel: Some(channel), start, end, value: hz, excess_db: 0.0 });
     }
     Some(())
 }
