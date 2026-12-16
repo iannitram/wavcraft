@@ -10,16 +10,25 @@
 //!   applied.
 //! - Plosive: High-Pass Filter at [`PLOSIVE_CUTOFF_HZ`] and 24 dB per octave.
 //! - DC offset: Remove DC Offset.
-//! - Clipping and true peak: no fix yet (K4.6 adds them), so [`suggest`] gives `None`.
+//! - Clipping: DeClipper at its default settings (`threshold_db` -0.1, `min_run` 3) on the finding's
+//!   range and channels (Q10, Q11: a release build may run it though the tool is otherwise hidden).
+//! - True peak: the Dynamics limiter alone (compressor and expander off, limiter on) with
+//!   `limit_db` at [`TRUE_PEAK_CEILING_DB`] and [`LIMITER_LOOKAHEAD_MS`] of lookahead. The label is
+//!   "Limiter", Audition's word for that section of Dynamics. The limiter delays its audio by the
+//!   lookahead, so [`apply`] runs it ahead of the range: the silent first frames are fed from the
+//!   range's own start and thrown away, the lookahead frames past the range end are read and not
+//!   written, and only the finding's range is replaced, with audio aligned to the original.
 
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{Finding, Kind};
+use crate::diagnostics::declip;
 use crate::doc::DocState;
 use crate::doc::edit::{self, Crossfades, Edit, EditError};
-use crate::effects::{self, AMPLIFY_MAX_GAIN_DB, MIN_GAIN_DB, Params};
+use crate::effects::{self, AMPLIFY_MAX_GAIN_DB, MIN_GAIN_DB, Params, RunContext};
 use crate::noise;
+use crate::settings::DEFAULT_TRUE_PEAK_DBTP;
 
 /// Every channel: the mask of a finding that covers all of them.
 pub const ALL_CHANNELS: ChannelMask = u64::MAX;
@@ -41,6 +50,13 @@ pub const PLOSIVE_SLOPE_CHOICE: f64 = 1.0;
 /// left the lines 15 dB over their cut neighbours) leaves the finding in place. At 100 dB both fall
 /// to the numeric floor.
 pub const HUM_REDUCE_DB: f64 = 100.0;
+
+/// The true-peak fix's ceiling, dB: the default `true_peak_ceiling_dbtp` (`suggest` is pure, so it
+/// cannot read the session's setting).
+pub const TRUE_PEAK_CEILING_DB: f64 = DEFAULT_TRUE_PEAK_DBTP as f64;
+
+/// The true-peak fix's lookahead, ms (Dynamics allows 0 to 10).
+pub const LIMITER_LOOKAHEAD_MS: f64 = 5.0;
 
 /// A fix a finding suggests.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,10 +80,12 @@ pub enum Operation {
     Effect { id: &'static str, settings: Vec<(&'static str, f64)> },
     /// Delete the range.
     Delete,
+    /// Run DeClipper with these settings (`declip::Params`).
+    DeClip { threshold_db: f64, min_run: u32 },
 }
 
-/// The fix for `finding`, or `None` when no existing tool answers it (clipping, true peak), when
-/// its range is empty, or when its level is outside what the tool accepts.
+/// The fix for `finding`, or `None` when its range is empty, its channel is past the mask, or its
+/// level is outside what the tool accepts.
 pub fn suggest(finding: &Finding) -> Option<Fix> {
     if finding.start >= finding.end {
         return None;
@@ -104,7 +122,25 @@ pub fn suggest(finding: &Finding) -> Option<Fix> {
             Operation::Effect { id: "high_pass", settings: vec![("cutoff", PLOSIVE_CUTOFF_HZ), ("slope", PLOSIVE_SLOPE_CHOICE)] },
         ),
         Kind::DcOffset => ("Remove DC Offset", Operation::Effect { id: "dc_offset", settings: Vec::new() }),
-        Kind::Clipping | Kind::TruePeak => return None,
+        Kind::Clipping => {
+            let d = declip::Params::default();
+            (declip::LABEL, Operation::DeClip { threshold_db: d.threshold_db, min_run: d.min_run })
+        }
+        Kind::TruePeak => (
+            "Limiter",
+            Operation::Effect {
+                id: "dynamics",
+                settings: vec![
+                    ("comp_on", 0.0),
+                    ("expand_on", 0.0),
+                    ("limit_on", 1.0),
+                    ("comp_ratio", 1.0),
+                    ("expand_ratio", 1.0),
+                    ("limit_db", TRUE_PEAK_CEILING_DB),
+                    ("lookahead_ms", LIMITER_LOOKAHEAD_MS),
+                ],
+            },
+        ),
     };
     Some(Fix { label, range: finding.start..finding.end, channels, operation })
 }
@@ -134,9 +170,69 @@ pub fn apply(doc: &DocState, fix: &Fix, crossfades: Crossfades, cancel: &AtomicB
             if *id == "noise_reduction" {
                 capture_print_for(doc, fix, cancel)?;
             }
+            let delay =
+                descs.iter().position(|p| p.id == "lookahead_ms").map_or(0, |i| (params[i] * f64::from(doc.sample_rate()) / 1000.0).round() as u64);
+            if delay > 0 {
+                return apply_with_lookahead(effect, &params, doc, fix.range.clone(), channels, crossfades, cancel, delay);
+            }
             effects::apply(effect, &params, doc, fix.range.clone(), channels, crossfades, cancel)
         }
+        Operation::DeClip { threshold_db, min_run } => {
+            let params = declip::Params { threshold_db: *threshold_db, min_run: *min_run };
+            params.validate().map_err(EditError::Unsupported)?;
+            Ok(declip::declip(doc, fix.range.clone(), channels, &params, crossfades, cancel)?.edit)
+        }
     }
+}
+
+/// Run a stateful `effect` that delays its audio by `delay` frames, so the range comes out aligned.
+/// The edit covers exactly `range`; `delay` frames before the run's output starts are fed from the
+/// range start and their (silent) output dropped, and the `delay` frames past the range end are read
+/// from the document (zeros past its end) and their output lost. Nothing outside `range` changes.
+#[allow(clippy::too_many_arguments)]
+fn apply_with_lookahead(
+    effect: &dyn effects::Effect,
+    params: &[f64],
+    doc: &DocState,
+    range: Range<u64>,
+    channels: edit::ChannelMask,
+    crossfades: Crossfades,
+    cancel: &AtomicBool,
+    delay: u64,
+) -> Result<Edit, EditError> {
+    let active = channels.active(doc.channel_count());
+    let ctx = RunContext { doc, range: range.clone(), channels: active.clone(), sample_rate: doc.sample_rate() };
+    let mut run = effect
+        .begin(params, &ctx)
+        .map_err(EditError::Io)?
+        .ok_or_else(|| EditError::Unsupported(format!("{} keeps no state to align", effect.name())))?;
+    let len = doc.len_frames();
+    let mut fed = range.start;
+    let mut feed = |n: usize, out: &mut [&mut [f32]]| -> std::io::Result<()> {
+        let mut input = vec![vec![0.0f32; n]; active.len()];
+        for (buf, &c) in input.iter_mut().zip(&active) {
+            if fed < len {
+                let want = (len - fed).min(n as u64) as usize;
+                doc.read(c, fed, &mut buf[..want]).map_err(|e| std::io::Error::other(format!("{e:?}")))?;
+            }
+        }
+        let ins: Vec<&[f32]> = input.iter().map(Vec::as_slice).collect();
+        run.process(fed.min(len.saturating_sub(1)), &ins, out)?;
+        fed += n as u64;
+        Ok(())
+    };
+    let n = delay as usize;
+    let mut sink = vec![vec![0.0f32; n]; active.len()];
+    let mut sinks: Vec<&mut [f32]> = sink.iter_mut().map(Vec::as_mut_slice).collect();
+    let mut warmed = false;
+    edit::replace_range(doc, range.clone(), channels, effect.name(), crossfades, cancel, |_, input, output| {
+        if !warmed {
+            feed(n, &mut sinks)?;
+            warmed = true;
+        }
+        let _ = input;
+        feed(output.first().map_or(0, |o| o.len()), output)
+    })
 }
 
 /// Frames read per call while scanning for the quietest window: keeps the read buffer small.
@@ -271,8 +367,26 @@ mod tests {
         assert_eq!(operation_of(&dc), effect("dc_offset", Vec::new()));
 
         let clipping = finding(Kind::Clipping, Some(0), 0, 480_000, 1.0);
-        assert_eq!(suggest(&clipping), None);
-        assert_eq!(operation_of(&finding(Kind::TruePeak, Some(0), 0, 480_000, 0.5)), None);
+        assert_eq!(operation_of(&clipping), Some(Operation::DeClip { threshold_db: -0.1, min_run: 3 }));
+        assert_eq!(suggest(&clipping).map(|f| (f.label, f.channels)), Some(("DeClipper", 0b1)));
+
+        let over = finding(Kind::TruePeak, Some(1), 0, 480_000, 0.5);
+        assert_eq!(
+            operation_of(&over),
+            effect(
+                "dynamics",
+                vec![
+                    ("comp_on", 0.0),
+                    ("expand_on", 0.0),
+                    ("limit_on", 1.0),
+                    ("comp_ratio", 1.0),
+                    ("expand_ratio", 1.0),
+                    ("limit_db", -1.0),
+                    ("lookahead_ms", 5.0)
+                ]
+            )
+        );
+        assert_eq!(suggest(&over).map(|f| (f.label, f.channels)), Some(("Limiter", 0b10)));
     }
 
     #[test]

@@ -154,27 +154,45 @@ fn every_fault() -> (Vec<f32>, Vec<f32>, [(u64, u64); 7]) {
 fn each_fix_is_one_step_and_undo_is_bit_identical() {
     let dir = TempDir::new("apply");
     let s = store(&dir);
-    for kind in [Kind::LoudnessDrift, Kind::DeadAir, Kind::Plosive, Kind::DcOffset] {
+    for kind in [Kind::LoudnessDrift, Kind::DeadAir, Kind::Plosive, Kind::DcOffset, Kind::TruePeak, Kind::Clipping] {
         let (ch0, ch1, _) = every_fault();
         let doc = doc_from(&s, &[ch0, ch1]);
         let original = content(&doc);
         let mut history = History::new(doc, u64::MAX);
 
         let report = check::scan_doc(history.current(), &AtomicBool::new(false), &mut |_| {}).unwrap().expect("scan gives a report");
-        let findings = of_kind(&report, kind);
+        let mut findings = of_kind(&report, kind);
+        if kind == Kind::TruePeak {
+            // The planted clip (ch 0, 3 s) is a full-scale plateau and is also a true-peak over;
+            // the planted true peak is the one on channel 1.
+            findings.retain(|f| f.channel == Some(1));
+        }
         assert_eq!(findings.len(), 1, "{kind:?}: {findings:?}");
         let finding = findings[0];
         let fix = check::fix::suggest(&finding).expect("the finding suggests a fix");
-        assert!(check::fix::suggest(&finding).is_some());
 
         let before = history.steps().len();
         let edit = check::fix::apply(history.current(), &fix, Crossfades::NONE, &AtomicBool::new(false))
             .unwrap_or_else(|e| panic!("{kind:?}: apply failed: {e}"));
         history.push_edit(edit);
         assert_eq!(history.steps().len(), before + 1, "{kind:?}: one History step");
+        if kind != Kind::DeadAir {
+            assert_eq!(history.current().len_frames(), original[0].len() as u64, "{kind:?}: document length unchanged");
+        }
+        if kind == Kind::TruePeak {
+            // No frame outside the finding's own range may change (none silenced, none lost).
+            let after = content(history.current());
+            let (start, end) = (finding.start as usize, finding.end as usize);
+            for (c, (got, want)) in after.iter().zip(original.iter()).enumerate() {
+                for i in (0..start).chain(end..want.len()) {
+                    assert_eq!(got[i].to_bits(), want[i].to_bits(), "TruePeak: channel {c} frame {i} outside the finding changed");
+                }
+            }
+        }
 
         let rescan = check::scan_doc(history.current(), &AtomicBool::new(false), &mut |_| {}).unwrap().expect("rescan gives a report");
-        assert!(of_kind(&rescan, kind).is_empty(), "{kind:?} remains after its fix: {:?}", of_kind(&rescan, kind));
+        let left: Vec<_> = of_kind(&rescan, kind).into_iter().filter(|f| kind != Kind::TruePeak || f.channel == Some(1)).collect();
+        assert!(left.is_empty(), "{kind:?} remains after its fix: {left:?}");
 
         assert!(history.undo().is_some(), "{kind:?}: undo");
         assert_same_bits(history.current(), &original, &format!("{kind:?}"));
