@@ -208,6 +208,9 @@ struct Shared {
     state: Mutex<Playback>,
     /// Set by the stream's error callback (the device went away, for example).
     failed: AtomicBool,
+    /// Stream errors reported by the audio backend's error callback (incremented lock-free so the
+    /// callback never logs or allocates).
+    stream_errors: AtomicU64,
     /// The peaks of what is sent, for the Levels panel (lock-free; see `wavcraft_core::levels`).
     levels: LevelTap,
     /// A new Effects Rack for the callback to pick up (f31): the UI builds it (all memory
@@ -248,6 +251,7 @@ struct Shared {
 }
 
 impl Shared {
+    /// Create an idle shared playback state with an empty read-ahead ring.
     fn new() -> Shared {
         Shared {
             ring: (0..RING_FRAMES * RING_CHANNELS).map(|_| AtomicU32::new(0)).collect(),
@@ -262,6 +266,7 @@ impl Shared {
             resampler: Mutex::new(None),
             state: Mutex::new(Playback::default()),
             failed: AtomicBool::new(false),
+            stream_errors: AtomicU64::new(0),
             levels: LevelTap::default(),
             rack_mailbox: Mutex::new(None),
             rack_new: AtomicBool::new(false),
@@ -670,6 +675,11 @@ impl Player {
         self.shared.failed.load(Ordering::Relaxed)
     }
 
+    /// How many errors the audio output stream's error callback has reported since start-up.
+    pub fn stream_errors(&self) -> u64 {
+        self.shared.stream_errors.load(Ordering::Relaxed)
+    }
+
     /// Set the metronome and the document's tempo it follows. Takes effect at once, also while playing.
     pub fn set_metronome(&self, metronome: Metronome, tempo: Tempo) {
         *self.metronome.lock().unwrap_or_else(|e| e.into_inner()) = metronome;
@@ -777,6 +787,10 @@ impl Player {
         let failed_while_playing = self.failed() && self.is_playing();
         if !changed && !failed_while_playing {
             return false;
+        }
+        if failed_while_playing {
+            let errors = self.stream_errors();
+            log::warn!(target: "wavcraft", "audio output stream reported {errors} error(s); reopening");
         }
         self.reopen();
         self.reopens.fetch_add(1, Ordering::Relaxed);
@@ -1266,6 +1280,8 @@ fn open_stream(shared: &Arc<Shared>, wanted: &OutputChoice) -> Result<Opened, St
     Ok(Opened { stream, device: name, host: host_name, buffer, range, channels, rate, follows_default })
 }
 
+/// Build a cpal output stream for `device` and `config` with non-blocking audio and error
+/// callbacks (neither callback logs or allocates).
 fn build<T>(device: &cpal::Device, config: &cpal::StreamConfig, shared: &Arc<Shared>) -> Result<cpal::Stream, String>
 where
     T: cpal::SizedSample + cpal::FromSample<f32>,
@@ -1280,9 +1296,10 @@ where
         .build_output_stream(
             *config,
             move |out: &mut [T], _: &cpal::OutputCallbackInfo| device_callback(&shared, out, channels, device_rate, &mut rack),
-            move |err| {
-                log::warn!("audio output: {err}");
+            move |_err| {
                 // The play is kept: `maintain` reopens the output and it goes on (f48).
+                // Never log or allocate on the audio error callback.
+                on_error.stream_errors.fetch_add(1, Ordering::Relaxed);
                 on_error.failed.store(true, Ordering::Relaxed);
             },
             None,
@@ -1307,24 +1324,26 @@ where
     record_output_levels(shared, out, channels);
 }
 
-/// Record peaks from the first two device channels; a mono device feeds both meters.
+/// Record peaks and energy from the first two device channels into `shared.levels` (a mono device
+/// feeds both meters). Ignores incomplete trailing frames and returns early when `channels == 0`.
 fn record_output_levels<T: cpal::Sample + cpal::FromSample<f32>>(shared: &Shared, out: &[T], channels: usize)
 where
     f32: cpal::FromSample<T>,
 {
+    if channels == 0 {
+        return;
+    }
     let mut peak = [0.0f32; 2];
     let mut sum = [0.0f64; 2];
     let mut frames = 0u32;
-    if channels > 0 {
-        for frame in out.chunks(channels) {
-            let left = f32::from_sample(frame[0]);
-            let right = if channels > 1 { f32::from_sample(frame[1]) } else { left };
-            peak[0] = peak[0].max(left.abs());
-            peak[1] = peak[1].max(right.abs());
-            sum[0] += f64::from(left) * f64::from(left);
-            sum[1] += f64::from(right) * f64::from(right);
-            frames = frames.saturating_add(1);
-        }
+    for frame in out.chunks_exact(channels) {
+        let left = f32::from_sample(frame[0]);
+        let right = if channels > 1 { f32::from_sample(frame[1]) } else { left };
+        peak[0] = peak[0].max(left.abs());
+        peak[1] = peak[1].max(right.abs());
+        sum[0] += f64::from(left) * f64::from(left);
+        sum[1] += f64::from(right) * f64::from(right);
+        frames = frames.saturating_add(1);
     }
     shared.levels.record(0, peak[0]);
     shared.levels.record(1, peak[1]);
@@ -1364,12 +1383,16 @@ fn take_rack_reset(shared: &Shared, rack: &mut Option<Box<RackProcessor>>) -> bo
 }
 
 /// Run the rack over one device buffer in place, in chunks of at most [`MAX_BLOCK`] frames. No
-/// allocation: the rack's own buffers hold each chunk. Channels beyond the rack's are untouched.
+/// allocation: the rack's own buffers hold each chunk. Channels beyond the rack's are untouched,
+/// and `channels == 0` returns early.
 fn run_rack<T>(rack: &mut RackProcessor, out: &mut [T], channels: usize)
 where
     T: cpal::Sample + cpal::FromSample<f32>,
     f32: cpal::FromSample<T>,
 {
+    if channels == 0 {
+        return;
+    }
     let rack_channels = rack.channels().min(channels);
     for chunk in out.chunks_mut(channels * MAX_BLOCK) {
         let n = chunk.len() / channels;
@@ -1435,6 +1458,9 @@ where
     }
 }
 
+/// Fill one device buffer from the read-ahead ring and commit the advanced playhead if the
+/// generation is still current. Runs on the audio thread using `try_lock` only; returns early
+/// with silence when `channels == 0` or `device_rate` is non-positive or non-finite.
 fn render_with<T: cpal::Sample + cpal::FromSample<f32>, F: FnOnce(), G: FnOnce()>(
     shared: &Shared,
     out: &mut [T],
@@ -1447,6 +1473,10 @@ where
     f32: cpal::FromSample<T>,
 {
     let silence = T::from_sample(0.0f32);
+    if channels == 0 || !device_rate.is_finite() || device_rate <= 0.0 {
+        out.iter_mut().for_each(|s| *s = silence);
+        return false;
+    }
     let Ok(state) = shared.state.try_lock() else {
         out.iter_mut().for_each(|s| *s = silence);
         return false;
@@ -1522,7 +1552,7 @@ where
         }
         let i = pos as u64;
         // This frame and the next, or what the kernel reaches (unless the play ends first), must be in the ring.
-        let need = (i + 2 + reach).min(last);
+        let need = i.saturating_add(2).saturating_add(reach).min(last);
         if filled < need {
             filled = shared.filled_to.load(Ordering::Acquire);
             if filled < need {
@@ -1544,7 +1574,7 @@ where
                 return gain * r.sample_with(pos, |k| if k < origin as i64 || k >= last_k { 0.0 } else { sample(k as u64, c) });
             }
             let a = sample(i, c);
-            let b = if i + 1 < last { sample(i + 1, c) } else { a };
+            let b = if i.saturating_add(1) < last { sample(i.saturating_add(1), c) } else { a };
             gain * (a + (b - a) * frac)
         };
         if !map.is_default() {
@@ -2652,6 +2682,80 @@ mod tests {
         p.stop();
         assert!(!p.is_playing());
         assert!(!p.resume(), "nothing to resume after a stop");
+    }
+
+    #[test]
+    fn record_output_levels_guards_zero_channels_and_partial_trailing_frames() {
+        let shared = Shared::new();
+        record_output_levels(&shared, &[0.5f32, -0.75], 0);
+        assert_eq!(shared.levels.take(), [0.0, 0.0]);
+        assert_eq!(shared.levels.take_energy(), [(0.0, 0), (0.0, 0)]);
+
+        // Three samples on a stereo buffer: one full frame plus a trailing partial sample that must not panic.
+        record_output_levels(&shared, &[0.25f32, -0.5, 0.9], 2);
+        assert_eq!(shared.levels.take(), [0.25, 0.5]);
+        let energy = shared.levels.take_energy();
+        assert_eq!(energy[0].1, 1);
+        assert_eq!(energy[1].1, 1);
+
+        // Fewer samples than one full frame: ignored cleanly.
+        record_output_levels(&shared, &[0.9f32], 2);
+        assert_eq!(shared.levels.take(), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn run_rack_and_render_with_return_early_on_zero_channels() {
+        let cfg = rack_of(&[("invert", None)]);
+        let mut rack = RackProcessor::new(&cfg, 2, 48_000).unwrap();
+        let mut rack_out = vec![0.25f32, -0.5];
+        run_rack(&mut rack, &mut rack_out, 0);
+        assert_eq!(rack_out, [0.25, -0.5]);
+
+        let state = doc_of(AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.5; 1000]] });
+        let shared = shared_with(&state);
+        play(&shared, &state, 0.0, 1000.0);
+        let mut out = vec![0.5f32; 8];
+        assert!(!render_with(&shared, &mut out, 0, 48_000.0, || {}, || {}));
+        assert!(out.iter().all(|v| *v == 0.0));
+        assert_eq!(playback(&shared).pos, 0.0);
+    }
+
+    #[test]
+    fn render_with_guards_invalid_device_rate() {
+        let state = doc_of(AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.5; 1000]] });
+        let shared = shared_with(&state);
+        play(&shared, &state, 0.0, 1000.0);
+        for bad_rate in [0.0, -48_000.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let mut out = vec![0.75f32; 16];
+            assert!(!render_with(&shared, &mut out, 2, bad_rate, || {}, || {}));
+            assert!(out.iter().all(|v| *v == 0.0), "invalid device_rate {bad_rate} must output silence");
+            assert_eq!(playback(&shared).pos, 0.0, "position must not advance for invalid device_rate {bad_rate}");
+        }
+    }
+
+    #[test]
+    fn render_with_handles_u64_max_index_math_without_overflow() {
+        let state = doc_of(AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.5; 64]] });
+        let shared = shared_with(&state);
+        {
+            let mut st = shared.state.lock().unwrap();
+            st.generation = 1;
+            st.playing = true;
+            st.pos = u64::MAX as f64;
+            st.end = f64::INFINITY;
+            st.speed = 1.0;
+        }
+        shared.ready_generation.store(1, Ordering::Release);
+        shared.filled_to.store(u64::MAX, Ordering::Release);
+
+        let mut out = vec![0.0f32; 8];
+        assert!(render_with(&shared, &mut out, 2, 48_000.0, || {}, || {}));
+        assert_eq!(shared.underruns.load(Ordering::Relaxed), 0);
+
+        // Underrun path at u64::MAX must also avoid overflow.
+        shared.filled_to.store(u64::MAX - 1, Ordering::Release);
+        assert!(render_with(&shared, &mut out, 2, 48_000.0, || {}, || {}));
+        assert_eq!(shared.underruns.load(Ordering::Relaxed), 1);
     }
 }
 
