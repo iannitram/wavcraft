@@ -40,24 +40,30 @@ const PARAMS: [ParamDesc; 7] = [
 ];
 
 impl Effect for AnalogDelay {
+    /// Return the stable effect identifier (`"analog_delay"`).
     fn id(&self) -> &'static str {
         "analog_delay"
     }
+    /// Return the display name (`"Analog Delay"`).
     fn name(&self) -> &'static str {
         "Analog Delay"
     }
+    /// Return the mode, dry/wet, delay, feedback, trash, and spread parameter descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         &PARAMS
     }
+    /// Start an offline analog delay run for the selection's channel count and sample rate.
     fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(AnalogRun::new(p, ctx.channels.len(), ctx.sample_rate))))
     }
+    /// Create a real-time Effects Rack analog delay stream.
     fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         if p.len() != PARAMS.len() {
             return Ok(None);
         }
         Ok(Some(Box::new(AnalogRun::new(p, channels, rate))))
     }
+    /// Reject stateless processing because analog delay maintains delay-line and filter state.
     fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Analog Delay runs through Effect::begin"))
     }
@@ -74,6 +80,7 @@ pub fn drive(trash: f64, mode: usize) -> f64 {
 fn clip(x: f32, g: f32) -> f32 {
     let gx = g * x;
     let q = gx * gx;
+    // p=4 algebraic soft clipper x / (1 + (g*x)^4)^(1/4): flat near zero and bounded by +/-1/g.
     x / (1.0 + q * q).sqrt().sqrt()
 }
 
@@ -111,6 +118,7 @@ struct AnalogRun {
 }
 
 impl AnalogRun {
+    /// Allocate per-channel circular delay lines and mode-specific tone-shaping biquads.
     fn new(p: &[f64], channels: usize, rate: u32) -> AnalogRun {
         let get = |i: usize, d: f64| p.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d);
         let mode = get(MODE, 0.0).round().clamp(0.0, 2.0) as usize;
@@ -127,6 +135,7 @@ impl AnalogRun {
         }
     }
 
+    /// Step each channel's delay tap, feedback tone filter, soft clipper, and stereo M/S spread.
     fn run_into(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         let frames = input.first().map_or(0, |c| c.len());
         let n = input.len().min(output.len()).min(self.chans.len());
@@ -142,6 +151,7 @@ impl AnalogRun {
             }
             if n == 2 {
                 let (l, r) = (self.echo[0], self.echo[1]);
+                // Mid/side decomposition scales stereo echo width (0 = mono, 1 = original, 2 = double side).
                 let (mid, side) = ((l + r) * 0.5, (l - r) * 0.5 * self.side);
                 self.echo[0] = mid + side;
                 self.echo[1] = mid - side;
@@ -154,6 +164,7 @@ impl AnalogRun {
 }
 
 impl Run for AnalogRun {
+    /// Process one offline chunk through the analog delay lines.
     fn process(&mut self, _first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         self.run_into(input, output);
         Ok(())
@@ -161,9 +172,11 @@ impl Run for AnalogRun {
 }
 
 impl EffectStream for AnalogRun {
+    /// Process one live Effects Rack audio block without allocating.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         self.run_into(input, output);
     }
+    /// Zero all delay lines, reset biquad filter states, and clear the stereo echo scratch buffer.
     fn reset(&mut self) {
         for ch in &mut self.chans {
             ch.line.iter_mut().for_each(|v| *v = 0.0);

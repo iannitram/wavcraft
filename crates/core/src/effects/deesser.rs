@@ -34,6 +34,7 @@ struct Hosted {
 }
 
 impl Hosted {
+    /// Instantiate and configure a `soundcraft-dsp` plugin with pre-sized channel scratch buffers.
     fn new(id: &str, rate: u32, channels: usize, settings: &[(&str, f64)]) -> Option<Hosted> {
         let mut plugin = soundcraft_dsp::create(id)?;
         plugin.prepare(rate as f32, 65_536, channels);
@@ -43,6 +44,7 @@ impl Hosted {
         Some(Hosted { plugin, bufs: vec![Vec::new(); channels] })
     }
 
+    /// Copy channel slices into the plugin's owned buffers, run it in place, and copy results back.
     fn run(&mut self, io: &mut [&mut [f32]]) {
         let n = io.first().map_or(0, |b| b.len());
         for (b, src) in self.bufs.iter_mut().zip(io.iter()) {
@@ -92,6 +94,7 @@ struct Proc {
 }
 
 impl InnerProc {
+    /// Process `io` in place using either the multiband dynamic shelf or broadband high-pass detector.
     fn run(&mut self, io: &mut [&mut [f32]]) {
         match self {
             InnerProc::Multiband(host) => host.run(io),
@@ -102,11 +105,13 @@ impl InnerProc {
                     for (b, f) in io.iter().zip(hp.iter_mut()) {
                         level = level.max(f.process_sample(b[i]).abs());
                     }
+                    // One-pole peak follower: fast attack (0.5 ms) catches sibilant transients, slower release (60 ms) avoids pumping.
                     let c = if level > *env { *att } else { *rel };
                     *env = level + (*env - level) * c;
                     if !env.is_finite() {
                         *env = 0.0;
                     }
+                    // 1:inf excess above threshold, capped at the configured maximum reduction amount.
                     let gr = (gain_to_db(*env) - *thr).clamp(0.0, *amount);
                     let g = db_to_gain(-gr);
                     for b in io.iter_mut() {
@@ -117,6 +122,7 @@ impl InnerProc {
         }
     }
 
+    /// Clear plugin or biquad filter state and zero the broadband detector envelope.
     fn reset(&mut self) {
         match self {
             InnerProc::Multiband(host) => {
@@ -137,6 +143,7 @@ impl InnerProc {
 }
 
 impl Proc {
+    /// Construct a multiband or broadband de-esser processor from parameter slice `p`.
     fn new(p: &[f64], rate: u32, channels: usize) -> Option<Proc> {
         let inner = if p[3] < 0.5 {
             InnerProc::Multiband(Hosted::new("de_esser", rate, channels, &[("freq", band_edge(p)), ("threshold", p[1]), ("range", p[2])])?)
@@ -167,6 +174,7 @@ impl Proc {
 }
 
 impl Run for Proc {
+    /// Process one offline chunk through the stateful de-esser.
     fn process(&mut self, _first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         self.run_into(input, output);
         Ok(())
@@ -174,36 +182,45 @@ impl Run for Proc {
 }
 
 impl EffectStream for Proc {
+    /// Process one live Effects Rack audio block.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         self.run_into(input, output);
     }
 
+    /// Reset the inner de-esser filters and detector envelope.
     fn reset(&mut self) {
         self.inner.reset();
     }
 }
 
+/// Build the I/O error returned when the hosted `soundcraft-dsp` de-esser plugin is missing.
 fn unavailable() -> io::Error {
     io::Error::other("the de-esser plugin is not available in this build")
 }
 
 impl Effect for DeEsser {
+    /// Return the stable effect identifier (`"deesser"`).
     fn id(&self) -> &'static str {
         "deesser"
     }
+    /// Return the display name (`"DeEsser"`).
     fn name(&self) -> &'static str {
         "DeEsser"
     }
+    /// Return the frequency, threshold, amount, mode, bandwidth, and listen parameter descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         DEESS
     }
+    /// Start an offline de-esser run configured for `ctx`'s sample rate and channel count.
     fn begin(&self, params: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         let run = Proc::new(params, ctx.sample_rate, ctx.channels.len()).ok_or_else(unavailable)?;
         Ok(Some(Box::new(run)))
     }
+    /// Reject stateless processing because the de-esser preserves filter and envelope state.
     fn process(&self, _: &[f64], _: u64, _: &[&[f32]], _: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "the de-esser keeps state between chunks and runs only through begin"))
     }
+    /// Create a real-time Effects Rack de-esser stream, failing explicitly if multiband is unavailable.
     fn stream(&self, params: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         DeEsser::stream_with(params, channels, rate, |settings| Hosted::new("de_esser", rate, channels, settings))
     }

@@ -77,6 +77,7 @@ struct Chains {
 }
 
 impl Chains {
+    /// Build one independent biquad chain per channel using `design`.
     fn new(channels: usize, design: impl Fn() -> Vec<Biquad>) -> Chains {
         Chains { chains: (0..channels).map(|_| design()).collect() }
     }
@@ -93,6 +94,7 @@ impl Chains {
 }
 
 impl Run for Chains {
+    /// Process one offline chunk through each channel's biquad cascade.
     fn process(&mut self, _first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         self.run_into(input, output);
         Ok(())
@@ -100,10 +102,12 @@ impl Run for Chains {
 }
 
 impl EffectStream for Chains {
+    /// Process one live Effects Rack audio block through each channel's biquad cascade.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         self.run_into(input, output);
     }
 
+    /// Clear delay memory in every biquad section across all channels.
     fn reset(&mut self) {
         for chain in self.chains.iter_mut() {
             for section in chain.iter_mut() {
@@ -126,18 +130,22 @@ struct Biquad64 {
 }
 
 impl Biquad64 {
+    /// Promote single-precision RBJ biquad coefficients to a zero-initialized `f64` section.
     fn from_coeffs(c: Coeffs) -> Self {
         Self { b0: f64::from(c.b0), b1: f64::from(c.b1), b2: f64::from(c.b2), a1: f64::from(c.a1), a2: f64::from(c.a2), z1: 0.0, z2: 0.0 }
     }
 
+    /// Zero the transposed Direct Form II delay registers `z1` and `z2`.
     fn reset(&mut self) {
         self.z1 = 0.0;
         self.z2 = 0.0;
     }
 
+    /// Filter `samples` in place using `f64` transposed Direct Form II arithmetic, resetting on non-finite output.
     fn process_block(&mut self, samples: &mut [f32]) {
         for s in samples.iter_mut() {
             let x = f64::from(*s);
+            // Transposed Direct Form II in f64 lowers quantization noise floor for Ultra-Quiet mode.
             let y = self.b0 * x + self.z1;
             self.z1 = self.b1 * x - self.a1 * y + self.z2;
             self.z2 = self.b2 * x - self.a2 * y;
@@ -161,6 +169,7 @@ struct ParametricRun {
 }
 
 impl ParametricRun {
+    /// Build a parametric EQ runner with either `f32` or `f64` (Ultra-Quiet) per-channel biquad chains.
     fn new(params: &[f64], channels: usize, sr: f32) -> Self {
         let power = param_or(params, peq::POWER, 1.0) >= 0.5;
         if !power {
@@ -179,6 +188,7 @@ impl ParametricRun {
         }
     }
 
+    /// Copy `input` to `output`, run the active biquad chains (or bypass), and apply master output gain.
     fn run_into(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         if self.bypass {
             for (i, o) in input.iter().zip(output.iter_mut()) {
@@ -213,6 +223,7 @@ impl ParametricRun {
 }
 
 impl Run for ParametricRun {
+    /// Process one offline chunk through the parametric EQ runner.
     fn process(&mut self, _first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         self.run_into(input, output);
         Ok(())
@@ -220,10 +231,12 @@ impl Run for ParametricRun {
 }
 
 impl EffectStream for ParametricRun {
+    /// Process one live Effects Rack audio block without allocating.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         self.run_into(input, output);
     }
 
+    /// Reset delay state across both `f32` and `f64` biquad chains.
     fn reset(&mut self) {
         for chain in self.chains_f32.iter_mut() {
             for section in chain.iter_mut() {
@@ -238,10 +251,12 @@ impl EffectStream for ParametricRun {
     }
 }
 
+/// Extract the document sample rate as `f32` for biquad coefficient design.
 fn rate(ctx: &RunContext) -> f32 {
     ctx.sample_rate as f32
 }
 
+/// Read finite parameter `idx` from `params`, returning `fallback` when missing or non-finite.
 fn param_or(params: &[f64], idx: usize, fallback: f64) -> f64 {
     params.get(idx).copied().filter(|v| v.is_finite()).unwrap_or(fallback)
 }
@@ -268,6 +283,7 @@ fn design_pass_sections(high: bool, cutoff: f32, slope_idx: usize, sr: f32, out:
     }
     let pairs = order / 2;
     for k in 0..pairs {
+        // Butterworth pole angles on the unit semicircle give Q_k = 1 / (2 sin(theta_k)) for maximally flat passband.
         let theta = PI * (2 * k + 1) as f64 / (2 * order) as f64;
         let q = (1.0 / (2.0 * theta.sin())) as f32;
         out.push(Coeffs::design(k2, cutoff, q, 0.0, sr));
@@ -416,12 +432,15 @@ pub fn parametric_eq_factory_presets() -> Vec<(&'static str, Vec<f64>)> {
 pub struct ParametricEq;
 
 impl Effect for ParametricEq {
+    /// Return the stable effect identifier (`"parametric_eq"`).
     fn id(&self) -> &'static str {
         "parametric_eq"
     }
+    /// Return the display name (`"Parametric EQ"`).
     fn name(&self) -> &'static str {
         "Parametric EQ"
     }
+    /// Return the 32-parameter descriptor table for shelves, five bells, pass filters, and EQ options.
     fn parameters(&self) -> &'static [ParamDesc] {
         const P: &[ParamDesc] = &[
             ParamDesc::frequency("low_freq", "Low shelf frequency", 20.0, 20000.0, 40.0),
@@ -459,15 +478,18 @@ impl Effect for ParametricEq {
         ];
         P
     }
+    /// Start an offline Parametric EQ run for `ctx`'s channel count and sample rate.
     fn begin(&self, params: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(ParametricRun::new(params, ctx.channels.len(), rate(ctx)))))
     }
+    /// Create a real-time Effects Rack Parametric EQ stream (accepting current 32-param or legacy 10-param layouts).
     fn stream(&self, params: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         if params.len() != peq::COUNT && params.len() != 10 {
             return Ok(None);
         }
         Ok(Some(Box::new(ParametricRun::new(params, channels, rate as f32))))
     }
+    /// Reject stateless processing because biquad filters require sample rate and cross-chunk state.
     fn process(&self, _params: &[f64], _first_frame: u64, _input: &[&[f32]], _output: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "Parametric Equalizer needs the sample rate: run it through effects::apply"))
     }
@@ -475,11 +497,13 @@ impl Effect for ParametricEq {
 
 const SLOPES: &[&str] = &["12", "24"];
 
+/// Design a 12 dB/oct (2nd-order) or 24 dB/oct (4th-order) Butterworth cut-filter chain.
 fn cut_chain(kind: FilterType, cutoff: f64, slope: f64, sr: f32) -> Vec<Biquad> {
     let qs: &[f32] = if slope >= 1.0 { &BUTTERWORTH_4 } else { &[BUTTERWORTH_2] };
     qs.iter().map(|&q| Biquad::design(kind, cutoff as f32, q, 0.0, sr)).collect()
 }
 
+/// Instantiate per-channel Butterworth cut-filter chains from cutoff and slope parameters.
 fn cut_chains(kind: FilterType, params: &[f64], channels: usize, sr: f32) -> Chains {
     let (cutoff, slope) = (params[0], params[1]);
     Chains::new(channels, move || cut_chain(kind, cutoff, slope, sr))
@@ -489,26 +513,32 @@ fn cut_chains(kind: FilterType, params: &[f64], channels: usize, sr: f32) -> Cha
 pub struct HighPass;
 
 impl Effect for HighPass {
+    /// Return the stable effect identifier (`"high_pass"`).
     fn id(&self) -> &'static str {
         "high_pass"
     }
+    /// Return the display name (`"High-Pass Filter"`).
     fn name(&self) -> &'static str {
         "High-Pass Filter"
     }
+    /// Return the cutoff frequency and 12/24 dB/oct slope parameter descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         const P: &[ParamDesc] =
             &[ParamDesc::frequency("cutoff", "Cutoff", 20.0, 20000.0, 80.0), ParamDesc::choice("slope", "Slope (dB/oct)", SLOPES, 0)];
         P
     }
+    /// Start an offline High-Pass Filter run.
     fn begin(&self, params: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(cut_chains(FilterType::HighPass, params, ctx.channels.len(), rate(ctx)))))
     }
+    /// Create a real-time Effects Rack High-Pass Filter stream.
     fn stream(&self, params: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         if params.len() != 2 {
             return Ok(None);
         }
         Ok(Some(Box::new(cut_chains(FilterType::HighPass, params, channels, rate as f32))))
     }
+    /// Reject stateless processing because the high-pass filter requires sample rate and biquad state.
     fn process(&self, _params: &[f64], _first_frame: u64, _input: &[&[f32]], _output: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "High-Pass Filter needs the sample rate: run it through effects::apply"))
     }
@@ -518,26 +548,32 @@ impl Effect for HighPass {
 pub struct LowPass;
 
 impl Effect for LowPass {
+    /// Return the stable effect identifier (`"low_pass"`).
     fn id(&self) -> &'static str {
         "low_pass"
     }
+    /// Return the display name (`"Low-Pass Filter"`).
     fn name(&self) -> &'static str {
         "Low-Pass Filter"
     }
+    /// Return the cutoff frequency and 12/24 dB/oct slope parameter descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         const P: &[ParamDesc] =
             &[ParamDesc::frequency("cutoff", "Cutoff", 20.0, 20000.0, 12000.0), ParamDesc::choice("slope", "Slope (dB/oct)", SLOPES, 0)];
         P
     }
+    /// Start an offline Low-Pass Filter run.
     fn begin(&self, params: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(cut_chains(FilterType::LowPass, params, ctx.channels.len(), rate(ctx)))))
     }
+    /// Create a real-time Effects Rack Low-Pass Filter stream.
     fn stream(&self, params: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         if params.len() != 2 {
             return Ok(None);
         }
         Ok(Some(Box::new(cut_chains(FilterType::LowPass, params, channels, rate as f32))))
     }
+    /// Reject stateless processing because the low-pass filter requires sample rate and biquad state.
     fn process(&self, _params: &[f64], _first_frame: u64, _input: &[&[f32]], _output: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "Low-Pass Filter needs the sample rate: run it through effects::apply"))
     }
@@ -582,6 +618,7 @@ pub fn notch_response_db(params: &[f64], freq_hz: f64, sample_rate: f64) -> f64 
     notch_coeffs(params, sr).iter().map(|c| f64::from(c.magnitude_db(freq_hz as f32, sr))).sum()
 }
 
+/// Build a [`ParametricRun`] executing the enabled notch peaking biquads in `f32` or `f64` precision.
 fn notch_run(params: &[f64], channels: usize, sr: f32) -> ParametricRun {
     let sections = notch_coeffs(params, sr);
     if param_or(params, notch::ULTRA_QUIET, 0.0) >= 0.5 {
@@ -644,24 +681,30 @@ const NOTCH_PARAMS: [ParamDesc; 22] = {
 };
 
 impl Effect for Notch {
+    /// Return the stable effect identifier (`"notch"`).
     fn id(&self) -> &'static str {
         "notch"
     }
+    /// Return the display name (`"Notch Filter"`).
     fn name(&self) -> &'static str {
         "Notch Filter"
     }
+    /// Return the 6-band notch frequency/gain/enable and global width/precision parameter descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         &NOTCH_PARAMS
     }
+    /// Start an offline Notch Filter run.
     fn begin(&self, params: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(notch_run(params, ctx.channels.len(), rate(ctx)))))
     }
+    /// Create a real-time Effects Rack Notch Filter stream.
     fn stream(&self, params: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         if params.len() != NOTCH_PARAMS.len() {
             return Ok(None);
         }
         Ok(Some(Box::new(notch_run(params, channels, rate as f32))))
     }
+    /// Reject stateless processing because notch biquads require sample rate and cross-chunk state.
     fn process(&self, _params: &[f64], _first_frame: u64, _input: &[&[f32]], _output: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "Notch Filter needs the sample rate: run it through effects::apply"))
     }
@@ -673,6 +716,7 @@ pub struct DcOffset;
 struct Subtract(Vec<f32>);
 
 impl Run for Subtract {
+    /// Subtract each channel's pre-measured DC mean from every sample in the chunk.
     fn process(&mut self, _first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         for ((i, o), m) in input.iter().zip(output.iter_mut()).zip(&self.0) {
             for (a, b) in i.iter().zip(o.iter_mut()) {
@@ -684,12 +728,15 @@ impl Run for Subtract {
 }
 
 impl Effect for DcOffset {
+    /// Return the stable effect identifier (`"dc_offset"`).
     fn id(&self) -> &'static str {
         "dc_offset"
     }
+    /// Return the display name (`"Remove DC Offset"`).
     fn name(&self) -> &'static str {
         "Remove DC Offset"
     }
+    /// Measure each channel's mean over the selection in streaming blocks and return a subtraction run.
     fn begin(&self, _params: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         // One streaming pass to measure the means (64 K frames at a time, never the whole file).
         let mut buf = vec![0.0f32; crate::store::BLOCK_FRAMES];
@@ -709,6 +756,7 @@ impl Effect for DcOffset {
         }
         Ok(Some(Box::new(Subtract(means))))
     }
+    /// Reject stateless processing because DC offset removal requires a full-range mean pass first.
     fn process(&self, _params: &[f64], _first_frame: u64, _input: &[&[f32]], _output: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "Remove DC Offset measures the range first: run it through effects::apply"))
     }
