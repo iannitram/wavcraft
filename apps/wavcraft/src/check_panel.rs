@@ -15,8 +15,13 @@ use wavcraft_core::loudness::{self, Loudness};
 /// it, with or without a button, so the severity text sits in the same place on all rows.
 const FIX_COLUMN_WIDTH: f32 = 36.0;
 
-/// Width of the time column ("0:12.000" at 14 pt is about 54 pt).
+/// The floor of the time column's width ("0:12.000" at 14 pt is about 54 pt). The column grows
+/// past this to fit the widest time text the panel is about to show, so a long `m:ss.mmm` (hours
+/// of audio) cannot reach the severity column.
 const TIME_COLUMN_WIDTH: f32 = 56.0;
+
+/// Slack around the widest time text so it never touches the column's edge.
+const TIME_COLUMN_PAD: f32 = 2.0;
 
 /// Width of the severity column ("Warning" at 14 pt).
 const SEVERITY_COLUMN_WIDTH: f32 = 54.0;
@@ -35,15 +40,25 @@ struct RowLayout {
     button: egui::Rect,
 }
 
-fn row_layout(rect: egui::Rect, space: f32) -> RowLayout {
+fn row_layout(rect: egui::Rect, space: f32, time_width: f32) -> RowLayout {
     let (top, bottom) = (rect.top(), rect.bottom());
     let column = |left: f32, right: f32| egui::Rect::from_min_max(egui::pos2(left, top), egui::pos2(right.max(left), bottom));
     let button =
         egui::Rect::from_min_max(egui::pos2(rect.right() - space - FIX_COLUMN_WIDTH, top + 2.0), egui::pos2(rect.right() - space, bottom - 2.0));
     let severity = column(button.left() - space - SEVERITY_COLUMN_WIDTH, button.left() - space);
-    let time = column(severity.left() - COLUMN_GAP - TIME_COLUMN_WIDTH, severity.left() - COLUMN_GAP);
+    let time = column(severity.left() - COLUMN_GAP - time_width, severity.left() - COLUMN_GAP);
     let kind = column(rect.left() + space, time.left() - COLUMN_GAP);
     RowLayout { kind, time, severity, button }
+}
+
+/// The time column's width: wide enough for the widest `time` among `rows`, never below
+/// [`TIME_COLUMN_WIDTH`]. The panel's other columns shrink (and the kind is ellipsised) instead of
+/// the time text spilling into the gaps or the severity column.
+fn time_column_width(ui: &egui::Ui, rows: &[check::list::Row]) -> f32 {
+    let font = egui::FontId::proportional(crate::theme::metrics().text_14);
+    let color = ui.visuals().text_color();
+    let widest = rows.iter().map(|r| ui.painter().layout_no_wrap(r.time.clone(), font.clone(), color).size().x).fold(0.0_f32, f32::max);
+    (widest + TIME_COLUMN_PAD).max(TIME_COLUMN_WIDTH)
 }
 
 /// Where a drawn row put its pieces (read by the tests).
@@ -86,6 +101,7 @@ fn draw_rows(
     can_fix: bool,
 ) -> ((Option<usize>, Option<usize>), Vec<RowRects>) {
     let m = crate::theme::metrics();
+    let time_width = time_column_width(ui, rows);
     let mut clicked = None;
     let mut fix_clicked = None;
     let mut rects = Vec::with_capacity(rows.len());
@@ -96,7 +112,7 @@ fn draw_rows(
             ui.painter().rect_filled(rect, 0.0, ui.visuals().selection.bg_fill);
         }
         let color = ui.visuals().text_color();
-        let at = row_layout(rect, m.space_m);
+        let at = row_layout(rect, m.space_m, time_width);
         let center_y = rect.center().y;
         let font = egui::FontId::proportional(m.text_14);
         let kind_galley = fitted(ui, row.kind, font.clone(), color, at.kind.width());
@@ -450,60 +466,87 @@ mod tests {
         assert_eq!(with[0].severity.right(), with[1].severity.right());
     }
 
-    /// Every kind, written as a match so a new kind is a compile error here until it is listed.
+    /// How many finding kinds there are. Every kind gets its own index from [`kind_index`], so a
+    /// new `Kind` is a compile error there until it is listed, and `all_kinds` is checked below.
+    const KIND_COUNT: usize = 7;
+
+    /// The index of `kind`, 0 to [`KIND_COUNT`] - 1: an exhaustive match, so a new `Kind` does not
+    /// compile until it is given an index here.
+    fn kind_index(kind: Kind) -> usize {
+        match kind {
+            Kind::LoudnessDrift => 0,
+            Kind::DeadAir => 1,
+            Kind::MainsHum => 2,
+            Kind::Plosive => 3,
+            Kind::DcOffset => 4,
+            Kind::Clipping => 5,
+            Kind::TruePeak => 6,
+        }
+    }
+
+    /// Every kind, one per [`kind_index`]. A kind added to `kind_index` but left out of the array
+    /// (or listed twice) fails the checks here instead of silently leaving the test short.
     fn all_kinds() -> Vec<Kind> {
         let kinds = [Kind::LoudnessDrift, Kind::DeadAir, Kind::MainsHum, Kind::Plosive, Kind::DcOffset, Kind::Clipping, Kind::TruePeak];
+        assert_eq!(kinds.len(), KIND_COUNT, "all_kinds lists one kind per kind_index");
+        let mut seen = [false; KIND_COUNT];
         for kind in kinds {
-            match kind {
-                Kind::LoudnessDrift | Kind::DeadAir | Kind::MainsHum | Kind::Plosive | Kind::DcOffset | Kind::Clipping | Kind::TruePeak => {}
-            }
+            let i = kind_index(kind);
+            assert!(!seen[i], "all_kinds lists {kind:?} twice");
+            seen[i] = true;
         }
+        assert!(seen.iter().all(|s| *s), "all_kinds is missing a kind");
         kinds.to_vec()
     }
 
     #[test]
     fn no_kind_label_overlaps_another_column_at_the_default_width() {
         let ctx = egui::Context::default();
-        let rows: Vec<check::list::Row> = all_kinds()
-            .into_iter()
-            .map(|kind| check::list::Row {
-                kind: check::list::kind_label(kind),
-                time: "0:12.000".to_string(),
-                severity: check::list::severity_label(check::Severity::Warning),
-                range: 0..1,
-            })
-            .collect();
-        let fixes = vec![Some("Fix"); rows.len()];
         let width = 268.0 - 2.0 * crate::theme::metrics().space_m;
-        let mut rects = Vec::new();
-        let mut output = ctx.run_ui(Default::default(), |ui| {
-            ui.set_max_width(width);
-            rects = draw_rows(ui, &rows, None, &fixes, true).1;
-        });
-        output.textures_delta.clear();
-        assert_eq!(rects.len(), rows.len());
         let height = crate::theme::metrics().finding_row_height;
-        for (row, r) in rows.iter().zip(&rects) {
-            let c = r.columns;
-            let button = r.button.expect("every kind has a button here");
-            let parts = [("kind", c.kind), ("time", c.time), ("severity", c.severity), ("button", button)];
-            for (i, (an, a)) in parts.iter().enumerate() {
-                for (bn, b) in &parts[i + 1..] {
-                    assert!(!a.intersects(*b), "{}: {an} {a:?} overlaps {bn} {b:?}", row.kind);
+        // Hours of audio (up to 1000 minutes) must not spill the time text into the gaps or the
+        // severity column: the time column grows to the widest text and the kind column shrinks
+        // (and ellipsises) instead.
+        for time in ["0:12.000", "10:00.000", "100:00.000", "1000:00.000"] {
+            let rows: Vec<check::list::Row> = all_kinds()
+                .into_iter()
+                .map(|kind| check::list::Row {
+                    kind: check::list::kind_label(kind),
+                    time: time.to_string(),
+                    severity: check::list::severity_label(check::Severity::Warning),
+                    range: 0..1,
+                })
+                .collect();
+            let fixes = vec![Some("Fix"); rows.len()];
+            let mut rects = Vec::new();
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                ui.set_max_width(width);
+                rects = draw_rows(ui, &rows, None, &fixes, true).1;
+            });
+            output.textures_delta.clear();
+            assert_eq!(rects.len(), rows.len());
+            for (row, r) in rows.iter().zip(&rects) {
+                let c = r.columns;
+                let button = r.button.expect("every kind has a button here");
+                let parts = [("kind", c.kind), ("time", c.time), ("severity", c.severity), ("button", button)];
+                for (i, (an, a)) in parts.iter().enumerate() {
+                    for (bn, b) in &parts[i + 1..] {
+                        assert!(!a.intersects(*b), "{time} {}: {an} {a:?} overlaps {bn} {b:?}", row.kind);
+                    }
                 }
+                // Catches: a label wider than its column (drawn text outside the column rectangle).
+                for (name, text, column) in [("kind", r.kind, c.kind), ("time", r.time, c.time), ("severity", r.severity, c.severity)] {
+                    assert!(
+                        text.left() >= column.left() - 0.01 && text.right() <= column.right() + 0.01,
+                        "{time} {}: {name} text {text:?} leaves {column:?}",
+                        row.kind
+                    );
+                }
+                assert!(r.row.contains_rect(button), "{time} {}", row.kind);
+                assert_eq!(r.row.height(), height, "{time} {}", row.kind);
             }
-            // Catches: a label wider than its column (drawn text outside the column rectangle).
-            for (name, text, column) in [("kind", r.kind, c.kind), ("time", r.time, c.time), ("severity", r.severity, c.severity)] {
-                assert!(
-                    text.left() >= column.left() - 0.01 && text.right() <= column.right() + 0.01,
-                    "{}: {name} text {text:?} leaves {column:?}",
-                    row.kind
-                );
-            }
-            assert!(r.row.contains_rect(button), "{}", row.kind);
-            assert_eq!(r.row.height(), height, "{}", row.kind);
+            assert!(rects.iter().all(|r| r.row.height() == rects[0].row.height()));
         }
-        assert!(rects.iter().all(|r| r.row.height() == rects[0].row.height()));
     }
 
     #[test]
