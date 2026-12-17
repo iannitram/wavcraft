@@ -9,7 +9,10 @@ mod status;
 #[cfg(test)]
 mod tests;
 
-pub use args::{DEFAULT_PREROLL_MS, Max, StartOpts, mic_blocked_hint, open_error_text, parse_flag, parse_start_args, record_dir, record_dir_from};
+pub use args::{DEFAULT_PREROLL_MS, Max, parse_start_args, record_dir};
+#[cfg(test)]
+pub use args::{StartOpts, record_dir_from};
+use args::{mic_blocked_hint, open_error_text};
 
 use std::path::PathBuf;
 use std::sync::Arc;
