@@ -1356,7 +1356,7 @@ mod tests {
             "scientific_filter",
         ];
         let ctx = egui::Context::default();
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             for id in BESPOKE_IDS {
                 let required = bespoke_min_len(id).expect("every bespoke effect declares a minimum length");
                 assert!(required > 0, "{id} requires at least one parameter");
@@ -1367,13 +1367,14 @@ mod tests {
             }
             normalize(ui, &mut []);
         });
+        output.textures_delta.clear();
     }
 
     #[test]
     fn response_graph_returns_early_on_degenerate_inputs() {
         let ctx = egui::Context::default();
         let calls = std::cell::Cell::new(0usize);
-        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
             for (top, bottom, step) in [
                 (0.0, 0.0, 5.0),
                 (10.0, -10.0, 0.0),
@@ -1388,6 +1389,7 @@ mod tests {
                 });
             }
         });
+        output.textures_delta.clear();
         assert_eq!(calls.get(), 0, "degenerate response_graph inputs must return before sampling the curve");
     }
 }
