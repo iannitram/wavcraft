@@ -21,10 +21,12 @@ use crate::doc::DocState;
 /// Level floor for silence, dB.
 const FLOOR_DB: f64 = -200.0;
 
+/// Convert linear amplitude `x` to decibels, clamping signals at or below `1e-10` to [`FLOOR_DB`].
 fn to_db(x: f64) -> f64 {
     if x > 1e-10 { 20.0 * x.log10() } else { FLOOR_DB }
 }
 
+/// Convert a decibel level `db` to a linear amplitude multiplier (`10^(db / 20)`).
 fn from_db(db: f64) -> f64 {
     10f64.powf(db / 20.0)
 }
@@ -34,14 +36,18 @@ fn coef(ms: f64, rate: f64) -> f64 {
     if ms <= 0.0 { 1.0 } else { 1.0 - (-1.0 / (ms * 0.001 * rate)).exp() }
 }
 
+/// Read finite parameter `i` from `p`, falling back to `d` when absent or non-finite.
 fn get(p: &[f64], i: usize, d: f64) -> f64 {
     p.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d)
 }
 
 /// A processor with a fixed latency in frames (its output lags its input by that much).
 pub(super) trait Latent: Send {
+    /// Return this processor's fixed lookahead latency in frames.
     fn latency(&self) -> usize;
+    /// Process one multi-channel block from `input` into `output` without allocating.
     fn run(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]);
+    /// Reset all delay lines, envelopes, gain smoothers, and sidechain filters to rest.
     fn clear(&mut self);
 }
 
@@ -58,6 +64,7 @@ pub(super) struct Ahead {
 }
 
 impl Ahead {
+    /// Wrap `inner` in an offline lookahead runner that reads ahead from `ctx.doc` to preserve alignment.
     pub(super) fn new(ctx: &RunContext, inner: Box<dyn Latent>) -> Ahead {
         let n = ctx.channels.len();
         Ahead {
@@ -90,6 +97,7 @@ impl Ahead {
         Ok(())
     }
 
+    /// Run `inner` over `len` frames currently staged in `self.bufs`, storing aligned output in `self.outs`.
     fn feed(&mut self, len: usize) {
         for o in self.outs.iter_mut() {
             o.clear();
@@ -102,6 +110,7 @@ impl Ahead {
 }
 
 impl Run for Ahead {
+    /// Prime the lookahead buffer on the first chunk, then read `latency` frames ahead so output aligns with `first_frame`.
     fn process(&mut self, first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         let lat = self.inner.latency();
         if !self.primed {
@@ -125,9 +134,11 @@ impl Run for Ahead {
 pub(super) struct Live(pub(super) Box<dyn Latent>);
 
 impl EffectStream for Live {
+    /// Forward a live Effects Rack audio block to the wrapped latent processor.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         self.0.run(input, output);
     }
+    /// Clear the wrapped processor's internal delay lines and detector states.
     fn reset(&mut self) {
         self.0.clear();
     }
@@ -150,9 +161,11 @@ struct Smooth {
 }
 
 impl Smooth {
+    /// Create a gain-reduction smoother initialized at 0 dB with attack/release time constants in ms.
     fn new(att_ms: f64, rel_ms: f64, rate: f64) -> Smooth {
         Smooth { g: 0.0, att: coef(att_ms, rate), rel: coef(rel_ms, rate) }
     }
+    /// Advance one frame toward `target` (dB), using attack when gain falls and release when it recovers.
     fn step(&mut self, target: f64) -> f64 {
         let k = if target < self.g { self.att } else { self.rel };
         self.g += k * (target - self.g);
@@ -169,9 +182,11 @@ struct Envelope {
 }
 
 impl Envelope {
+    /// Create a linear peak envelope follower initialized at 0 with attack/release time constants in ms.
     fn new(att_ms: f64, rel_ms: f64, rate: f64) -> Envelope {
         Envelope { e: 0.0, att: coef(att_ms, rate), rel: coef(rel_ms, rate) }
     }
+    /// Advance the envelope one frame toward linear input level `x`.
     fn step(&mut self, x: f64) -> f64 {
         let k = if x > self.e { self.att } else { self.rel };
         self.e += k * (x - self.e);
@@ -233,6 +248,7 @@ struct Lane {
 }
 
 impl Lane {
+    /// Preallocate monotonic-minimum and boxcar-smoothing deques for a `look`-frame lookahead window.
     fn with_capacity(look: usize) -> Lane {
         Lane { t: 0, window: VecDeque::with_capacity(look + 2), held: 1.0, boxed: VecDeque::with_capacity(look + 2), sum: 0.0 }
     }
@@ -240,6 +256,7 @@ impl Lane {
     fn step(&mut self, need: f64, look: usize, rel: f64) -> f64 {
         let t = self.t;
         self.t += 1;
+        // Monotonic deque maintains the minimum required gain across the next `look` frames in O(1) amortized time.
         while self.window.back().is_some_and(|(_, v)| *v >= need) {
             self.window.pop_back();
         }
@@ -255,11 +272,13 @@ impl Lane {
         if self.boxed.len() > look {
             self.sum -= self.boxed.pop_front().unwrap_or(1.0);
         }
+        // Boxcar moving average over `look` frames eases gain transitions linearly into upcoming peaks.
         (self.sum / self.boxed.len().max(1) as f64).clamp(0.0, 1.0)
     }
 }
 
 impl LimiterCore {
+    /// Configure ceiling, input boost, lookahead delay lines, and peak/true-peak lanes from `p`.
     fn new(p: &[f64], channels: usize, rate: u32) -> LimiterCore {
         let rate = f64::from(rate.max(1));
         let look = ((get(p, limiter::LOOKAHEAD, 7.0).clamp(1.0, 20.0) * 0.001 * rate).round() as usize).max(1);
@@ -279,6 +298,7 @@ impl LimiterCore {
         }
     }
 
+    /// Update channel `c`'s 4-sample history and return its sample peak or Catmull-Rom 4x true-peak estimate.
     fn peak_of(&mut self, c: usize, x: f64) -> f64 {
         let h = &mut self.hist[c];
         h.rotate_left(1);
@@ -298,9 +318,11 @@ impl LimiterCore {
 }
 
 impl Latent for LimiterCore {
+    /// Return the limiter's lookahead delay in frames.
     fn latency(&self) -> usize {
         self.look
     }
+    /// Boost input, compute linked or per-channel lookahead gain, apply it to delayed samples, and clamp at ceiling.
     fn run(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         let frames = input.first().map_or(0, |c| c.len());
         let chans = input.len().min(output.len()).min(self.lines.len());
@@ -334,6 +356,7 @@ impl Latent for LimiterCore {
             }
         }
     }
+    /// Zero all limiter delay lines, true-peak histories, and gain-smoothing deques.
     fn clear(&mut self) {
         for l in &mut self.lanes {
             l.t = 0;
@@ -350,21 +373,27 @@ impl Latent for LimiterCore {
 }
 
 impl Effect for HardLimiter {
+    /// Return the stable effect identifier (`"hard_limiter"`).
     fn id(&self) -> &'static str {
         "hard_limiter"
     }
+    /// Return the display name (`"Hard Limiter"`).
     fn name(&self) -> &'static str {
         "Hard Limiter"
     }
+    /// Return the peak/true-peak mode, ceiling, boost, lookahead, release, and link parameter descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         &LIMITER_PARAMS
     }
+    /// Start an offline lookahead-compensated Hard Limiter run.
     fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(Ahead::new(ctx, Box::new(LimiterCore::new(p, ctx.channels.len(), ctx.sample_rate))))))
     }
+    /// Create a real-time Effects Rack Hard Limiter stream.
     fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         Ok(Some(Box::new(Live(Box::new(LimiterCore::new(p, channels, rate))))))
     }
+    /// Reject stateless processing because the hard limiter requires lookahead buffering and state.
     fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Hard Limiter runs through Effect::begin"))
     }
@@ -396,6 +425,7 @@ fn compress_db(level: f64, threshold: f64, ratio: f64, knee: f64) -> f64 {
     let slope = 1.0 / ratio.max(1.0) - 1.0;
     if knee > 0.0 && over.abs() <= knee / 2.0 {
         let t = over + knee / 2.0;
+        // Quadratic soft-knee transition joins 0 dB below threshold - knee/2 to linear slope above threshold + knee/2.
         slope * t * t / (2.0 * knee)
     } else if over > 0.0 {
         slope * over
@@ -457,6 +487,7 @@ const ZERO_TIME_LOOKAHEAD_MS: f64 = 47.0 / 48.0;
 const ZERO_TIME_FALL_MS: f64 = 14.2;
 
 impl CompCore {
+    /// Initialize the single-band/tube compressor detector, dual-stage attack smoother, and lookahead lines.
     fn new(p: &[f64], channels: usize, rate: u32) -> CompCore {
         let r = f64::from(rate.max(1));
         let attack_ms = get(p, comp::ATTACK, 10.0).clamp(0.0, 500.0);
@@ -499,6 +530,7 @@ impl CompCore {
         let target = from_db(compress_db(to_db(e), self.threshold, self.ratio, 0.0));
         let k = if target < self.fall { self.attack } else { self.release };
         self.fall += k * (target - self.fall);
+        // Second one-pole stage softens gain drops while letting releases track the first stage immediately.
         if self.fall < self.gain {
             self.gain += self.attack * (self.fall - self.gain);
         } else {
@@ -509,9 +541,11 @@ impl CompCore {
 }
 
 impl Latent for CompCore {
+    /// Return the compressor's detector lookahead latency in frames.
     fn latency(&self) -> usize {
         self.look
     }
+    /// Detect the linked peak across channels, step the gain computer, and scale delayed samples with makeup gain.
     fn run(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         let frames = input.first().map_or(0, |c| c.len());
         let chans = input.len().min(output.len()).min(self.lines.len());
@@ -525,6 +559,7 @@ impl Latent for CompCore {
             }
         }
     }
+    /// Reset the level envelope, dual gain stages, zero-time detector, and lookahead delay lines.
     fn clear(&mut self) {
         self.level.e = 0.0;
         self.fall = 1.0;
@@ -543,42 +578,54 @@ pub struct SingleBandCompressor;
 pub struct TubeCompressor;
 
 impl Effect for SingleBandCompressor {
+    /// Return the stable effect identifier (`"single_band_compressor"`).
     fn id(&self) -> &'static str {
         "single_band_compressor"
     }
+    /// Return the display name (`"Single-band Compressor"`).
     fn name(&self) -> &'static str {
         "Single-band Compressor"
     }
+    /// Return the threshold, ratio, attack, release, and output-gain parameter descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         &COMP_PARAMS
     }
+    /// Start an offline lookahead-compensated Single-band Compressor run.
     fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(Ahead::new(ctx, Box::new(CompCore::new(p, ctx.channels.len(), ctx.sample_rate))))))
     }
+    /// Create a real-time Effects Rack Single-band Compressor stream.
     fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         Ok(Some(Box::new(Live(Box::new(CompCore::new(p, channels, rate))))))
     }
+    /// Reject stateless processing because the compressor requires lookahead and gain-smoother state.
     fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Single-band Compressor runs through Effect::begin"))
     }
 }
 
 impl Effect for TubeCompressor {
+    /// Return the stable effect identifier (`"tube_compressor"`).
     fn id(&self) -> &'static str {
         "tube_compressor"
     }
+    /// Return the display name (`"Tube-modeled Compressor"`).
     fn name(&self) -> &'static str {
         "Tube-modeled Compressor"
     }
+    /// Return the shared threshold, ratio, attack, release, and output-gain parameter descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         &COMP_PARAMS
     }
+    /// Start an offline lookahead-compensated Tube-modeled Compressor run.
     fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(Ahead::new(ctx, Box::new(CompCore::new(p, ctx.channels.len(), ctx.sample_rate))))))
     }
+    /// Create a real-time Effects Rack Tube-modeled Compressor stream.
     fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         Ok(Some(Box::new(Live(Box::new(CompCore::new(p, channels, rate))))))
     }
+    /// Reject stateless processing because the tube compressor requires lookahead and gain-smoother state.
     fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Tube-modeled Compressor runs through Effect::begin"))
     }
@@ -599,6 +646,7 @@ struct Biquad {
 }
 
 impl Biquad {
+    /// Design an RBJ Audio EQ Cookbook 2nd-order low-pass biquad at `fc` Hz with quality factor `q`.
     fn lowpass(fc: f64, q: f64, rate: f64) -> Biquad {
         let w = 2.0 * PI * (fc / rate).clamp(1e-5, 0.49);
         let (s, c) = w.sin_cos();
@@ -606,6 +654,7 @@ impl Biquad {
         let a0 = 1.0 + a;
         Biquad { b0: (1.0 - c) / 2.0 / a0, b1: (1.0 - c) / a0, b2: (1.0 - c) / 2.0 / a0, a1: -2.0 * c / a0, a2: (1.0 - a) / a0, z1: 0.0, z2: 0.0 }
     }
+    /// Design an RBJ Audio EQ Cookbook 2nd-order high-pass biquad at `fc` Hz with quality factor `q`.
     fn highpass(fc: f64, q: f64, rate: f64) -> Biquad {
         let w = 2.0 * PI * (fc / rate).clamp(1e-5, 0.49);
         let (s, c) = w.sin_cos();
@@ -613,12 +662,14 @@ impl Biquad {
         let a0 = 1.0 + a;
         Biquad { b0: (1.0 + c) / 2.0 / a0, b1: -(1.0 + c) / a0, b2: (1.0 + c) / 2.0 / a0, a1: -2.0 * c / a0, a2: (1.0 - a) / a0, z1: 0.0, z2: 0.0 }
     }
+    /// Advance one sample through this transposed Direct Form II biquad section.
     fn tick(&mut self, x: f64) -> f64 {
         let y = self.b0 * x + self.z1;
         self.z1 = self.b1 * x - self.a1 * y + self.z2;
         self.z2 = self.b2 * x - self.a2 * y;
         y
     }
+    /// Zero the biquad's transposed Direct Form II delay registers `z1` and `z2`.
     fn clear(&mut self) {
         self.z1 = 0.0;
         self.z2 = 0.0;
@@ -635,9 +686,11 @@ struct Split {
 }
 
 impl Split {
+    /// Build a 4th-order Linkwitz-Riley crossover at `fc` Hz from paired Butterworth low-pass and high-pass sections.
     fn new(fc: f64, rate: f64) -> Split {
         Split { lp: [Biquad::lowpass(fc, BUTTER_Q, rate); 2], hp: [Biquad::highpass(fc, BUTTER_Q, rate); 2] }
     }
+    /// Split one sample into phase-aligned `(low, high)` outputs whose sum is an allpass.
     fn tick(&mut self, x: f64) -> (f64, f64) {
         let l = self.lp[0].tick(x);
         let l = self.lp[1].tick(l);
@@ -645,6 +698,7 @@ impl Split {
         let h = self.hp[1].tick(h);
         (l, h)
     }
+    /// Reset delay states in all four Butterworth biquad sections of this crossover.
     fn clear(&mut self) {
         self.lp.iter_mut().chain(self.hp.iter_mut()).for_each(Biquad::clear);
     }
@@ -750,6 +804,7 @@ struct MultibandCore {
 }
 
 impl MultibandCore {
+    /// Construct the 4-band LR4 crossover network, phase-compensation allpasses, per-band compressors, and output limiter.
     fn new(p: &[f64], channels: usize, rate: u32) -> MultibandCore {
         let r = f64::from(rate);
         let nyq = (0.45 * r).max(20.0);
@@ -785,6 +840,7 @@ impl MultibandCore {
         }
     }
 
+    /// Split channels into 4 phase-aligned bands, compress each band, sum with solo/gain, and apply the output limiter.
     fn run(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         let frames = input.first().map_or(0, |c| c.len());
         let chans = input.len().min(output.len()).min(self.splits.len());
@@ -798,6 +854,7 @@ impl MultibandCore {
                 let (b1, rest) = s0.tick(x);
                 let (b2, rest) = s1.tick(rest);
                 let (b3, b4) = s2.tick(rest);
+                // Pass lower bands through upper crossovers' lp+hp sum (allpass) so all 4 bands share identical phase shift.
                 let [c1a, c1b] = &mut self.comp1[c];
                 let (l, h) = c1a.tick(b1);
                 let (l, h2) = c1b.tick(l + h);
@@ -846,6 +903,7 @@ impl MultibandCore {
         }
     }
 
+    /// Reset all crossover/allpass biquads, band gain smoothers, and the output limiter state.
     fn clear(&mut self) {
         for s in self.splits.iter_mut().flatten().chain(self.comp1.iter_mut().flatten()).chain(self.comp2.iter_mut()) {
             s.clear();
@@ -861,6 +919,7 @@ impl MultibandCore {
 struct MultibandRun(MultibandCore);
 
 impl Run for MultibandRun {
+    /// Process one offline chunk through the multiband compressor.
     fn process(&mut self, _f: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         self.0.run(input, output);
         Ok(())
@@ -868,9 +927,11 @@ impl Run for MultibandRun {
 }
 
 impl EffectStream for MultibandRun {
+    /// Process one live Effects Rack audio block through the multiband compressor.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         self.0.run(input, output);
     }
+    /// Clear all multiband crossover filters and dynamics states.
     fn reset(&mut self) {
         self.0.clear();
     }
@@ -879,27 +940,33 @@ impl EffectStream for MultibandRun {
 pub struct MultibandCompressor;
 
 impl Effect for MultibandCompressor {
+    /// Return the stable effect identifier (`"multiband_compressor"`).
     fn id(&self) -> &'static str {
         "multiband_compressor"
     }
+    /// Return the display name (`"Multiband Compressor"`).
     fn name(&self) -> &'static str {
         "Multiband Compressor"
     }
+    /// Return the 40-parameter descriptor table for crossovers, 4 bands, and the output limiter.
     fn parameters(&self) -> &'static [ParamDesc] {
         &MULTIBAND_PARAMS
     }
+    /// Start an offline Multiband Compressor run (up to 8 channels).
     fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         if ctx.channels.len() > 8 {
             return Err(io::Error::other("Multiband Compressor handles up to eight channels"));
         }
         Ok(Some(Box::new(MultibandRun(MultibandCore::new(p, ctx.channels.len(), ctx.sample_rate)))))
     }
+    /// Create a real-time Effects Rack Multiband Compressor stream (up to 8 channels).
     fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         if channels > 8 {
             return Err("Multiband Compressor handles up to eight channels".into());
         }
         Ok(Some(Box::new(MultibandRun(MultibandCore::new(p, channels, rate)))))
     }
+    /// Reject stateless processing because crossover filters and band compressors retain state.
     fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Multiband Compressor runs through Effect::begin"))
     }
@@ -979,6 +1046,7 @@ pub struct Curve {
     spline: bool,
 }
 
+/// Map a segment type (Neutral, Compressor, Expander) and ratio to its transfer-curve slope (dB out per dB in).
 fn slope(kind: f64, ratio: f64, gate_over_50: bool) -> f64 {
     let r = ratio.max(1.0);
     match kind.round() as i64 {
@@ -995,6 +1063,7 @@ fn slope(kind: f64, ratio: f64, gate_over_50: bool) -> f64 {
 }
 
 impl Curve {
+    /// Parse sorted thresholds, segment slopes, noise-gating flag, and spline smoothing from `p`.
     pub fn from_params(p: &[f64]) -> Curve {
         let n = get(p, dynproc::POINTS, 1.0).round().clamp(1.0, 4.0) as usize;
         let gate = get(p, dynproc::NOISE_GATING, 0.0) >= 0.5;
@@ -1035,6 +1104,7 @@ impl Curve {
             return self.linear_with(x, FLOOR_DB).max(FLOOR_DB);
         }
         let n = 7;
+        // 7-point uniform boxcar average over [x - 3 dB, x + 3 dB] rounds sharp threshold knees.
         let sum: f64 = (0..n).map(|i| self.linear_with(x - 3.0 + i as f64, FLOOR_DB)).sum();
         (sum / n as f64).max(FLOOR_DB)
     }
@@ -1069,6 +1139,7 @@ struct DynProcCore {
 }
 
 impl DynProcCore {
+    /// Initialize the transfer curve, lookahead lines, sidechain band-limiting biquads, and detector/gain smoothers.
     fn new(p: &[f64], channels: usize, rate: u32) -> DynProcCore {
         let r = f64::from(rate.max(1));
         let look = (get(p, dynproc::LOOKAHEAD, 3.0).clamp(0.0, 500.0) * 0.001 * r).round() as usize;
@@ -1092,15 +1163,18 @@ impl DynProcCore {
         }
     }
 
+    /// Update detector `lane` with sample `x`, returning smoothed RMS or peak linear amplitude.
     fn level(&mut self, lane: usize, x: f64) -> f64 {
         if self.rms { (self.env[lane].step(x * x)).sqrt() } else { self.env[lane].step(x.abs()) }
     }
 }
 
 impl Latent for DynProcCore {
+    /// Return the Dynamics Processing lookahead latency in frames.
     fn latency(&self) -> usize {
         self.look
     }
+    /// Filter the sidechain, evaluate the piecewise/spline gain curve, smooth gain, and scale lookahead-delayed audio.
     fn run(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         let frames = input.first().map_or(0, |c| c.len());
         let chans = input.len().min(output.len()).min(self.lines.len());
@@ -1139,6 +1213,7 @@ impl Latent for DynProcCore {
         }
         self.det = det;
     }
+    /// Clear lookahead delay lines, level envelopes, gain smoothers, and sidechain biquads.
     fn clear(&mut self) {
         for l in &mut self.lines {
             l.iter_mut().for_each(|v| *v = 0.0);
@@ -1152,21 +1227,27 @@ impl Latent for DynProcCore {
 pub struct DynamicsProcessing;
 
 impl Effect for DynamicsProcessing {
+    /// Return the stable effect identifier (`"dynamics_processing"`).
     fn id(&self) -> &'static str {
         "dynamics_processing"
     }
+    /// Return the display name (`"Dynamics Processing"`).
     fn name(&self) -> &'static str {
         "Dynamics Processing"
     }
+    /// Return the 29-parameter descriptor table for curve points, segments, lookahead, detector, and sidechain filters.
     fn parameters(&self) -> &'static [ParamDesc] {
         &DYNPROC_PARAMS
     }
+    /// Start an offline lookahead-compensated Dynamics Processing run.
     fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(Ahead::new(ctx, Box::new(DynProcCore::new(p, ctx.channels.len(), ctx.sample_rate))))))
     }
+    /// Create a real-time Effects Rack Dynamics Processing stream.
     fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         Ok(Some(Box::new(Live(Box::new(DynProcCore::new(p, channels, rate))))))
     }
+    /// Reject stateless processing because Dynamics Processing requires lookahead and envelope state.
     fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Dynamics Processing runs through Effect::begin"))
     }
