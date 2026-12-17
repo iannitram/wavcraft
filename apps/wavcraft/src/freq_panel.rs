@@ -33,6 +33,7 @@ enum Style {
 }
 
 impl Style {
+    /// Returns the user-facing label for this spectrum plot style.
     fn name(self) -> &'static str {
         match self {
             Style::Lines => "Lines",
@@ -75,6 +76,7 @@ pub struct FreqPanel {
 }
 
 impl Default for FreqPanel {
+    /// Initializes the Frequency Analysis panel with a 4096-point Hann FFT, log frequency axis, and line style.
     fn default() -> Self {
         FreqPanel {
             fft_size: DEFAULT_FFT,
@@ -251,6 +253,7 @@ impl FreqPanel {
         if self.scanned.is_some() {
             return self.scanned.as_ref();
         }
+        // Pointer identity tracks the immutable DocState snapshot so any edit invalidates the cached cursor FFT.
         let key = LiveKey {
             doc: Arc::as_ptr(doc) as usize,
             frame: cursor,
@@ -270,6 +273,7 @@ impl FreqPanel {
         self.live.as_ref().map(|(_, s)| s)
     }
 
+    /// Spawns a background worker thread to average the spectrum over `range`, replacing any prior scan state.
     fn start_scan(&mut self, doc: &Arc<DocState>, channels: ChannelMask, range: std::ops::Range<u64>) {
         self.error = None;
         let (tx, rx) = channel();
@@ -286,6 +290,7 @@ impl FreqPanel {
         }
     }
 
+    /// Polls the active scan worker without blocking, adopting the result only if the document pointer still matches.
     fn poll(&mut self, doc: &Arc<DocState>) {
         let Some(s) = &self.scanning else { return };
         match s.result.try_recv() {
@@ -315,32 +320,38 @@ struct Axis {
 }
 
 impl Axis {
+    /// Returns the lower frequency bound of the plot (20 Hz on the log axis to avoid ln(0), 0 Hz on the linear axis).
     fn low(&self) -> f32 {
         if self.log { LOG_LOW_HZ } else { 0.0 }
     }
 
+    /// Maps a frequency in Hz to a horizontal pixel coordinate using either the logarithmic or linear axis scale.
     fn x_of(&self, hz: f32) -> f32 {
         let (lo, hi) = (self.low(), self.nyquist.max(lo_plus(self.low())));
         let t = if self.log { (hz.max(lo) / lo).ln() / (hi / lo).ln() } else { (hz - lo) / (hi - lo) };
         self.plot.left() + t.clamp(0.0, 1.0) * self.plot.width()
     }
 
+    /// Inverse of `x_of`: maps a horizontal pixel coordinate back to its frequency in Hz.
     fn hz_at(&self, x: f32) -> f32 {
         let (lo, hi) = (self.low(), self.nyquist.max(lo_plus(self.low())));
         let t = ((x - self.plot.left()) / self.plot.width()).clamp(0.0, 1.0);
         if self.log { lo * (hi / lo).powf(t) } else { lo + t * (hi - lo) }
     }
 
+    /// Maps a level in dB (clamped to `BOTTOM_DB..=TOP_DB`) to a vertical pixel coordinate from top to bottom.
     fn y_of(&self, db: f32) -> f32 {
         let t = (db.clamp(BOTTOM_DB, TOP_DB) - TOP_DB) / (BOTTOM_DB - TOP_DB);
         self.plot.top() + t * self.plot.height()
     }
 }
 
+/// Guarantees a strictly positive upper bound (`lo + 1.0`) so axis normalization never divides by zero.
 fn lo_plus(lo: f32) -> f32 {
     lo + 1.0
 }
 
+/// Draws horizontal dB gridlines, vertical frequency gridlines, and their axis tick labels.
 fn draw_grid(painter: &egui::Painter, axis: &Axis) {
     let font = FontId::monospace(theme::metrics().text_10);
     let mut db = TOP_DB;
@@ -363,6 +374,7 @@ fn draw_grid(painter: &egui::Painter, axis: &Axis) {
     }
 }
 
+/// Formats a frequency tick label in Hz or compact `k` kilohertz notation.
 fn hz_label(hz: f32) -> String {
     if hz >= 1000.0 { format!("{}k", hz / 1000.0) } else { format!("{hz}") }
 }
@@ -382,6 +394,7 @@ fn column_levels(row: &[f32], bin_hz: f32, axis: &Axis) -> Vec<f32> {
             let (a, b) = (axis.hz_at(axis.plot.left() + c as f32), axis.hz_at(axis.plot.left() + c as f32 + 1.0));
             let (fa, fb) = (a / bin_hz, b / bin_hz);
             let (i0, i1) = (fa.ceil() as usize, (fb.floor() as usize).min(row.len().saturating_sub(1)));
+            // Take the peak bin when multiple FFT bins fall inside one pixel column; interpolate otherwise.
             if i0 <= i1 && i0 < row.len() {
                 row[i0..=i1].iter().cloned().fold(FLOOR_DB, f32::max)
             } else {
@@ -391,6 +404,7 @@ fn column_levels(row: &[f32], bin_hz: f32, axis: &Axis) -> Vec<f32> {
         .collect()
 }
 
+/// Renders a single channel spectrum across the clipped plot rect in Lines, Area, or 3-pixel-wide Bars style.
 fn draw_curve(painter: &egui::Painter, axis: &Axis, row: &[f32], bin_hz: f32, style: Style, color: Color32) {
     let levels = column_levels(row, bin_hz, axis);
     let x = |c: usize| axis.plot.left() + c as f32 + 0.5;
