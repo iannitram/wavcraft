@@ -1197,9 +1197,14 @@ pub fn fraction_of_hz(lo: f32, hi: f32, log: bool, hz: f32) -> f32 {
 }
 
 /// The inverse of [`fraction_of_hz`]: the frequency at `t` (0 bottom, 1 top) of the axis.
+/// Returns `0.0` if `lo` or `hi` is non-finite or non-positive, and treats non-finite `t` as `0.0`.
 pub fn hz_at_fraction(lo: f32, hi: f32, log: bool, t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    if log { lo * (hi / lo).powf(t) } else { lo + (hi - lo) * t }
+    if !lo.is_finite() || !hi.is_finite() || lo <= 0.0 || hi <= 0.0 {
+        return 0.0;
+    }
+    let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.0 };
+    let hz = if log { lo * (hi / lo).powf(t) } else { lo + (hi - lo) * t };
+    if hz.is_finite() { hz } else { 0.0 }
 }
 
 /// Which channels a drag that starts at `y_fraction` of the editor's height (0 is the top of the
@@ -2108,5 +2113,19 @@ mod tests {
         let (v, sel) = carry_over(&from, &to, ALL, 1000.0);
         assert_eq!((sel.anchor, sel.head), (16_000, 16_000));
         assert!((v.frames_per_px - 8.0).abs() < 1e-9 && (v.start - 8_000.0).abs() < 1e-6, "{v:?}");
+    }
+
+    #[test]
+    fn hz_at_fraction_guards_non_positive_and_non_finite_inputs() {
+        for log in [false, true] {
+            assert_eq!(hz_at_fraction(0.0, 20_000.0, log, 0.5), 0.0);
+            assert_eq!(hz_at_fraction(-10.0, 20_000.0, log, 0.5), 0.0);
+            assert_eq!(hz_at_fraction(20.0, 0.0, log, 0.5), 0.0);
+            assert_eq!(hz_at_fraction(f32::NAN, 20_000.0, log, 0.5), 0.0);
+            assert_eq!(hz_at_fraction(20.0, f32::INFINITY, log, 0.5), 0.0);
+            assert_eq!(hz_at_fraction(20.0, 20_000.0, log, f32::NAN), 20.0);
+            assert_eq!(hz_at_fraction(20.0, 20_000.0, log, f32::INFINITY), 20.0);
+            assert_eq!(hz_at_fraction(20.0, 20_000.0, log, f32::NEG_INFINITY), 20.0);
+        }
     }
 }
