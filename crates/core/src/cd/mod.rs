@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::doc::DocState;
-use crate::save::{SampleType, quantize, write_header};
+use crate::save::{SampleType, WavHeaderSpec, quantize, write_header};
 use crate::store::BLOCK_FRAMES;
 
 pub mod codes;
@@ -310,7 +310,18 @@ impl CdLayout {
         crate::atomic::write_atomic(&wav_path, |file| {
             let mut out = BufWriter::with_capacity(1 << 20, &mut *file);
             // write_header writes RIFF and fmt only; the data chunk header is ours to write.
-            let (data_len, _) = write_header(&mut out, 2, CD_RATE, SampleType::Int16, total * SAMPLES_PER_FRAME, 0, None, u64::from(u32::MAX))?;
+            let (data_len, _) = write_header(
+                &mut out,
+                WavHeaderSpec {
+                    channels: 2,
+                    sample_rate: CD_RATE,
+                    ty: SampleType::Int16,
+                    frames: total * SAMPLES_PER_FRAME,
+                    extra: 0,
+                    extensible: None,
+                    rf64_over: u64::from(u32::MAX),
+                },
+            )?;
             out.write_all(b"data")?;
             out.write_all(&u32::try_from(data_len).unwrap_or(u32::MAX).to_le_bytes())?;
             let mut done = 0u64;
