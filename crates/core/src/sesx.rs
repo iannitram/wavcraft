@@ -46,6 +46,7 @@ const COMP_FADER: &str = concat!("Audi", "tion.Fader");
 const COMP_MUTE: &str = concat!("Audi", "tion.Mute");
 const COMP_PANNER: &str = concat!("Audi", "tion.StereoPanner");
 
+/// Construct a `Result::Err` wrapping `s` in an `MtError`.
 fn err<T>(s: impl Into<String>) -> Result<T, MtError> {
     Err(MtError(s.into()))
 }
@@ -97,6 +98,7 @@ fn sesx_env_norm_to_db(v: f32) -> f32 {
     if v <= 0.0001 {
         return -144.0;
     }
+    // SESX envelopes place unity (0 dB) at 0.65: linear dB above up to +15 dB, quadratic amplitude taper below.
     if v >= 0.65 {
         ((v - 0.65) / 0.35 * 15.0).clamp(0.0, 15.0)
     } else {
@@ -168,6 +170,7 @@ fn pan_model_to_sesx(pan: &[f32]) -> f32 {
     (norm.clamp(-1.0, 1.0) * 100.0).clamp(-100.0, 100.0)
 }
 
+/// Map a SESX `audioChannelType` string (`mono`, `stereo`, `fivePointOne`) to a `ChannelFormat`.
 fn channel_format_from_sesx(s: &str) -> ChannelFormat {
     match s.trim().to_ascii_lowercase().as_str() {
         "mono" => ChannelFormat::Mono,
@@ -176,6 +179,7 @@ fn channel_format_from_sesx(s: &str) -> ChannelFormat {
     }
 }
 
+/// Serialize a `ChannelFormat` into its SESX `audioChannelType` attribute value.
 fn channel_format_to_sesx(f: ChannelFormat) -> &'static str {
     match f {
         ChannelFormat::Mono => "mono",
@@ -184,6 +188,7 @@ fn channel_format_to_sesx(f: ChannelFormat) -> &'static str {
     }
 }
 
+/// Map a SESX `bitDepth` attribute string (`16`, `24`, or `32`) to a `BitDepthSetting`.
 fn bit_depth_from_sesx(s: &str) -> BitDepthSetting {
     match s.trim() {
         "16" => BitDepthSetting::Int16,
@@ -192,6 +197,7 @@ fn bit_depth_from_sesx(s: &str) -> BitDepthSetting {
     }
 }
 
+/// Serialize a `BitDepthSetting` into its SESX `bitDepth` attribute string.
 fn bit_depth_to_sesx(d: BitDepthSetting) -> &'static str {
     match d {
         BitDepthSetting::Int16 => "16",
@@ -200,6 +206,7 @@ fn bit_depth_to_sesx(d: BitDepthSetting) -> &'static str {
     }
 }
 
+/// Map a SESX numeric `automationMode` code (`0`..`4`) to an `AutomationMode`.
 fn auto_mode_from_sesx(s: &str) -> AutomationMode {
     match s.trim() {
         "0" => AutomationMode::Off,
@@ -211,6 +218,7 @@ fn auto_mode_from_sesx(s: &str) -> AutomationMode {
     }
 }
 
+/// Serialize an `AutomationMode` into its SESX numeric `automationMode` code.
 fn auto_mode_to_sesx(m: AutomationMode) -> &'static str {
     match m {
         AutomationMode::Off => "0",
@@ -221,6 +229,7 @@ fn auto_mode_to_sesx(m: AutomationMode) -> &'static str {
     }
 }
 
+/// Construct a `Fade` from SESX `startPoint`, `endPoint`, curve `type`, and `shape` percentage.
 fn fade_from_sesx(start: i64, end: i64, kind: &str, shape: i32) -> Fade {
     let len = end.saturating_sub(start).max(0);
     let fade_shape = match kind.trim().to_ascii_lowercase().as_str() {
@@ -232,6 +241,7 @@ fn fade_from_sesx(start: i64, end: i64, kind: &str, shape: i32) -> Fade {
     Fade { len, shape: fade_shape, curvature }
 }
 
+/// Serialize a `FadeShape` into its SESX fade `type` string (`lin`, `cos`, or `log`).
 fn fade_type_to_sesx(shape: FadeShape) -> &'static str {
     match shape {
         FadeShape::Linear => "lin",
@@ -240,6 +250,7 @@ fn fade_type_to_sesx(shape: FadeShape) -> &'static str {
     }
 }
 
+/// Choose the SESX `mediaHandler` identifier corresponding to an audio file's extension.
 fn media_handler_for_path(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
         "mp3" => "AmioMp3",
@@ -251,6 +262,7 @@ fn media_handler_for_path(path: &Path) -> &'static str {
     }
 }
 
+/// Infer a `FileFormat` from an audio file path's extension, defaulting to `FileFormat::Wav`.
 fn file_format_for_path(path: &Path) -> FileFormat {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
         "flac" => FileFormat::Flac,
@@ -336,6 +348,7 @@ struct RawTrack {
 }
 
 impl RawTrack {
+    /// Create a `RawTrack` with SESX default track geometry, routing, and mixer values.
     fn new(kind: RawTrackKind, xml_id: String) -> Self {
         Self {
             kind,
@@ -388,6 +401,7 @@ struct RawSesx {
 }
 
 impl Default for RawSesx {
+    /// Create a `RawSesx` initialized with default SESX 1.9 session settings (48 kHz, 32-bit float stereo).
     fn default() -> Self {
         Self {
             app_version: "25.0".to_string(),
@@ -415,6 +429,7 @@ impl Default for RawSesx {
 
 // ---- XML parsing helpers ---------------------------------------------------------------------
 
+/// Collect and XML-unescape all attributes of a start/empty XML tag into a key-value map.
 fn attr_map(e: &BytesStart<'_>) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for a in e.attributes().flatten() {
@@ -429,22 +444,27 @@ fn attr_map(e: &BytesStart<'_>) -> HashMap<String, String> {
     map
 }
 
+/// Parse attribute `k` as `i64`, falling back to `default` if missing or invalid.
 fn attr_i64(m: &HashMap<String, String>, k: &str, default: i64) -> i64 {
     m.get(k).and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(default)
 }
 
+/// Parse attribute `k` as `i32`, falling back to `default` if missing or invalid.
 fn attr_i32(m: &HashMap<String, String>, k: &str, default: i32) -> i32 {
     m.get(k).and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(default)
 }
 
+/// Parse attribute `k` as a finite `f32`, falling back to `default` if missing, non-finite, or invalid.
 fn attr_f32(m: &HashMap<String, String>, k: &str, default: f32) -> f32 {
     m.get(k).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(default)
 }
 
+/// Parse attribute `k` as a finite `f64`, falling back to `default` if missing, non-finite, or invalid.
 fn attr_f64(m: &HashMap<String, String>, k: &str, default: f64) -> f64 {
     m.get(k).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(default)
 }
 
+/// Parse attribute `k` as a boolean (`true`/`1` or `false`/`0`), falling back to `default`.
 fn attr_bool(m: &HashMap<String, String>, k: &str, default: bool) -> bool {
     match m.get(k).map(|s| s.trim()) {
         Some("true") | Some("1") => true,
@@ -453,6 +473,7 @@ fn attr_bool(m: &HashMap<String, String>, k: &str, default: bool) -> bool {
     }
 }
 
+/// Consume an XML element to its closing tag and slice its verbatim outer XML from `text` for passthrough.
 fn capture_outer_element(text: &str, reader: &mut Reader<&[u8]>, start_pos: usize, e: &BytesStart<'_>, is_empty: bool) -> Result<String, MtError> {
     if !is_empty {
         reader.read_to_end(e.to_end().name()).map_err(|err| MtError(format!("malformed .sesx XML: {err}")))?;
@@ -466,6 +487,7 @@ fn capture_outer_element(text: &str, reader: &mut Reader<&[u8]>, start_pos: usiz
     Ok(trimmed.to_string())
 }
 
+/// Parse a SESX `component` element, collecting static parameters by name/index and automation keyframes.
 fn parse_component(reader: &mut Reader<&[u8]>, e: &BytesStart<'_>, is_empty: bool) -> Result<RawComponent, MtError> {
     let attrs = attr_map(e);
     let mut comp = RawComponent { id: attrs.get("id").cloned().unwrap_or_default(), ..RawComponent::default() };
@@ -531,6 +553,7 @@ fn parse_component(reader: &mut Reader<&[u8]>, e: &BytesStart<'_>, is_empty: boo
     Ok(comp)
 }
 
+/// Extract combined fader gain in dB (`volume * static gain`) and volume keyframes from a fader component.
 fn apply_fader_component(comp: &RawComponent) -> (f32, Vec<RawKeyframe>) {
     let vol = comp.params_by_name.get("volume").or_else(|| comp.params_by_index.get(&0)).copied().unwrap_or(1.0);
     let stat = comp.params_by_name.get("static gain").or_else(|| comp.params_by_index.get(&1)).copied().unwrap_or(1.0);
@@ -544,6 +567,7 @@ fn apply_fader_component(comp: &RawComponent) -> (f32, Vec<RawKeyframe>) {
     (db, kfs)
 }
 
+/// Extract mute state and mute keyframes from a SESX mute component.
 fn apply_mute_component(comp: &RawComponent) -> (bool, Vec<RawKeyframe>) {
     let p0 = comp.params_by_index.get(&0).copied().unwrap_or(0.0);
     let p1 = comp.params_by_name.get("mute").or_else(|| comp.params_by_index.get(&1)).copied().unwrap_or(0.0);
@@ -557,6 +581,7 @@ fn apply_mute_component(comp: &RawComponent) -> (bool, Vec<RawKeyframe>) {
     (muted, kfs)
 }
 
+/// Extract stereo pan percentage (`-100..+100`) and pan keyframes from a SESX panner component.
 fn apply_pan_component(comp: &RawComponent) -> (f32, Vec<RawKeyframe>) {
     let pan = comp.params_by_name.get("Pan").or_else(|| comp.params_by_index.get(&0)).copied().unwrap_or(0.0) as f32;
     let kfs = comp
@@ -568,6 +593,7 @@ fn apply_pan_component(comp: &RawComponent) -> (f32, Vec<RawKeyframe>) {
     (pan.clamp(-100.0, 100.0), kfs)
 }
 
+/// Parse an `audioClip` element including timeline/source points, fades, gain/mute components, and effects rack.
 fn parse_clip(text: &str, reader: &mut Reader<&[u8]>, e: &BytesStart<'_>, is_empty: bool) -> Result<RawClip, MtError> {
     let a = attr_map(e);
     let mut clip = RawClip {
@@ -661,6 +687,7 @@ fn parse_clip(text: &str, reader: &mut Reader<&[u8]>, e: &BytesStart<'_>, is_emp
     Ok(clip)
 }
 
+/// Apply a parsed `clipGain` or `clipMute` component onto `clip`.
 fn apply_clip_component(clip: &mut RawClip, comp: &RawComponent) {
     match comp.id.as_str() {
         "clipGain" => {
@@ -679,6 +706,7 @@ fn apply_clip_component(clip: &mut RawClip, comp: &RawComponent) {
     }
 }
 
+/// Parse an `audioTrack`, `busTrack`, or `masterTrack` element including parameters, components, and clips.
 fn parse_track(text: &str, reader: &mut Reader<&[u8]>, e: &BytesStart<'_>, kind: RawTrackKind, is_empty: bool) -> Result<RawTrack, MtError> {
     let a = attr_map(e);
     let end_tag: &[u8] = match kind {
@@ -823,6 +851,7 @@ fn parse_track(text: &str, reader: &mut Reader<&[u8]>, e: &BytesStart<'_>, kind:
     Ok(track)
 }
 
+/// Apply a parsed `trackFader`, `trackMute`, or `trackPan` component onto `track`.
 fn apply_track_component(track: &mut RawTrack, comp: &RawComponent) {
     match comp.id.as_str() {
         "trackFader" => {
@@ -844,6 +873,7 @@ fn apply_track_component(track: &mut RawTrack, comp: &RawComponent) {
     }
 }
 
+/// Parse a complete `.sesx` XML document into a `RawSesx` intermediate representation.
 fn parse_sesx_xml(text: &str) -> Result<RawSesx, MtError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut reader = Reader::from_str(text);
@@ -1467,11 +1497,13 @@ pub fn open_sesx(path: &Path) -> Result<(Multitrack, Vec<String>), MtError> {
 
 // ---- Public Writer ---------------------------------------------------------------------------
 
+/// Build a filesystem-safe WAV filename (`<id>-<name>.wav`) for exporting an unbacked audio source.
 fn media_wav_name(id: SourceId, name: &str) -> String {
     let clean: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(40).collect();
     format!("{}-{}.wav", id.0, if clean.is_empty() { "audio".to_string() } else { clean })
 }
 
+/// Derive a stable UUIDv4-formatted GUID from `tag` and `id` so saved SESX components keep reproducible IDs.
 fn deterministic_guid(tag: &str, id: u64) -> String {
     let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
     let mut h2: u64 = 0x1000_0000_01b3_55aa;
@@ -1481,12 +1513,14 @@ fn deterministic_guid(tag: &str, id: u64) -> String {
     }
     let a = (h1 >> 32) as u32;
     let b = ((h1 >> 16) & 0xffff) as u16;
+    // Set RFC 4122 version 4 and variant 1 bits so external SESX hosts accept the GUID as a valid UUID.
     let c = ((h1 & 0x0fff) as u16) | 0x4000;
     let d = (((h2 >> 48) & 0x3fff) as u16) | 0x8000;
     let e = h2 & 0x0000_ffff_ffff_ffff;
     format!("{a:08x}-{b:04x}-{c:04x}-{d:04x}-{e:012x}")
 }
 
+/// Re-indent a preserved passthrough XML block line by line and append it to `out`.
 fn write_indented_block(out: &mut String, block: &str, indent: &str) {
     for line in block.lines() {
         let trimmed = line.trim_end();

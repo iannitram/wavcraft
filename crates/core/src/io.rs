@@ -66,6 +66,7 @@ pub enum OpenError {
 }
 
 impl std::fmt::Display for OpenError {
+    /// Format a user-facing description of why the audio file could not be opened.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             OpenError::Io(e) => write!(f, "cannot read the file: {e}"),
@@ -106,15 +107,18 @@ impl std::fmt::Display for OpenError {
 impl std::error::Error for OpenError {}
 
 impl From<io::Error> for OpenError {
+    /// Wrap a raw filesystem I/O error as `OpenError::Io`.
     fn from(e: io::Error) -> Self {
         OpenError::Io(e.to_string())
     }
 }
 
+/// Build an `OpenError::Decode` for structurally invalid or corrupted audio data.
 pub(crate) fn malformed(what: impl std::fmt::Display) -> OpenError {
     OpenError::Decode(format!("malformed audio: {what}"))
 }
 
+/// Build an `OpenError::Decode` for a valid audio format or feature WavCraft does not support.
 pub(crate) fn unsupported(what: impl std::fmt::Display) -> OpenError {
     OpenError::Decode(format!("unsupported audio: {what}"))
 }
@@ -197,6 +201,7 @@ pub fn open_raw(path: &Path, spec: &RawSpec, opts: &OpenOptions, progress: &mut 
     open_inner(path, opts, Some(spec), progress, cancel)
 }
 
+/// Open `path` (headered or headerless `raw`), create or reuse the session store, and stream audio into it.
 fn open_inner(
     path: &Path,
     opts: &OpenOptions,
@@ -240,6 +245,7 @@ pub fn open_into(
     stream_file(path, file, file_len, head, store, free_space, Some(expect_rate), None, progress, cancel)
 }
 
+/// Dispatch a file to its container reader or Symphonia fallback, flush blocks, and attach origin and markers.
 #[allow(clippy::too_many_arguments)]
 fn stream_file(
     path: &Path,
@@ -368,6 +374,7 @@ impl Job<'_> {
         }
     }
 
+    /// Abort with `OpenError::Cancelled` if cancelled; otherwise report fractional byte progress at `at`.
     fn check(&mut self, at: u64) -> Result<(), OpenError> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(OpenError::Cancelled);
@@ -450,6 +457,7 @@ struct Builder {
 }
 
 impl Builder {
+    /// Allocate a `Builder` with per-channel scratch planes after checking the scratch memory cap.
     fn new(store: &Store, channels: usize, encoding: Encoding) -> Result<Builder, OpenError> {
         // Check if the memory usage would be excessive
         let estimated_size = channels
@@ -493,6 +501,7 @@ impl Builder {
         Ok(())
     }
 
+    /// Return `true` once the scratch planes hold at least `CHUNK_FRAMES` samples ready to flush.
     fn full(&self) -> bool {
         self.planes.first().is_some_and(|p| p.len() >= CHUNK_FRAMES)
     }
@@ -539,6 +548,7 @@ enum PcmKind {
 }
 
 impl PcmKind {
+    /// Return the container width in bytes for a single sample of this PCM layout.
     fn bytes(self) -> usize {
         match self {
             PcmKind::Int { bytes, .. } | PcmKind::Float { bytes, .. } => bytes,
@@ -558,11 +568,13 @@ fn decode_sample(s: &[u8], kind: PcmKind) -> f32 {
             for i in 0..bytes {
                 let idx = if big_endian { i } else { bytes - 1 - i };
                 let mut byte = s.get(idx).copied().unwrap_or(0);
+                // Unsigned 8-bit WAV PCM is offset-binary (0..255); flipping the MSB converts to signed two's complement.
                 if unsigned && i == 0 {
                     byte ^= 0x80;
                 }
                 acc = (acc << 8) | u32::from(byte);
             }
+            // Left-justify into 32 bits so 8/16/24/32-bit integers share one exact division by 2^31.
             let shifted = acc << (32 - 8 * bytes as u32);
             (f64::from(shifted as i32) / 2_147_483_648.0) as f32
         }
@@ -814,34 +826,42 @@ pub(crate) const WAVE_FORMAT_PCM: u16 = 1;
 pub(crate) const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 
+/// Read a 4-byte ASCII chunk identifier (FourCC) starting at `pos`, or `None` if out of bounds.
 pub(crate) fn tag(b: &[u8], pos: usize) -> Option<[u8; 4]> {
     b.get(pos..pos.checked_add(4)?)?.try_into().ok()
 }
 
+/// Read a little-endian `u16` at byte offset `pos`, or `None` if out of bounds.
 pub(crate) fn le_u16(b: &[u8], pos: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(pos..pos.checked_add(2)?)?.try_into().ok()?))
 }
 
+/// Read a little-endian `u32` at byte offset `pos`, or `None` if out of bounds.
 pub(crate) fn le_u32(b: &[u8], pos: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(pos..pos.checked_add(4)?)?.try_into().ok()?))
 }
 
+/// Read a little-endian `u64` at byte offset `pos`, or `None` if out of bounds.
 pub(crate) fn le_u64(b: &[u8], pos: usize) -> Option<u64> {
     Some(u64::from_le_bytes(b.get(pos..pos.checked_add(8)?)?.try_into().ok()?))
 }
 
+/// Read a big-endian `u16` at byte offset `pos`, or `None` if out of bounds.
 pub(crate) fn be_u16(b: &[u8], pos: usize) -> Option<u16> {
     Some(u16::from_be_bytes(b.get(pos..pos.checked_add(2)?)?.try_into().ok()?))
 }
 
+/// Read a big-endian `u32` at byte offset `pos`, or `None` if out of bounds.
 pub(crate) fn be_u32(b: &[u8], pos: usize) -> Option<u32> {
     Some(u32::from_be_bytes(b.get(pos..pos.checked_add(4)?)?.try_into().ok()?))
 }
 
+/// Return `true` if `b` begins with a RIFF, RF64, or BW64 header carrying a `WAVE` form type.
 pub(crate) fn is_wav(b: &[u8]) -> bool {
     matches!(tag(b, 0), Some(t) if &t == b"RIFF" || &t == b"RF64" || &t == b"BW64") && tag(b, 8).is_some_and(|t| &t == b"WAVE")
 }
 
+/// Return `true` if `b` begins with a `FORM` header carrying an `AIFF` or `AIFC` form type.
 pub(crate) fn is_aiff(b: &[u8]) -> bool {
     tag(b, 0).is_some_and(|t| &t == b"FORM") && tag(b, 8).is_some_and(|t| &t == b"AIFF" || &t == b"AIFC")
 }
@@ -858,6 +878,7 @@ pub(crate) struct Fmt {
     pub(crate) block_align: u16,
 }
 
+/// Parse a WAV `fmt ` chunk body, unwrapping `WAVE_FORMAT_EXTENSIBLE` sub-format and channel mask fields.
 pub(crate) fn parse_fmt(c: &[u8]) -> Result<Fmt, OpenError> {
     let short = || malformed("fmt chunk too short");
     let mut fmt = Fmt {
@@ -885,11 +906,13 @@ pub(crate) fn parse_fmt(c: &[u8]) -> Result<Fmt, OpenError> {
     Ok(fmt)
 }
 
+/// Decode a NUL-terminated or space-padded fixed-width UTF-8/ASCII metadata field.
 pub(crate) fn fixed_str(b: &[u8]) -> String {
     let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
     String::from_utf8_lossy(b.get(..end).unwrap_or_default()).trim_end().to_string()
 }
 
+/// Parse a Broadcast Wave Format `bext` chunk (at least 346 bytes) into `BwfInfo`.
 fn parse_bext(c: &[u8]) -> Option<BwfInfo> {
     if c.len() < 346 {
         return None;
@@ -906,6 +929,7 @@ fn parse_bext(c: &[u8]) -> Option<BwfInfo> {
     })
 }
 
+/// Parse a WAV/RF64/BW64 file's chunks, populate `SourceFormat` metadata, and stream PCM or delegate to Symphonia.
 fn open_wav(job: &mut Job<'_>, store: &Store, src: &mut SourceFormat) -> Result<Builder, OpenError> {
     let file_len = job.file_len;
     let first = job.read_at(0, 12)?;
@@ -977,6 +1001,7 @@ fn open_wav(job: &mut Job<'_>, store: &Store, src: &mut SourceFormat) -> Result<
                 _ => {}
             }
         }
+        // RIFF chunks are word-aligned (2-byte boundary), so odd-sized chunks carry a 1-byte pad.
         pos = body + declared + (declared & 1);
     }
 
@@ -1076,10 +1101,12 @@ pub(crate) fn extended_to_f64(b: &[u8]) -> Option<f64> {
     if exp == 0x7FFF {
         return None;
     }
+    // IEEE 754 80-bit extended uses exponent bias 16383 and an explicit integer bit at bit 63.
     let v = mant as f64 * 2f64.powi(exp - 16383 - 63);
     Some(if se & 0x8000 != 0 { -v } else { v })
 }
 
+/// Parse an AIFF/AIFF-C file's `COMM` and `SSND` chunks and stream PCM or delegate compressed codecs to Symphonia.
 fn open_aiff(job: &mut Job<'_>, store: &Store, src: &mut SourceFormat) -> Result<Builder, OpenError> {
     let file_len = job.file_len;
     let first = job.read_at(0, 12)?;
@@ -1189,6 +1216,7 @@ struct CountingFile {
 }
 
 impl Read for CountingFile {
+    /// Read bytes from the underlying file and advance the shared byte-position counter.
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.file.read(buf)?;
         self.pos.fetch_add(n as u64, Ordering::Relaxed);
@@ -1197,6 +1225,7 @@ impl Read for CountingFile {
 }
 
 impl Seek for CountingFile {
+    /// Seek the underlying file and synchronize the shared byte-position counter.
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         let at = self.file.seek(to)?;
         self.pos.store(at, Ordering::Relaxed);
@@ -1205,15 +1234,18 @@ impl Seek for CountingFile {
 }
 
 impl MediaSource for CountingFile {
+    /// Report that the backing filesystem file supports seeking.
     fn is_seekable(&self) -> bool {
         true
     }
 
+    /// Return the total byte length of the backing file.
     fn byte_len(&self) -> Option<u64> {
         Some(self.len)
     }
 }
 
+/// Infer a `FileFormat` from the probed Symphonia codec when header detection returned `FileFormat::Other`.
 pub(crate) fn format_from_codec(codec: CodecType, detected: FileFormat) -> FileFormat {
     if detected != FileFormat::Other {
         return detected;
@@ -1228,6 +1260,7 @@ pub(crate) fn format_from_codec(codec: CodecType, detected: FileFormat) -> FileF
     }
 }
 
+/// Map Symphonia `CodecParameters` to a WavCraft `SampleFormat`, treating lossy codecs as `Compressed`.
 pub(crate) fn sample_format_of(p: &CodecParameters) -> SampleFormat {
     let c = p.codec;
     if c == sc::CODEC_TYPE_PCM_F32LE || c == sc::CODEC_TYPE_PCM_F32BE {
@@ -1261,6 +1294,7 @@ pub(crate) fn sample_format_of(p: &CodecParameters) -> SampleFormat {
     }
 }
 
+/// Convert a Symphonia error into a descriptive `OpenError`.
 pub(crate) fn sym_err(e: SymError) -> OpenError {
     match e {
         SymError::Unsupported(m) => unsupported(m),
@@ -1290,6 +1324,7 @@ fn open_symphonia(
     Ok(built)
 }
 
+/// Probe and decode an audio stream via Symphonia packet by packet, handling mid-stream resets and damaged packets.
 fn decode_symphonia(
     source: CountingFile,
     pos: &AtomicU64,
