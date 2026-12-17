@@ -141,7 +141,7 @@ pub struct ConvertSettings {
 
 impl ConvertSettings {
     /// Settings from `key=value` words: `rate=44100 channels=1 bits=16 quality=high mix=50,50`.
-    /// `bits` is 16, 24 or 32 (32-bit float); `mix` is percent per source channel.
+    /// `bits` is 16, 24 or 32 (32-bit float); `mix` is finite percent values per source channel.
     pub fn parse(text: &str) -> Result<ConvertSettings, String> {
         let mut s = ConvertSettings::default();
         let mut dither: Option<DitherSettings> = None;
@@ -172,7 +172,7 @@ impl ConvertSettings {
                 "mix" => {
                     s.mix_pct = v
                         .split(',')
-                        .map(|p| p.parse::<f32>().map_err(|_| format!("mix={v}: percentages separated by commas")))
+                        .map(|p| p.parse::<f32>().ok().filter(|x| x.is_finite()).ok_or_else(|| format!("mix={v}: percentages separated by commas")))
                         .collect::<Result<_, _>>()?
                 }
                 _ => return Err(format!("unknown setting {k:?}")),
@@ -725,5 +725,13 @@ mod carry_tests {
         let e = interpret_rate(&d, 24_000).unwrap();
         assert_eq!(e.state.sample_rate(), 24_000);
         assert_eq!(e.state.standin(), &[10, 4000], "same frames: they move in time with the audio");
+    }
+
+    #[test]
+    fn parse_rejects_non_finite_mix_percentages() {
+        assert!(ConvertSettings::parse("mix=NaN,50").is_err());
+        assert!(ConvertSettings::parse("mix=50,inf").is_err());
+        assert!(ConvertSettings::parse("mix=-inf,50").is_err());
+        assert!(ConvertSettings::parse("mix=50,50").is_ok());
     }
 }
