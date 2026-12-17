@@ -170,19 +170,23 @@ pub(super) fn write_mp3_stream(doc: &DocState, mut file: File, part: &Part, prog
             let spec = ResampleMp3Spec { in_rate, out_rate, mix_down };
             stream_resampled_mp3(doc, part, spec, &mut sink, progress, hooks)?;
         }
+    }
 
-        let tag = sink.enc.finish(sink.mp3_buf);
-        sink.flush()?;
-        if let Some(tag) = tag {
-            let head = tag.as_bytes();
-            if *sink.total_written < head.len() as u64 {
-                return Err(invalid("MP3 encoder gave a short stream"));
-            }
-            // Overwrite the placeholder Info frame at offset 0. `InfoTag::write_to` is not used
-            // because it indexes a whole-stream slice; seeking in the atomic temp file keeps RAM O(1).
-            sink.out.seek(SeekFrom::Start(0))?;
-            sink.out.write_all(head)?;
+    let tag = enc.finish(&mut mp3_buf);
+    if !mp3_buf.is_empty() {
+        file.write_all(&mp3_buf)?;
+        total_written += mp3_buf.len() as u64;
+        mp3_buf.clear();
+    }
+    if let Some(tag) = tag {
+        let head = tag.as_bytes();
+        if total_written < head.len() as u64 {
+            return Err(invalid("MP3 encoder gave a short stream"));
         }
+        // Overwrite the placeholder Info frame at offset 0. `InfoTag::write_to` is not used
+        // because it indexes a whole-stream slice; seeking in the atomic temp file keeps RAM O(1).
+        file.seek(SeekFrom::Start(0))?;
+        file.write_all(head)?;
     }
     file.sync_all()?;
     Ok(file)
