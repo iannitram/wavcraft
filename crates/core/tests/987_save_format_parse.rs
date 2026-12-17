@@ -32,7 +32,7 @@ fn parse_still_accepts_aif_and_ignores_case_and_spaces() {
 
 #[test]
 fn the_key_doc_comment_lists_ogg() {
-    let src = include_str!("../src/save.rs");
+    let src = include_str!("../src/save/formats.rs");
     let imp = src.find("impl SaveFormat {").expect("impl SaveFormat is in save.rs");
     let at = imp + src[imp..].find("pub fn key(self)").expect("SaveFormat::key is in save.rs");
     let before = &src[..src[..at].rfind('\n').expect("a line break before key") + 1];
