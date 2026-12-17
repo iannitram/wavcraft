@@ -86,21 +86,15 @@ impl MtView {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if !is_bus {
-                    let i_btn = egui::Button::new(egui::RichText::new("I").small().color(if mon {
-                        theme::pal().white
-                    } else {
-                        theme::pal().text_dim
-                    }))
-                    .fill(if mon { theme::pal().accent } else { theme::pal().button_off });
+                    let i_btn =
+                        egui::Button::new(egui::RichText::new("I").small().color(if mon { theme::pal().white } else { theme::pal().text_dim }))
+                            .fill(if mon { theme::pal().accent } else { theme::pal().button_off });
                     if ui.add_sized([18.0, 18.0], i_btn).on_hover_text("Input monitor").clicked() {
                         mon = !mon;
                     }
-                    let r_btn = egui::Button::new(egui::RichText::new("R").small().color(if arm {
-                        theme::pal().white
-                    } else {
-                        theme::pal().text_dim
-                    }))
-                    .fill(if arm { theme::pal().alert } else { theme::pal().button_off });
+                    let r_btn =
+                        egui::Button::new(egui::RichText::new("R").small().color(if arm { theme::pal().white } else { theme::pal().text_dim }))
+                            .fill(if arm { theme::pal().alert } else { theme::pal().button_off });
                     if ui.add_sized([18.0, 18.0], r_btn).on_hover_text("Arm track for recording").clicked() {
                         arm = !arm;
                     }
@@ -290,7 +284,8 @@ impl MtView {
         }
 
         // Drag bottom edge of track header to resize track height.
-        let resize_strip = Rect::from_min_max(pos2(info.header.left(), info.header.bottom() - 4.0), pos2(info.header.right(), info.header.bottom() + 2.0));
+        let resize_strip =
+            Rect::from_min_max(pos2(info.header.left(), info.header.bottom() - 4.0), pos2(info.header.right(), info.header.bottom() + 2.0));
         let resize_resp =
             ui.interact(resize_strip, ui.id().with(("track_resize", id.0)), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeVertical);
         if resize_resp.dragged() {
