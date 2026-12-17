@@ -23,7 +23,6 @@ mod effect_bodies;
 mod effect_dialog;
 mod effect_frame;
 mod effect_preview;
-#[allow(dead_code)]
 mod faces;
 mod fade_drag;
 mod files;
@@ -44,13 +43,10 @@ mod oscb;
 mod parametric_eq_ui;
 mod player;
 mod playlist_panel;
+mod rack_panel;
 mod rec_input;
 mod recording;
-// Not called yet: the Reveal in file manager menu item will use it.
-mod rack_panel;
 mod recovery;
-#[allow(dead_code)]
-mod reveal;
 mod selflog;
 mod shortcut_editor;
 mod spectrum;

@@ -10,9 +10,9 @@ use wavcraft_core::transcript::{Transcript, Word, filler};
 
 /// Draw `words` wrapped in order, highlighting `current` if set. Returns the index of the word
 /// clicked this frame, if any.
-// Kept for the L2.4 tests: the panel's call site in app.rs uses `show_with_drag`, so nothing in a
-// release build calls this wrapper.
-#[allow(dead_code)]
+// Kept for the L2.4 tests: the panel's call site in app.rs uses `show_with_matches`, so nothing in
+// a release build calls this wrapper.
+#[cfg(test)]
 pub fn show(ui: &mut egui::Ui, words: &[Word], current: Option<usize>) -> Option<usize> {
     show_with_drag(ui, words, current).0
 }
@@ -21,14 +21,15 @@ pub fn show(ui: &mut egui::Ui, words: &[Word], current: Option<usize>) -> Option
 /// dragged over between press and release (`None` when the pointer did not drag). A drag is not a
 /// click: the pressed word's response stops the drag on the release frame, and the word under the
 /// pointer there is the other end of the range, in either order.
+#[cfg(test)]
 pub fn show_with_drag(ui: &mut egui::Ui, words: &[Word], current: Option<usize>) -> (Option<usize>, Option<(usize, usize)>) {
     show_with_matches(ui, words, current, &[])
 }
 
-/// The same drawing and click report as [`show_with_drag`], plus the L5.5 search highlight: each
+/// The same drawing and click report as `show_with_drag`, plus the L5.5 search highlight: each
 /// word marked in `matched` (one flag per word, in the words' order, as the window's search gives)
 /// is drawn over a filled highlight rectangle, so a search's matches stand out from the words that
-/// do not match. An empty `matched` marks nothing, which is what [`show_with_drag`] passes, so the
+/// do not match. An empty `matched` marks nothing, which is what `show_with_drag` passes, so the
 /// drawing is exactly the one it has always been.
 pub fn show_with_matches(ui: &mut egui::Ui, words: &[Word], current: Option<usize>, matched: &[bool]) -> (Option<usize>, Option<(usize, usize)>) {
     if words.is_empty() {

@@ -5,9 +5,6 @@
 //! the blocks are resampled with [`Resampler`] before they go into the ring. E6.2 starts it from
 //! the control channel.
 
-// Not called yet: E6.2 starts the worker.
-#![allow(dead_code)]
-
 use std::io;
 use std::ops::Range;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -50,6 +47,7 @@ struct Output {
 pub struct EffectPreview {
     tx: Sender<Msg>,
     ring: Arc<MonitorRing>,
+    #[cfg(test)]
     error: Arc<Mutex<Option<String>>>,
     out_rate: u32,
     handle: Option<JoinHandle<()>>,
@@ -59,6 +57,7 @@ impl EffectPreview {
     /// Start a worker that loops `range` (the whole file when empty) through `effect` with
     /// `params`, on its own copy of `doc`. A spawn failure is returned; a bad selection or
     /// settings are reported through [`EffectPreview::error`] once the worker has run.
+    #[cfg(test)]
     pub fn start(
         doc: DocState,
         effect: &'static dyn Effect,
@@ -70,7 +69,7 @@ impl EffectPreview {
         EffectPreview::start_at_rate(doc, effect, params, range, channels, rate)
     }
 
-    /// Like [`EffectPreview::start`], but the ring holds frames at `out_rate` (the output
+    /// Like `EffectPreview::start`, but the ring holds frames at `out_rate` (the output
     /// device's rate): the blocks are resampled when it differs from the file's rate. An
     /// `out_rate` of 0 means the file rate.
     pub fn start_at_rate(
@@ -86,9 +85,18 @@ impl EffectPreview {
         let ring = MonitorRing::new(RING_FRAMES, u16::try_from(doc_channels).unwrap_or(u16::MAX));
         let (tx, rx) = mpsc::channel();
         let error = Arc::new(Mutex::new(None));
-        let output = Output { ring: Arc::clone(&ring), rx, error: Arc::clone(&error), out_rate };
+        #[cfg(test)]
+        let error_slot = Arc::clone(&error);
+        let output = Output { ring: Arc::clone(&ring), rx, error, out_rate };
         let handle = thread::Builder::new().name("effect-preview".into()).spawn(move || run(doc, effect, params, range, channels, output))?;
-        Ok(EffectPreview { tx, ring, error, out_rate, handle: Some(handle) })
+        Ok(EffectPreview {
+            tx,
+            ring,
+            #[cfg(test)]
+            error: error_slot,
+            out_rate,
+            handle: Some(handle),
+        })
     }
 
     /// The ring the worker fills, for the output to read.
@@ -102,7 +110,7 @@ impl EffectPreview {
     }
 
     /// Send new settings. They take effect at the current position; a dead worker is reported
-    /// through [`EffectPreview::error`].
+    /// through `EffectPreview::error`.
     pub fn set_params(&self, params: Vec<f64>) {
         let _ = self.tx.send(Msg::Params(params));
     }
@@ -113,11 +121,13 @@ impl EffectPreview {
     }
 
     /// The first failure the worker reported, if any.
+    #[cfg(test)]
     pub fn error(&self) -> Option<String> {
         self.error.lock().ok().and_then(|slot| slot.clone())
     }
 
     /// Whether the worker thread is still running.
+    #[cfg(test)]
     pub fn is_running(&self) -> bool {
         self.handle.as_ref().is_some_and(|h| !h.is_finished())
     }
