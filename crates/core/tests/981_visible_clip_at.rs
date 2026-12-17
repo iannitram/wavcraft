@@ -59,7 +59,7 @@ fn a_track_that_does_not_exist_finds_no_clip() {
 
 #[test]
 fn the_lane_click_handler_uses_the_core_hit_test() {
-    let ui = include_str!("../../../apps/wavcraft/src/multitrack_ui.rs");
+    let ui = include_str!("../../../apps/wavcraft/src/multitrack_ui/lanes.rs");
     assert!(ui.contains("mt.visible_clip_at(id, sec)"), "the lane click handler must call mt.visible_clip_at(id, sec)");
     assert!(!ui.contains("clips.iter().find(|c| (c.start as f64 / rate.."), "the unfiltered clips.iter().find hit test must be gone");
 }
