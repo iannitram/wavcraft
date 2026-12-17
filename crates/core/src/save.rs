@@ -1691,7 +1691,11 @@ pub fn write_file_atomic(target: &Path, bytes: &[u8], owner_only: bool) -> io::R
 }
 
 /// `x` (full scale ±1) as a `bits`-bit integer, rounded and clamped; NaN is 0.
+/// Returns `0` when `bits` is outside `1..=32`.
 pub fn quantize(x: f32, bits: u32) -> i32 {
+    if !(1..=32).contains(&bits) {
+        return 0;
+    }
     let scale = (1u64 << (bits - 1)) as f64;
     let x = if x.is_nan() { 0.0 } else { f64::from(x) };
     (x * scale).round().clamp(-scale, scale - 1.0) as i32
@@ -1792,4 +1796,21 @@ fn write_au_header(out: &mut impl Write, channels: u16, sample_rate: u32, ty: Sa
     out.write_all(&sample_rate.to_be_bytes())?;
     out.write_all(&u32::from(channels).to_be_bytes())?;
     Ok(data_len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quantize_guards_out_of_range_bits_and_non_finite_samples() {
+        assert_eq!(quantize(0.5, 0), 0);
+        assert_eq!(quantize(0.5, 33), 0);
+        assert_eq!(quantize(0.5, 65), 0);
+        assert_eq!(quantize(f32::NAN, 16), 0);
+        assert_eq!(quantize(f32::INFINITY, 16), 32_767);
+        assert_eq!(quantize(f32::NEG_INFINITY, 16), -32_768);
+        assert_eq!(quantize(1.0, 32), i32::MAX);
+        assert_eq!(quantize(-1.0, 32), i32::MIN);
+    }
 }
