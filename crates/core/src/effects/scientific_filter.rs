@@ -54,18 +54,23 @@ struct C {
 }
 
 impl C {
+    /// Construct a complex number `re + i * im` for pole-zero filter design.
     const fn new(re: f64, im: f64) -> C {
         C { re, im }
     }
+    /// Return the complex sum `self + o`.
     fn add(self, o: C) -> C {
         C::new(self.re + o.re, self.im + o.im)
     }
+    /// Return the complex difference `self - o`.
     fn sub(self, o: C) -> C {
         C::new(self.re - o.re, self.im - o.im)
     }
+    /// Return the complex product `self * o`.
     fn mul(self, o: C) -> C {
         C::new(self.re * o.re - self.im * o.im, self.re * o.im + self.im * o.re)
     }
+    /// Return the complex quotient `self / o`, returning `0` if `o` has zero norm.
     fn div(self, o: C) -> C {
         let d = o.re * o.re + o.im * o.im;
         if d == 0.0 {
@@ -73,14 +78,18 @@ impl C {
         }
         C::new((self.re * o.re + self.im * o.im) / d, (self.im * o.re - self.re * o.im) / d)
     }
+    /// Scale both real and imaginary parts by the real factor `k`.
     fn scale(self, k: f64) -> C {
         C::new(self.re * k, self.im * k)
     }
+    /// Return the Euclidean modulus `|self|`.
     fn abs(self) -> f64 {
         self.re.hypot(self.im)
     }
+    /// Return the principal complex square root with non-negative real part.
     fn sqrt(self) -> C {
         let r = self.abs();
+        // Half-angle formula avoids polar atan2/sin/cos and preserves sign of im.
         let re = ((r + self.re) / 2.0).max(0.0).sqrt();
         let im = ((r - self.re) / 2.0).max(0.0).sqrt();
         C::new(re, if self.im < 0.0 { -im } else { im })
@@ -136,6 +145,7 @@ fn bessel_poles(n: usize) -> Vec<C> {
     roots.into_iter().map(|r| r.scale(1.0 / w3)).collect()
 }
 
+/// Compute left-half-plane analog Butterworth prototype poles of order `n` on the unit circle.
 fn butter_poles(n: usize) -> Vec<C> {
     (0..n)
         .map(|k| {
@@ -145,7 +155,9 @@ fn butter_poles(n: usize) -> Vec<C> {
         .collect()
 }
 
+/// Compute left-half-plane Chebyshev Type I prototype poles of order `n` with `ripple_db` passband ripple.
 fn cheby_poles(n: usize, ripple_db: f64) -> Vec<C> {
+    // Ripple factor epsilon and hyperbolic eccentricity mu place poles on an ellipse in the left half-plane.
     let eps = (10f64.powf(ripple_db.max(0.01) / 10.0) - 1.0).sqrt();
     let mu = (1.0 / eps).asinh() / n as f64;
     (0..n)
@@ -177,7 +189,9 @@ struct Sos {
 }
 
 impl Sos {
+    /// Advance one sample through this transposed Direct Form II second-order section.
     fn tick(&mut self, x: f64) -> f64 {
+        // Transposed Direct Form II minimizes internal overflow and roundoff noise in high-order cascades.
         let y = self.b[0] * x + self.z[0];
         self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];
         self.z[1] = self.b[2] * x - self.a[1] * y;
@@ -210,6 +224,7 @@ pub struct Design {
 }
 
 impl Design {
+    /// Synthesize cascaded digital second-order sections and passband-normalized gain from `p` at `rate` Hz.
     pub fn new(p: &[f64], rate: f64) -> Design {
         let get = |i: usize, d: f64| p.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d);
         let kind = get(TYPE, 0.0).round().clamp(0.0, 3.0) as usize;
@@ -219,6 +234,7 @@ impl Design {
         let f1 = get(CUTOFF, 59.0).clamp(1.0, nyq);
         let f2 = get(HIGH_CUTOFF, 61.0).clamp(f1 * 1.0001, nyq.max(f1 * 1.0002));
         let ripple = get(PASS_RIPPLE, 0.0);
+        // Bilinear frequency prewarping maps digital cutoff f to analog rad/s so critical edges land exactly.
         let warp = |f: f64| 2.0 * rate * (PI * f / rate).tan();
         let (w1, w2) = (warp(f1), warp(f2));
         let w0 = (w1 * w2).sqrt();
@@ -334,6 +350,7 @@ impl Design {
         20.0 * h.abs().max(1e-30).log10()
     }
 
+    /// Return the number of cascaded second-order sections in this filter design.
     pub fn order(&self) -> usize {
         self.sections.len()
     }
@@ -345,10 +362,12 @@ struct SciRun {
 }
 
 impl SciRun {
+    /// Build a per-channel stateful runner cloned from the synthesized [`Design`].
     fn new(p: &[f64], channels: usize, rate: u32) -> SciRun {
         let d = Design::new(p, f64::from(rate));
         SciRun { design: vec![d.sections.clone(); channels], gain: d.gain }
     }
+    /// Stream every channel through its cascaded double-precision second-order sections and output gain.
     fn run(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         for ((i, o), secs) in input.iter().zip(output.iter_mut()).zip(self.design.iter_mut()) {
             for (x, y) in i.iter().zip(o.iter_mut()) {
@@ -363,6 +382,7 @@ impl SciRun {
 }
 
 impl Run for SciRun {
+    /// Process one offline chunk through the scientific filter cascade.
     fn process(&mut self, _f: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         self.run(input, output);
         Ok(())
@@ -370,9 +390,11 @@ impl Run for SciRun {
 }
 
 impl EffectStream for SciRun {
+    /// Process one live Effects Rack audio block without allocating.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         self.run(input, output);
     }
+    /// Zero all second-order section delay states across every channel.
     fn reset(&mut self) {
         for s in self.design.iter_mut().flatten() {
             s.z = [0.0; 2];
@@ -381,21 +403,27 @@ impl EffectStream for SciRun {
 }
 
 impl Effect for ScientificFilter {
+    /// Return the stable effect identifier (`"scientific_filter"`).
     fn id(&self) -> &'static str {
         "scientific_filter"
     }
+    /// Return the display name (`"Scientific Filter"`).
     fn name(&self) -> &'static str {
         "Scientific Filter"
     }
+    /// Return the filter family, mode, cutoff, order/transition, ripple, and gain parameter descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         &PARAMS
     }
+    /// Start an offline scientific filter run for `ctx`'s channel count and sample rate.
     fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(SciRun::new(p, ctx.channels.len(), ctx.sample_rate))))
     }
+    /// Create a real-time Effects Rack scientific filter stream.
     fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         Ok(Some(Box::new(SciRun::new(p, channels, rate))))
     }
+    /// Reject stateless processing because IIR sections retain delay state across chunks.
     fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Scientific Filter runs through Effect::begin"))
     }

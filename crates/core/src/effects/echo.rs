@@ -51,18 +51,23 @@ const PARAMS: [ParamDesc; 16] = [
 ];
 
 impl Effect for Echo {
+    /// Return the stable effect identifier (`"echo"`).
     fn id(&self) -> &'static str {
         "echo"
     }
+    /// Return the display name (`"Echo"`).
     fn name(&self) -> &'static str {
         "Echo"
     }
+    /// Return the stereo delay, feedback, level, 8-band feedback EQ, lock, and bounce descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         &PARAMS
     }
+    /// Start an offline echo run using each channel's parity to select left or right settings.
     fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(EchoRun::new(p, &ctx.channels, ctx.sample_rate))))
     }
+    /// Create a real-time Effects Rack echo stream.
     fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         if p.len() != PARAMS.len() {
             return Ok(None);
@@ -70,6 +75,7 @@ impl Effect for Echo {
         let list: Vec<usize> = (0..channels).collect();
         Ok(Some(Box::new(EchoRun::new(p, &list, rate))))
     }
+    /// Reject stateless processing because echo keeps feedback delay-line and EQ state.
     fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Echo runs through Effect::begin"))
     }
@@ -123,10 +129,12 @@ fn limit_loop(x: f32) -> f32 {
         return 0.0;
     }
     let a = x.abs();
+    // C1-continuous knee at |x| = 2.0: slope is 1 at the join and asymptotes smoothly to +/-4.0.
     if a <= 2.0 { x } else { x.signum() * (2.0 + 2.0 * ((a - 2.0) * 0.5).tanh()) }
 }
 
 impl EchoRun {
+    /// Build per-channel circular delay lines and feedback EQ banks from `p`.
     fn new(p: &[f64], channels: &[usize], rate: u32) -> EchoRun {
         let get = |i: usize, d: f64| p.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d);
         let lines = channels
@@ -146,6 +154,7 @@ impl EchoRun {
         EchoRun { lines, bounce: get(BOUNCE, 0.0) >= 0.5 && channels.len() == 2 }
     }
 
+    /// Advance the echo delay lines, applying feedback EQ, loop limiting, and optional stereo bounce.
     fn run_into(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         let frames = input.first().map_or(0, |c| c.len());
         let n = input.len().min(output.len()).min(self.lines.len());
@@ -187,6 +196,7 @@ impl EchoRun {
 }
 
 impl Run for EchoRun {
+    /// Process one offline chunk through the echo feedback lines.
     fn process(&mut self, _first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         self.run_into(input, output);
         Ok(())
@@ -194,9 +204,11 @@ impl Run for EchoRun {
 }
 
 impl EffectStream for EchoRun {
+    /// Process one live Effects Rack audio block without allocating.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         self.run_into(input, output);
     }
+    /// Zero all delay lines, rewind write pointers, and reset every feedback EQ biquad.
     fn reset(&mut self) {
         for l in &mut self.lines {
             l.line.iter_mut().for_each(|v| *v = 0.0);

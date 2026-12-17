@@ -30,15 +30,19 @@ const PARAMS: [ParamDesc; 6] = [
 ];
 
 impl Effect for Delay {
+    /// Return the stable effect identifier (`"delay"`).
     fn id(&self) -> &'static str {
         "delay"
     }
+    /// Return the display name (`"Delay"`).
     fn name(&self) -> &'static str {
         "Delay"
     }
+    /// Return the left/right delay time, mix, and phase-invert parameter descriptors.
     fn parameters(&self) -> &'static [ParamDesc] {
         &PARAMS
     }
+    /// Start an offline delay run that reads shifted taps directly from the document.
     fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         let sides = ctx
             .channels
@@ -50,6 +54,7 @@ impl Effect for Delay {
             .collect();
         Ok(Some(Box::new(OfflineDelay { doc: ctx.doc.clone(), range: ctx.range.clone(), channels: ctx.channels.clone(), sides, buf: Vec::new() })))
     }
+    /// Create a real-time Effects Rack delay stream with causal dry/wet alignment.
     fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         if p.len() != PARAMS.len() {
             return Ok(None);
@@ -57,6 +62,7 @@ impl Effect for Delay {
         let list: Vec<usize> = (0..channels).collect();
         Ok(Some(Box::new(DelayRun::new(p, &list, rate))))
     }
+    /// Reject stateless processing because delay taps require sample rate and shift context.
     fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Delay runs through Effect::begin"))
     }
@@ -83,12 +89,14 @@ struct OfflineDelay {
 }
 
 impl Run for OfflineDelay {
+    /// Read each channel's shifted wet tap from the document range and blend it with dry input.
     fn process(&mut self, first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         for (k, (i, o)) in input.iter().zip(output.iter_mut()).enumerate() {
             let (Some(&(frames, dry, wet)), Some(&channel)) = (self.sides.get(k), self.channels.get(k)) else { continue };
             let n = i.len();
             self.buf.clear();
             self.buf.resize(n, 0.0);
+            // Positive delay reads earlier frames; negative delay reads ahead; out-of-range taps stay zero.
             let from = first_frame as i64 - frames;
             let lo = from.max(self.range.start as i64);
             let hi = (from + n as i64).min(self.range.end as i64);
@@ -129,6 +137,7 @@ impl DelayRun {
     /// `channels` are the document channels being processed (their parity picks left or right).
     fn new(p: &[f64], channels: &[usize], rate: u32) -> DelayRun {
         let sides: Vec<_> = channels.iter().map(|&c| side(p, c % 2 == 1)).collect();
+        // Shift all taps by -earliest so negative delays become causal while preserving dry/wet timing.
         let earliest = sides.iter().map(|s| s.0).fold(0.0f64, f64::min);
         let dry_frames = ((-earliest) / 1000.0 * f64::from(rate)).round().max(0.0) as usize;
         let lines = sides
@@ -141,6 +150,7 @@ impl DelayRun {
         DelayRun { lines }
     }
 
+    /// Advance per-channel dry and wet circular delay lines and mix them into `output`.
     fn run_into(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         for ((i, o), l) in input.iter().zip(output.iter_mut()).zip(self.lines.iter_mut()) {
             for (x, y) in i.iter().zip(o.iter_mut()) {
@@ -167,6 +177,7 @@ impl DelayRun {
 }
 
 impl Run for DelayRun {
+    /// Process one offline chunk through the streaming delay lines.
     fn process(&mut self, _first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         self.run_into(input, output);
         Ok(())
@@ -174,9 +185,11 @@ impl Run for DelayRun {
 }
 
 impl EffectStream for DelayRun {
+    /// Process one live Effects Rack audio block without allocating.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         self.run_into(input, output);
     }
+    /// Clear both wet and dry circular delay buffers and rewind their write pointers.
     fn reset(&mut self) {
         for l in &mut self.lines {
             l.line.iter_mut().for_each(|v| *v = 0.0);
