@@ -89,11 +89,13 @@ pub fn parse_rows(args: &str, count: usize) -> Result<Vec<usize>, String> {
 }
 
 impl DiagPanel {
+    /// Creates a closed `DiagPanel` seeded with default DeClipper and DeClicker parameter values.
     pub fn new() -> DiagPanel {
         let (d, c) = (declip::Params::default(), declick::Params::default());
         DiagPanel { declip: [d.threshold_db, f64::from(d.min_run)], declick: [c.sensitivity, c.max_width_ms], ..DiagPanel::default() }
     }
 
+    /// Returns `true` while a background diagnostics scan thread is running.
     pub fn scanning(&self) -> bool {
         self.running.is_some()
     }
@@ -146,6 +148,7 @@ impl DiagPanel {
         self.running = Some(Running { rx, cancel });
     }
 
+    /// Cancels any active diagnostics scan by setting its atomic cancel flag and detaching the worker handle.
     pub fn cancel(&mut self) {
         if let Some(r) = self.running.take() {
             r.cancel.store(true, Ordering::Relaxed);
@@ -187,6 +190,7 @@ impl DiagPanel {
         }
     }
 
+    /// Returns the number of detected defect regions in the last completed scan (0 if none).
     pub fn region_count(&self) -> usize {
         self.found.as_ref().map_or(0, |s| s.regions.len())
     }
@@ -194,6 +198,7 @@ impl DiagPanel {
     /// The tool, document and regions for `rows`, or why they cannot be repaired now.
     pub fn plan(&self, rows: &[usize], current: &Arc<DocState>) -> Result<(Tool, Arc<DocState>, Vec<Region>), String> {
         let Some(s) = &self.found else { return Err("scan first".to_string()) };
+        // Pointer equality verifies the scan belongs to the exact current DocState; any edit invalidates region offsets.
         if !Arc::ptr_eq(&s.doc, current) {
             return Err("the list is stale: the file changed since the scan; scan again".to_string());
         }
@@ -204,6 +209,7 @@ impl DiagPanel {
         Ok((s.tool, s.doc.clone(), regions))
     }
 
+    /// Sets the status message displayed below the Scan/Cancel controls.
     pub fn say(&mut self, text: String) {
         self.message = text;
     }
@@ -281,6 +287,7 @@ impl DiagPanel {
                         ui.strong("");
                         ui.end_row();
                         for (i, r) in found.regions.iter().enumerate() {
+                            // Clicking a row toggles its repair selection and emits Ask::Goto so the main view jumps to it.
                             let mut on = self.selected.contains(&i);
                             let time = format!("{:.4} s", r.start as f64 / rate);
                             let resp = ui.selectable_label(on, time);
