@@ -47,8 +47,10 @@ pub fn render(mt: &Multitrack, start: Samples, frames: usize) -> Vec<Vec<f32>> {
     }
 }
 
-// The engine's master block reads only volume_db_at. Disable automation so it cannot
-// override the exact-zero gain at -144 dB; change only the render/playback snapshot.
+/// Silence a muted master track in the render/playback snapshot by setting `-144 dB` and disabling automation.
+///
+/// The engine's master block reads only `volume_db_at`; disabling automation prevents it from
+/// overriding exact-zero gain while leaving the user's live session untouched.
 fn apply_master_mute(session: &mut Session) {
     for track in &mut session.tracks {
         if track.kind == TrackKind::Master && track.mixer.mute {
@@ -82,6 +84,7 @@ impl PlaybackSession {
         let ids: Vec<_> = session.pool.ids().collect();
         for id in ids {
             let ram = session.pool.get(id).cloned();
+            // Pointer equality on `Arc<SourceAudio>` detects unchanged buffers so live edits avoid respawning worker threads.
             let reused = prev.and_then(|p| p.readers.get(&id)).and_then(|(old_ram, ra)| match (&ram, old_ram) {
                 (Some(a), Some(b)) if Arc::ptr_eq(a, b) => Some(Arc::clone(ra)),
                 _ => None,
@@ -127,6 +130,7 @@ pub struct SilentPlayer {
 }
 
 impl SilentPlayer {
+    /// Create a `SilentPlayer` backed by `ps` and spawn its real-time background clock thread.
     pub fn new(ps: Arc<PlaybackSession>) -> SilentPlayer {
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
@@ -152,26 +156,31 @@ impl SilentPlayer {
         self.shared.swap_live.store(true, Ordering::SeqCst);
     }
 
+    /// Start or restart real-time silent playback from `from` (clamped to non-negative session frames).
     pub fn play(&self, from: Samples) {
         self.shared.position.store(from.max(0), Ordering::SeqCst);
         self.shared.restart.store(true, Ordering::SeqCst);
         self.shared.playing.store(true, Ordering::SeqCst);
     }
 
+    /// Pause silent playback, freezing the playhead at its current frame.
     pub fn stop(&self) {
         self.shared.playing.store(false, Ordering::SeqCst);
     }
 
+    /// Return the current playhead position in session frames.
     pub fn position(&self) -> Samples {
         self.shared.position.load(Ordering::SeqCst)
     }
 
+    /// Return `true` while the silent transport is actively advancing.
     pub fn is_playing(&self) -> bool {
         self.shared.playing.load(Ordering::SeqCst)
     }
 }
 
 impl Drop for SilentPlayer {
+    /// Signal the background clock thread to exit and join it cleanly.
     fn drop(&mut self) {
         self.shared.quit.store(true, Ordering::SeqCst);
         if let Some(t) = self.thread.take() {
@@ -180,6 +189,7 @@ impl Drop for SilentPlayer {
     }
 }
 
+/// Background clock loop that advances silent playback in `SILENT_BLOCK` increments at wall-clock rate.
 fn run(sh: &Shared, snapshot: &Mutex<Arc<PlaybackSession>>) {
     mark_audio_thread();
     let mut ps = Arc::clone(&snapshot.lock().unwrap_or_else(PoisonError::into_inner));
