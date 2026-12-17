@@ -153,24 +153,30 @@ const PARAMS: [ParamDesc; 13] = [
 ];
 
 impl Effect for GuitarSuite {
+    /// Returns the stable machine identifier (`"guitar_suite"`) for this effect.
     fn id(&self) -> &'static str {
         "guitar_suite"
     }
+    /// Returns the display name (`"Guitar Suite"`) shown in the UI.
     fn name(&self) -> &'static str {
         "Guitar Suite"
     }
+    /// Returns the 13 Guitar Suite parameter descriptors (compressor, filter, distortion, amp box, bypasses, and mix %).
     fn parameters(&self) -> &'static [ParamDesc] {
         &PARAMS
     }
+    /// Creates a stateful offline `Run` instance for `ctx.channels.len()` channels at `ctx.sample_rate` (Hz).
     fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         Ok(Some(Box::new(SuiteRun::new(p, ctx.channels.len(), ctx.sample_rate))))
     }
+    /// Creates a real-time `EffectStream` for `channels` at `rate` (Hz); returns `Ok(None)` if `p.len() != 13`.
     fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         if p.len() != PARAMS.len() {
             return Ok(None);
         }
         Ok(Some(Box::new(SuiteRun::new(p, channels, rate))))
     }
+    /// Unsupported stateless entry point; always returns an error directing callers to `Effect::begin`.
     fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Guitar Suite runs through Effect::begin"))
     }
@@ -190,6 +196,10 @@ pub fn distortion_curve(kind: usize, amount: f64) -> (f64, f64) {
     (gain, ceiling.max(0.01))
 }
 
+/// Evaluates the memoryless, odd-symmetric waveshaper for sample `x` with linear `gain` and output `ceiling`.
+///
+/// `kind` selects `1` Smooth Overdrive (exponential saturation), `2` Straight Fuzz (hard clip), or
+/// default `0` Garage Fuzz (`tanh` soft clip); output magnitude is bounded by `ceiling`.
 fn distort(kind: usize, x: f64, gain: f64, ceiling: f64) -> f64 {
     match kind {
         1 => x.signum() * (1.0 - (-gain * x.abs() / ceiling).exp()) * ceiling,
@@ -220,13 +230,20 @@ struct SuiteRun {
 }
 
 impl SuiteRun {
+    /// Designs per-channel compressor, filter, distortion, and amplifier biquad stages from `p` at `rate` (Hz).
+    ///
+    /// Bypass flags are active when `< 0.5`; all filter corner frequencies are clamped below `0.45 * rate`
+    /// Hz for biquad stability. Compressor uses fixed 5 ms attack and 120 ms release envelope times;
+    /// `MIX` clamps to `0.0..=100.0` % (normalized `0.0..=1.0`).
     fn new(p: &[f64], channels: usize, rate: u32) -> SuiteRun {
         let get = |i: usize, d: f64| p.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d);
         let on = |i: usize| get(i, 1.0) < 0.5;
         let sr = rate as f32;
+        // Keep all biquad frequencies below 0.45 * Nyquist*2 to prevent bilinear warping instability.
         let top = sr * 0.45;
         let comp = on(COMP_BYPASS).then(|| {
             let a = get(COMP_AMOUNT, 50.0).clamp(0.0, 100.0) / 100.0;
+            // Threshold drops from -6 dB to -36 dB as ratio rises from 2:1 to 8:1, with half-range makeup gain.
             let threshold = -6.0 - 30.0 * a;
             let ratio = 2.0 + 6.0 * a;
             let makeup = -threshold * (1.0 - 1.0 / ratio) * 0.5;
@@ -246,6 +263,7 @@ impl SuiteRun {
                     (0..sections).map(|_| Biquad::design(ft, hz.min(top), q, 0.0, sr)).collect()
                 }
                 _ => {
+                    // Scale vowel formant frequencies around 1000 Hz and trim output by 0.6 to offset peak boost.
                     let scale = hz / 1000.0;
                     let q = 4.0 + 16.0 * res;
                     filter_gain = 0.6;
@@ -283,6 +301,7 @@ impl SuiteRun {
         SuiteRun {
             chans: (0..channels).map(|_| Chan { filter: filter.clone(), amp: amp.clone(), env: 0.0 }).collect(),
             comp,
+            // One-pole envelope decay factors for 5 ms attack and 120 ms release.
             attack: (-1.0 / (0.005 * f64::from(rate))).exp(),
             release: (-1.0 / (0.120 * f64::from(rate))).exp(),
             filter_gain,
@@ -292,6 +311,10 @@ impl SuiteRun {
         }
     }
 
+    /// Processes a block of planar channels from `input` into `output` through the active Guitar Suite chain.
+    ///
+    /// Runs stages in fixed order: peak-envelope compressor (with a `1e-9` floor guarding `log10`),
+    /// resonant/talkbox filter cascade, memoryless distortion, speaker-cabinet biquad cascade, and dry/wet mix.
     fn run_into(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         for (ch, (i, o)) in self.chans.iter_mut().zip(input.iter().zip(output.iter_mut())) {
             for (x, y) in i.iter().zip(o.iter_mut()) {
@@ -300,6 +323,7 @@ impl SuiteRun {
                     let level = v.abs();
                     let coef = if level > ch.env { self.attack } else { self.release };
                     ch.env = coef * ch.env + (1.0 - coef) * level;
+                    // Floor at 1e-9 (-180 dBFS) avoids -inf from log10(0) on silent sections.
                     let db = 20.0 * ch.env.max(1e-9).log10();
                     let over = (db - threshold).max(0.0);
                     v *= 10f64.powf((makeup - over * (1.0 - 1.0 / ratio)) / 20.0);
@@ -327,6 +351,7 @@ impl SuiteRun {
 }
 
 impl Run for SuiteRun {
+    /// Processes one offline chunk from `input` into `output`, maintaining compressor and biquad states.
     fn process(&mut self, _first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         self.run_into(input, output);
         Ok(())
@@ -334,9 +359,11 @@ impl Run for SuiteRun {
 }
 
 impl EffectStream for SuiteRun {
+    /// Processes one real-time audio block from `input` into `output`.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         self.run_into(input, output);
     }
+    /// Resets all filter and amplifier biquad delay registers and zeros each channel's compressor envelope.
     fn reset(&mut self) {
         for ch in &mut self.chans {
             ch.filter.iter_mut().for_each(Biquad::reset);
