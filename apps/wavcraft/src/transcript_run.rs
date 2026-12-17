@@ -95,6 +95,7 @@ impl TranscriptRun {
                     }
                     let entry = wavcraft_core::transcript::models::WHISPER_BASE.entry(file);
                     let mut dl_progress = |frac: f64| {
+                        // Partition progress evenly: 0.0..0.5 covers model downloads and 0.5..1.0 covers transcription.
                         let overall = ((idx as f64 + frac.clamp(0.0, 1.0)) / total_files) * 0.5;
                         let step = (overall * f64::from(STEPS)) as u32;
                         if p.swap(step, Ordering::Relaxed) != step {
@@ -174,6 +175,7 @@ impl TranscriptRun {
         }
     }
 
+    /// Returns `true` while a transcription or model-download worker job is in flight.
     pub fn running(&self) -> bool {
         self.job.is_some()
     }
@@ -183,6 +185,7 @@ impl TranscriptRun {
         self.job.as_ref().map_or(0.0, |j| j.progress.load(Ordering::Relaxed).min(STEPS) as f32 / STEPS as f32)
     }
 
+    /// Returns the last transcription or worker startup error message, if any.
     pub fn error(&self) -> Option<&str> {
         self.error.as_deref()
     }
@@ -198,6 +201,7 @@ impl TranscriptRun {
                 }
                 None
             }
+            // `Ok(None)` signals cooperative cancellation; clear the job silently without surfacing an error.
             Ok(Ok(None)) => {
                 self.job = None;
                 None
@@ -217,6 +221,7 @@ impl TranscriptRun {
     }
 }
 
+/// Resolves the Whisper model directory from `WAVCRAFT_MODELS_DIR` (direct or root layout) or the default models path.
 #[cfg(feature = "whisper")]
 fn model_folder() -> std::path::PathBuf {
     use wavcraft_core::transcript::models::{WHISPER_BASE, default_models_dir, model_dir};
@@ -230,16 +235,19 @@ fn model_folder() -> std::path::PathBuf {
     model_dir(&default_models_dir(), &WHISPER_BASE)
 }
 
+/// Runs real Whisper transcription using the resolved model folder.
 #[cfg(feature = "whisper")]
 fn run_real(state: &DocState, cancel: &AtomicBool, progress: &mut dyn FnMut(f64)) -> Result<Option<Transcript>, String> {
     run_real_from(&model_folder(), state, cancel, progress)
 }
 
+/// Fallback when built without the `whisper` feature; delegates to `run_real_from` to return the unavailable status.
 #[cfg(not(feature = "whisper"))]
 fn run_real(state: &DocState, cancel: &AtomicBool, progress: &mut dyn FnMut(f64)) -> Result<Option<Transcript>, String> {
     run_real_from(Path::new(""), state, cancel, progress)
 }
 
+/// Loads `WhisperEngine` from `folder` and transcribes `state`, mapping missing models or disabled builds to `unavailable_status`.
 fn run_real_from(folder: &Path, state: &DocState, cancel: &AtomicBool, progress: &mut dyn FnMut(f64)) -> Result<Option<Transcript>, String> {
     #[cfg(feature = "whisper")]
     {
