@@ -3823,7 +3823,7 @@ mod tests {
     #[test]
     fn clip_gain_scale_handles_finite_and_non_finite_db() {
         assert_eq!(clip_gain_scale(0.0), 1.0);
-        assert!((clip_gain_scale(20.0) - 10.0).abs() < 1e-4);
+        assert!((clip_gain_scale(6.0) - 1.9953).abs() < 1e-3);
         assert_eq!(clip_gain_scale(60.0), 8.0, "a huge boost is clamped to the drawing limit");
         assert_eq!(clip_gain_scale(f32::NAN), 1.0);
         assert_eq!(clip_gain_scale(f32::INFINITY), 1.0);
