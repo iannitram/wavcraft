@@ -6,7 +6,7 @@ use crate::markers::Markers;
 
 /// The markers a WAV file carries (A183): its `cue ` chunk and `LIST`/`adtl` chunks. A file
 /// without them, or with damaged ones, gives none; the audio opens either way.
-pub(super) fn read_wav_markers(job: &mut Job<'_>, src: &SourceFormat, frames: u64) -> Markers {
+pub(in crate::io) fn read_wav_markers(job: &mut Job<'_>, src: &SourceFormat, frames: u64) -> Markers {
     const MAX_CHUNK: u64 = 16 << 20;
     let file_len = job.file_len;
     let fits = |c: &&ChunkInfo| c.size <= MAX_CHUNK && c.offset.saturating_add(8).saturating_add(c.size) <= file_len;

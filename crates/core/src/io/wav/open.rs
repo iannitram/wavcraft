@@ -11,7 +11,7 @@ use crate::io::{
 use crate::store::Store;
 
 /// Parse a WAV/RF64/BW64 file's chunks, populate `SourceFormat` metadata, and stream PCM or delegate to Symphonia.
-pub(super) fn open_wav(job: &mut Job<'_>, store: &Store, src: &mut SourceFormat) -> Result<Builder, OpenError> {
+pub(in crate::io) fn open_wav(job: &mut Job<'_>, store: &Store, src: &mut SourceFormat) -> Result<Builder, OpenError> {
     let file_len = job.file_len;
     let first = job.read_at(0, 12)?;
     let is_rf64 = tag(&first, 0).is_some_and(|t| &t != b"RIFF");
