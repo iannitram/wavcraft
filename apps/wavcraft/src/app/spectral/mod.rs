@@ -9,5 +9,5 @@ mod state;
 mod widgets;
 
 pub(super) use state::EditToPicture;
-pub use widgets::{Divider, divider};
+pub use widgets::divider;
 pub(super) use widgets::{FreqDrag, draw_freq_ruler, set_axis};
