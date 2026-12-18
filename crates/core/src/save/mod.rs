@@ -31,6 +31,9 @@ mod temp;
 mod vorbis;
 mod writer;
 
+// FLAC is written through `craft_audio::flac` (pinned upstream); the FLAC submodule reaches the config type through here.
+use craft_audio::flac::EncoderConfig as FlacEncoderConfig;
+
 use self::api::{Hooks, no_hooks};
 use self::flac::{check_flac_params, flac_config};
 use self::pcm::{cancelled, invalid, stream_samples};

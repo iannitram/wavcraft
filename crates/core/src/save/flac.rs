@@ -3,11 +3,12 @@
 use std::fs::File;
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 
-use craft_audio::flac::{Encoder as FlacEncoder, EncoderConfig as FlacEncoderConfig, STREAMINFO_OFFSET};
+use craft_audio::flac::{Encoder as FlacEncoder, STREAMINFO_OFFSET};
 
 use crate::dither::Ditherer;
 use crate::doc::DocState;
 
+use super::FlacEncoderConfig;
 use super::api::Hooks;
 use super::formats::{Part, SampleType};
 use super::pcm::{invalid, stream_samples};
