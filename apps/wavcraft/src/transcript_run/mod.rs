@@ -7,6 +7,9 @@ mod engine;
 mod tests;
 mod worker;
 
+pub use engine::needs_model_download;
+#[cfg(test)]
 pub(crate) use engine::needs_model_download_in;
-pub use engine::{needs_model_download, unavailable_status};
+#[cfg(test)]
+pub use engine::unavailable_status;
 pub use worker::TranscriptRun;
