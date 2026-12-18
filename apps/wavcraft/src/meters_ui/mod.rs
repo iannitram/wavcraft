@@ -5,6 +5,7 @@
 mod panel;
 mod stats;
 #[cfg(test)]
+#[path = "meters_ui_tests.rs"]
 mod tests;
 
 use std::sync::atomic::Ordering;
