@@ -17,6 +17,7 @@ mod session;
 mod silent_player;
 
 #[cfg(test)]
+#[path = "mtplay_tests.rs"]
 mod tests;
 
 pub use render::render;
