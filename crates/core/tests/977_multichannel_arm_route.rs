@@ -85,7 +85,8 @@ fn the_session_state_reports_the_5_1_route_as_in_3_8() {
 fn the_docs_name_the_multichannel_form() {
     let mod_src = include_str!("../src/mtrecord/mod.rs");
     let takes_src = include_str!("../src/mtrecord/takes.rs");
-    let module_doc: String = mod_src.lines().take_while(|l| l.starts_with("//!")) .collect::<Vec<_>>().join("\n");
+    let module_doc: String = mod_src.lines().take_while(|l| l.starts_with("//!"))
+        .collect::<Vec<_>>().join("\n");
     assert!(module_doc.contains("In 3-8"), "the module doc should give the multichannel form \"In 3-8\":\n{module_doc}");
     assert!(!takes_src.contains("a stereo track takes `input` and the next one"), "the arm_track doc still describes only the stereo case");
 }
