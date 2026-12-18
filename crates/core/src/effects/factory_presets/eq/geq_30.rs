@@ -1,66 +1,7 @@
-//! Equalizer factory presets (Graphic Equalizer 10/20/30 bands and Parametric Equalizer).
-
-use super::super::{Effect, ParametricEq, parametric_eq_factory_presets};
-use super::{DEFAULT, preset};
-
-/// Graphic Equalizer (10 Bands): the ten band gains, Range and Gain.
-fn geq(effect: &dyn Effect, name: &'static str, bands: [f64; 10], range: f64, gain: f64) -> (&'static str, Vec<f64>) {
-    const IDS: [&str; 10] = ["g01_db", "g02_db", "g03_db", "g04_db", "g05_db", "g06_db", "g07_db", "g08_db", "g09_db", "g10_db"];
-    let mut set: Vec<(&str, f64)> = IDS.iter().copied().zip(bands).collect();
-    set.extend([("bands", 0.0), ("range_db", range), ("master_db", gain)]);
-    preset(effect, name, &set)
-}
-
-/// Graphic Equalizer (20 Bands) presets: name, Range, Gain, the 20 band gains.
-const GEQ_20: &[(&str, f64, f64, &[f64])] = &[
-    (
-        "20 Band Classic V",
-        36.0,
-        0.0,
-        &[5.0, 6.0, 3.5, 0.6, -0.5, -2.5, -5.0, -7.0, -8.0, -8.0, -7.0, -5.0, -3.0, -2.5, -1.0, 2.0, 3.0, 4.0, 5.0, 4.0],
-    ),
-    ("Bowed String", 36.0, -2.0, &[0.0, 0.0, -1.2, -1.6, -2.4, -2.8, -1.6, -1.6, -1.6, 0.0, 0.0, 0.0, 0.0, 0.0, 2.4, 3.6, 5.6, 0.0, 0.0, 0.0]),
-    ("Bright and Punchy", 36.0, -2.0, &[-3.0, 3.0, 6.0, 4.5, 3.0, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 4.0, 4.0, 4.0]),
-    ("Cymbal Shimmer", 48.0, 0.0, &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.1, -0.3, -0.5, -0.4, 0.2, 1.3, 2.6, 3.6, 4.0]),
-    (
-        "Dark and Dull",
-        36.0,
-        -2.0,
-        &[-6.0, -4.0, -2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -3.0, -6.0, -9.0, -12.0, -15.0, -18.0, -18.0],
-    ),
-    (
-        "Destination - Car Stereo",
-        36.0,
-        -3.0,
-        &[-4.0, -2.0, 0.0, 3.0, 4.0, 3.0, 1.5, 0.0, -1.0, -2.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 2.0, 0.0, -3.0],
-    ),
-    ("Heavy Guitar", 48.0, 0.0, &[0.0, -0.2, -0.1, 1.0, 1.9, 1.6, 0.4, -0.5, -1.1, -2.2, -3.6, -3.9, -2.9, -1.6, -0.5, 0.1, 0.1, 0.0, 0.0, 0.0]),
-    ("Liven up dead samples", 48.0, 0.0, &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.1, 0.1, -0.2, -0.6, 0.5, 3.0, 3.9, 1.5, -0.4]),
-    (
-        "Notch Every Octave",
-        36.0,
-        -18.0,
-        &[-18.0, 18.0, -18.0, 18.0, -18.0, 18.0, -18.0, 18.0, -18.0, 18.0, -18.0, 18.0, -18.0, 18.0, -18.0, 18.0, -18.0, 18.0, -18.0, 18.0],
-    ),
-    ("Possible Bass", 36.0, -5.0, &[0.0, 0.0, 5.2, 6.0, 3.2, 0.0, -11.6, -5.2, -4.0, -4.0, 0.0, 3.2, 4.8, 0.0, 0.0, 0.0, -3.2, -7.2, -10.8, -14.0]),
-    ("Sloping High End Boost", 36.0, 0.0, &[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 6.0, 7.0, 8.0, 8.0]),
-    ("Sloping Low End Boost", 36.0, 0.0, &[8.0, 8.0, 8.0, 8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-    (
-        "Tinny and Brittle",
-        36.0,
-        -2.0,
-        &[-10.0, -9.0, -8.0, -7.0, -6.0, -5.0, -4.0, -3.0, -2.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 3.5, 6.0, 6.0, 3.0, 1.0],
-    ),
-    (
-        "Vocal Magic (breath)",
-        36.0,
-        -2.0,
-        &[-10.0, -9.0, -8.0, -7.0, -6.0, -5.0, -4.0, -3.0, -2.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 3.5, 6.0, 6.0, 3.0, 1.0],
-    ),
-];
+//! Graphic Equalizer (30 Bands) factory presets.
 
 /// Graphic Equalizer (30 Bands) presets: name, Range, Gain, the 30 band gains.
-const GEQ_30: &[(&str, f64, f64, &[f64])] = &[
+pub(super) const GEQ_30: &[(&str, f64, f64, &[f64])] = &[
     (
         "Bass - Increased Clarity",
         48.0,
@@ -251,44 +192,3 @@ const GEQ_30: &[(&str, f64, f64, &[f64])] = &[
         ],
     ),
 ];
-
-pub(super) fn graphic_eq(e: &dyn Effect) -> Vec<(&'static str, Vec<f64>)> {
-    let mut out = vec![geq(e, DEFAULT, [0.0; 10], 48.0, 0.0)];
-    for (name, bands, range, gain) in [
-        ("1965", [-6.0, -17.2, -6.0, 0.0, -3.6, 9.2, 1.2, 9.2, 3.6, -5.2], 36.0, -5.0),
-        ("1965 - Part 2", [-18.0, -14.4, 0.0, 0.0, -3.6, 9.2, 1.2, 9.2, 3.6, -5.2], 36.0, -5.0),
-        ("Lo-Fidelity", [-15.1, -9.4, 0.0, 2.3, -2.0, 4.3, 4.3, -2.3, -4.6, -8.9], 48.0, 0.0),
-        ("Musical Presence", [0.0, 0.0, 0.0, 0.0, 0.0, 2.5, 5.0, 2.5, 0.0, 0.0], 36.0, 0.0),
-        ("Notch Every Two Octaves", [-18.0, 18.0, 18.0, 18.0, -18.0, 18.0, -18.0, 18.0, -18.0, 18.0], 36.0, -18.0),
-        ("Quick Hi-Pass Filter", [-60.0, -60.0, -60.0, -60.0, -60.0, 0.0, 0.0, 0.0, 0.0, 0.0], 120.0, 0.0),
-        ("Quick Low-Pass Filter", [0.0, 0.0, 0.0, 0.0, 0.0, -60.0, -60.0, -60.0, -60.0, -60.0], 120.0, 0.0),
-        ("Rattle The Trunk (Be Careful)", [18.0, 18.0, 9.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], 36.0, 0.0),
-        ("Simple Bass Cut", [-4.0, -3.0, -2.0, -2.0, -2.0, 0.0, 0.0, 0.0, 0.0, 0.0], 36.0, 0.0),
-        ("Simple Bass Lift", [6.0, 6.0, 3.0, 3.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0], 36.0, 0.0),
-        ("Simple High Cut", [0.0, 0.0, 0.0, 0.0, 0.0, -2.0, -2.0, -3.0, -3.0, -3.0], 36.0, 0.0),
-        ("Simple High Lift", [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 2.0, 3.0, 4.0], 36.0, 0.0),
-        ("Vocal Presence - Boost", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 6.5, 0.0, 0.0, 0.0], 36.0, 0.0),
-        ("Vocal Presence - Cut", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -6.5, 0.0, 0.0, 0.0], 36.0, 0.0),
-    ] {
-        out.push(geq(e, name, bands, range, gain));
-    }
-    for (count, list) in [(1.0, GEQ_20), (2.0, GEQ_30)] {
-        for (name, range, gain, bands) in list {
-            let (_, mut v) = preset(e, name, &[("bands", count), ("range_db", *range), ("master_db", *gain)]);
-            v[1..1 + bands.len()].copy_from_slice(bands);
-            // The top slider is now a treble shelf from 16 kHz. Audition's >22k/>25k value
-            // was out of hearing, so the presets leave the shelf flat to sound as they did.
-            v[bands.len()] = 0.0;
-            out.push((name, v));
-        }
-    }
-    out
-}
-
-pub(super) fn parametric_eq() -> Vec<(&'static str, Vec<f64>)> {
-    let mut out = parametric_eq_factory_presets();
-    if out.first().is_none_or(|(n, _)| *n != DEFAULT) {
-        out.insert(0, preset(&ParametricEq, DEFAULT, &[]));
-    }
-    out
-}
