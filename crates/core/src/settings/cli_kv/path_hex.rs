@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// Whether a session folder path must be written as hex: it isn't text (not valid Unicode), or
 /// its text has a control character (a newline would end the line) or a leading or trailing space
 /// (a plain value is trimmed when read).
-pub(super) fn needs_hex(path: &Path) -> bool {
+pub(crate) fn needs_hex(path: &Path) -> bool {
     match path.to_str() {
         None => true,
         Some(s) => s.chars().any(char::is_control) || s.starts_with(char::is_whitespace) || s.ends_with(char::is_whitespace),
@@ -15,7 +15,7 @@ pub(super) fn needs_hex(path: &Path) -> bool {
 }
 
 /// The path's bytes as the OS holds them: the raw bytes on Unix, UTF-16 little-endian on Windows.
-pub(super) fn path_to_native(path: &Path) -> Vec<u8> {
+pub(crate) fn path_to_native(path: &Path) -> Vec<u8> {
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
@@ -58,7 +58,7 @@ pub(super) fn path_from_native(bytes: &[u8]) -> Option<PathBuf> {
 }
 
 /// Lowercase hex of `bytes`, two digits each.
-pub(super) fn hex_encode(bytes: &[u8]) -> String {
+pub(crate) fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 

@@ -3,7 +3,7 @@
 use super::super::schema::{KEYS, MAX_JKL_SPEED, MAX_JKL_STEPS, MAX_ROLL_S, MIN_JKL_SPEED};
 use crate::freq_axis::{FreqAxis, Scale};
 
-pub(super) fn parse_bool(key: &str, v: &str) -> Result<bool, String> {
+pub(crate) fn parse_bool(key: &str, v: &str) -> Result<bool, String> {
     match v {
         "true" => Ok(true),
         "false" => Ok(false),
@@ -12,7 +12,7 @@ pub(super) fn parse_bool(key: &str, v: &str) -> Result<bool, String> {
 }
 
 /// A snap switch's value: 1/0, on/off, true/false, yes/no. Anything else is no value (the default stays).
-pub(super) fn parse_flag(value: &str) -> Option<bool> {
+pub(crate) fn parse_flag(value: &str) -> Option<bool> {
     parse_on_off("snap", value).ok()
 }
 
@@ -68,12 +68,12 @@ pub fn marker_name(pattern: &str, n: u32) -> String {
     if pattern.contains("{n}") { pattern.replace("{n}", &n.to_string()) } else { format!("{pattern} {n}") }
 }
 
-pub(super) fn unknown_key(key: &str) -> String {
+pub(crate) fn unknown_key(key: &str) -> String {
     format!("unknown preference {key:?}; the keys are {}", KEYS.join(", "))
 }
 
 /// `<lo> <hi> [lin|log_partial|log]`: a band that is finite and has a low end below its high end.
-pub(super) fn parse_view(value: &str) -> Option<FreqAxis> {
+pub(crate) fn parse_view(value: &str) -> Option<FreqAxis> {
     let mut it = value.split_whitespace();
     let lo: f32 = it.next()?.parse().ok()?;
     let hi: f32 = it.next()?.parse().ok()?;
