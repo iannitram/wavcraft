@@ -67,6 +67,6 @@ impl ExportOptions {
     }
 }
 
-pub(super) fn make_folder(folder: &Path) -> Result<(), ExportError> {
+fn make_folder(folder: &Path) -> Result<(), ExportError> {
     std::fs::create_dir_all(folder).map_err(ExportError::Folder)
 }
