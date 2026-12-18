@@ -17,11 +17,13 @@ use crate::multitrack::{MtError, Multitrack};
 use crate::save::write_file_atomic;
 use crate::session_file::{SaveReport, relative_path, resolve_path};
 
+/// Build a filesystem-safe WAV filename (`<id>-<name>.wav`) for exporting an unbacked audio source.
 fn media_wav_name(id: SourceId, name: &str) -> String {
     let clean: String = name.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(40).collect();
     format!("{}-{}.wav", id.0, if clean.is_empty() { "audio".to_string() } else { clean })
 }
 
+/// Derive a stable UUIDv4-formatted GUID from `tag` and `id` so saved SESX components keep reproducible IDs.
 fn deterministic_guid(tag: &str, id: u64) -> String {
     let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
     let mut h2: u64 = 0x1000_0000_01b3_55aa;
@@ -31,12 +33,14 @@ fn deterministic_guid(tag: &str, id: u64) -> String {
     }
     let a = (h1 >> 32) as u32;
     let b = ((h1 >> 16) & 0xffff) as u16;
+    // Set RFC 4122 version 4 and variant 1 bits so external SESX hosts accept the GUID as a valid UUID.
     let c = ((h1 & 0x0fff) as u16) | 0x4000;
     let d = (((h2 >> 48) & 0x3fff) as u16) | 0x8000;
     let e = h2 & 0x0000_ffff_ffff_ffff;
     format!("{a:08x}-{b:04x}-{c:04x}-{d:04x}-{e:012x}")
 }
 
+/// Re-indent a preserved passthrough XML block line by line and append it to `out`.
 fn write_indented_block(out: &mut String, block: &str, indent: &str) {
     for line in block.lines() {
         let trimmed = line.trim_end();

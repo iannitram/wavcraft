@@ -29,6 +29,7 @@ struct CountingFile {
 }
 
 impl Read for CountingFile {
+    /// Read bytes from the underlying file and advance the shared byte-position counter.
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let n = self.file.read(buf)?;
         self.pos.fetch_add(n as u64, Ordering::Relaxed);
@@ -37,6 +38,7 @@ impl Read for CountingFile {
 }
 
 impl Seek for CountingFile {
+    /// Seek the underlying file and synchronize the shared byte-position counter.
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         let at = self.file.seek(to)?;
         self.pos.store(at, Ordering::Relaxed);
@@ -45,15 +47,18 @@ impl Seek for CountingFile {
 }
 
 impl MediaSource for CountingFile {
+    /// Report that the backing filesystem file supports seeking.
     fn is_seekable(&self) -> bool {
         true
     }
 
+    /// Return the total byte length of the backing file.
     fn byte_len(&self) -> Option<u64> {
         Some(self.len)
     }
 }
 
+/// Infer a `FileFormat` from the probed Symphonia codec when header detection returned `FileFormat::Other`.
 pub(crate) fn format_from_codec(codec: CodecType, detected: FileFormat) -> FileFormat {
     if detected != FileFormat::Other {
         return detected;
@@ -68,6 +73,7 @@ pub(crate) fn format_from_codec(codec: CodecType, detected: FileFormat) -> FileF
     }
 }
 
+/// Map Symphonia `CodecParameters` to a WavCraft `SampleFormat`, treating lossy codecs as `Compressed`.
 pub(crate) fn sample_format_of(p: &CodecParameters) -> SampleFormat {
     let c = p.codec;
     if c == sc::CODEC_TYPE_PCM_F32LE || c == sc::CODEC_TYPE_PCM_F32BE {
@@ -101,6 +107,7 @@ pub(crate) fn sample_format_of(p: &CodecParameters) -> SampleFormat {
     }
 }
 
+/// Convert a Symphonia error into a descriptive `OpenError`.
 pub(crate) fn sym_err(e: SymError) -> OpenError {
     match e {
         SymError::Unsupported(m) => unsupported(m),
@@ -130,6 +137,7 @@ pub(super) fn open_symphonia(
     Ok(built)
 }
 
+/// Probe and decode an audio stream via Symphonia packet by packet, handling mid-stream resets and damaged packets.
 fn decode_symphonia(
     source: CountingFile,
     pos: &AtomicU64,

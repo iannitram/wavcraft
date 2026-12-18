@@ -22,6 +22,7 @@ pub(super) enum PcmKind {
 }
 
 impl PcmKind {
+    /// Return the container width in bytes for a single sample of this PCM layout.
     pub(super) fn bytes(self) -> usize {
         match self {
             PcmKind::Int { bytes, .. } | PcmKind::Float { bytes, .. } => bytes,
@@ -41,11 +42,13 @@ pub(super) fn decode_sample(s: &[u8], kind: PcmKind) -> f32 {
             for i in 0..bytes {
                 let idx = if big_endian { i } else { bytes - 1 - i };
                 let mut byte = s.get(idx).copied().unwrap_or(0);
+                // Unsigned 8-bit WAV PCM is offset-binary (0..255); flipping the MSB converts to signed two's complement.
                 if unsigned && i == 0 {
                     byte ^= 0x80;
                 }
                 acc = (acc << 8) | u32::from(byte);
             }
+            // Left-justify into 32 bits so 8/16/24/32-bit integers share one exact division by 2^31.
             let shifted = acc << (32 - 8 * bytes as u32);
             (f64::from(shifted as i32) / 2_147_483_648.0) as f32
         }

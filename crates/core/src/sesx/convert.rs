@@ -21,6 +21,7 @@ pub(super) fn sesx_env_norm_to_db(v: f32) -> f32 {
     if v <= 0.0001 {
         return -144.0;
     }
+    // SESX envelopes place unity (0 dB) at 0.65: linear dB above up to +15 dB, quadratic amplitude taper below.
     if v >= 0.65 {
         ((v - 0.65) / 0.35 * 15.0).clamp(0.0, 15.0)
     } else {
@@ -92,6 +93,7 @@ pub(super) fn pan_model_to_sesx(pan: &[f32]) -> f32 {
     (norm.clamp(-1.0, 1.0) * 100.0).clamp(-100.0, 100.0)
 }
 
+/// Map a SESX `audioChannelType` string (`mono`, `stereo`, `fivePointOne`) to a `ChannelFormat`.
 pub(super) fn channel_format_from_sesx(s: &str) -> ChannelFormat {
     match s.trim().to_ascii_lowercase().as_str() {
         "mono" => ChannelFormat::Mono,
@@ -100,6 +102,7 @@ pub(super) fn channel_format_from_sesx(s: &str) -> ChannelFormat {
     }
 }
 
+/// Serialize a `ChannelFormat` into its SESX `audioChannelType` attribute value.
 pub(super) fn channel_format_to_sesx(f: ChannelFormat) -> &'static str {
     match f {
         ChannelFormat::Mono => "mono",
@@ -108,6 +111,7 @@ pub(super) fn channel_format_to_sesx(f: ChannelFormat) -> &'static str {
     }
 }
 
+/// Map a SESX `bitDepth` attribute string (`16`, `24`, or `32`) to a `BitDepthSetting`.
 pub(super) fn bit_depth_from_sesx(s: &str) -> BitDepthSetting {
     match s.trim() {
         "16" => BitDepthSetting::Int16,
@@ -116,6 +120,7 @@ pub(super) fn bit_depth_from_sesx(s: &str) -> BitDepthSetting {
     }
 }
 
+/// Serialize a `BitDepthSetting` into its SESX `bitDepth` attribute string.
 pub(super) fn bit_depth_to_sesx(d: BitDepthSetting) -> &'static str {
     match d {
         BitDepthSetting::Int16 => "16",
@@ -124,6 +129,7 @@ pub(super) fn bit_depth_to_sesx(d: BitDepthSetting) -> &'static str {
     }
 }
 
+/// Map a SESX numeric `automationMode` code (`0`..`4`) to an `AutomationMode`.
 pub(super) fn auto_mode_from_sesx(s: &str) -> AutomationMode {
     match s.trim() {
         "0" => AutomationMode::Off,
@@ -135,6 +141,7 @@ pub(super) fn auto_mode_from_sesx(s: &str) -> AutomationMode {
     }
 }
 
+/// Serialize an `AutomationMode` into its SESX numeric `automationMode` code.
 pub(super) fn auto_mode_to_sesx(m: AutomationMode) -> &'static str {
     match m {
         AutomationMode::Off => "0",
@@ -145,6 +152,7 @@ pub(super) fn auto_mode_to_sesx(m: AutomationMode) -> &'static str {
     }
 }
 
+/// Construct a `Fade` from SESX `startPoint`, `endPoint`, curve `type`, and `shape` percentage.
 pub(super) fn fade_from_sesx(start: i64, end: i64, kind: &str, shape: i32) -> Fade {
     let len = end.saturating_sub(start).max(0);
     let fade_shape = match kind.trim().to_ascii_lowercase().as_str() {
@@ -156,6 +164,7 @@ pub(super) fn fade_from_sesx(start: i64, end: i64, kind: &str, shape: i32) -> Fa
     Fade { len, shape: fade_shape, curvature }
 }
 
+/// Serialize a `FadeShape` into its SESX fade `type` string (`lin`, `cos`, or `log`).
 pub(super) fn fade_type_to_sesx(shape: FadeShape) -> &'static str {
     match shape {
         FadeShape::Linear => "lin",
@@ -164,6 +173,7 @@ pub(super) fn fade_type_to_sesx(shape: FadeShape) -> &'static str {
     }
 }
 
+/// Choose the SESX `mediaHandler` identifier corresponding to an audio file's extension.
 pub(super) fn media_handler_for_path(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
         "mp3" => "AmioMp3",
@@ -175,6 +185,7 @@ pub(super) fn media_handler_for_path(path: &Path) -> &'static str {
     }
 }
 
+/// Infer a `FileFormat` from an audio file path's extension, defaulting to `FileFormat::Wav`.
 pub(super) fn file_format_for_path(path: &Path) -> FileFormat {
     match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
         "flac" => FileFormat::Flac,
