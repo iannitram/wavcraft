@@ -70,14 +70,9 @@ impl Report {
         r.add("system", "architecture", format!("{} {}", std::env::consts::OS, std::env::consts::ARCH));
         r.add("system", "session", session(&|k| std::env::var(k).ok()));
         r.add("system", "locale", locale(&|k| std::env::var(k).ok()));
-        r.add(
-            "processor",
-            "model",
-            system::read("/proc/cpuinfo").map(|t| cpu_model(&t)).unwrap_or_else(|| windows_processor(&|k| std::env::var(k).ok())),
-        );
+        r.add("processor", "model", system::read("/proc/cpuinfo").map(|t| cpu_model(&t)).unwrap_or_else(|| windows_processor(&|k| std::env::var(k).ok())));
         r.add("processor", "threads", std::thread::available_parallelism().map(|n| n.to_string()).unwrap_or_default());
-        let mem =
-            system::read("/proc/meminfo").map(|t| meminfo(&t)).or_else(|| system::read_memory().map(|(t, a)| (gib(t), gib(a)))).unwrap_or_default();
+        let mem = system::read("/proc/meminfo").map(|t| meminfo(&t)).or_else(|| system::read_memory().map(|(t, a)| (gib(t), gib(a)))).unwrap_or_default();
         r.add("memory", "total", mem.0);
         r.add("memory", "available", mem.1);
         r
@@ -112,8 +107,7 @@ impl Report {
     /// masked. A switch named in `secret` (`PHOTOCRAFT_CONTROL_TOKEN`), or whose name says it holds
     /// a secret ([`is_secret_name`]), shows only "set (***)".
     pub fn add_switches(&mut self, prefixes: &[&str], secret: &[&str]) {
-        let vars: Vec<(String, String)> =
-            std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.to_string_lossy().into_owned()))).collect();
+        let vars: Vec<(String, String)> = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.to_string_lossy().into_owned()))).collect();
         let found = switches(&vars, prefixes, secret);
         if found.is_empty() {
             self.add("switches", "environment", "none");
