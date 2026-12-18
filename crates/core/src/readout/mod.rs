@@ -7,6 +7,7 @@ mod format;
 mod layout;
 mod pointer;
 #[cfg(test)]
+#[path = "readout_tests.rs"]
 mod tests;
 
 pub use format::{dbfs, dbfs_text, duration_text, hz_text};
