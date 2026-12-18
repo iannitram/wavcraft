@@ -1,6 +1,6 @@
 //! Time and timecode formatting helpers for the multitrack timeline and transport readout.
 
-pub(super) fn format_mt_time(secs: f64) -> String {
+pub(in super::super) fn format_mt_time(secs: f64) -> String {
     let s = secs.max(0.0);
     let mins = (s / 60.0).floor() as u64;
     let rem = s - (mins as f64) * 60.0;

@@ -6,13 +6,13 @@ use wavcraft_core::multitrack::{MtError, Multitrack};
 
 use super::player::Transport;
 
-pub(super) fn t_armed(mt: &Multitrack, id: TrackId) -> bool {
+pub(in super::super) fn t_armed(mt: &Multitrack, id: TrackId) -> bool {
     mt.session.track(id).is_some_and(|t| t.mixer.record_arm)
 }
 
 /// Start recording the armed tracks at `at` seconds, with the session playing from there when
 /// it has anything to play (overdub, C038).
-pub(super) fn start_recording(
+pub(in super::super) fn start_recording(
     rec: &mut Option<Recorder>,
     mt: &Multitrack,
     transport: &mut Transport,
@@ -35,7 +35,11 @@ pub(super) fn start_recording(
 
 /// Stop recording and place every take whose file holds audio. A track that failed does not
 /// stop the others: returns how many were placed and one message per problem.
-pub(super) fn stop_recording(rec: &mut Option<Recorder>, mt: &mut Multitrack, transport: &mut Transport) -> Result<(usize, Vec<String>), MtError> {
+pub(in super::super) fn stop_recording(
+    rec: &mut Option<Recorder>,
+    mt: &mut Multitrack,
+    transport: &mut Transport,
+) -> Result<(usize, Vec<String>), MtError> {
     let r = rec.take().ok_or_else(|| MtError("not recording".into()))?;
     let (start, punch) = (r.start, r.punch);
     transport.stop();
@@ -52,6 +56,6 @@ pub(super) fn stop_recording(rec: &mut Option<Recorder>, mt: &mut Multitrack, tr
 }
 
 /// The message for a stop: `Ok` when nothing went wrong, else every problem and the count placed.
-pub(super) fn stop_result(placed: usize, failures: &[String]) -> Result<usize, MtError> {
+pub(in super::super) fn stop_result(placed: usize, failures: &[String]) -> Result<usize, MtError> {
     if failures.is_empty() { Ok(placed) } else { Err(MtError(format!("placed {placed} take(s); problems: {}", failures.join("; ")))) }
 }
