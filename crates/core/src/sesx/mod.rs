@@ -43,6 +43,7 @@ const COMP_FADER: &str = concat!("Audi", "tion.Fader");
 const COMP_MUTE: &str = concat!("Audi", "tion.Mute");
 const COMP_PANNER: &str = concat!("Audi", "tion.StereoPanner");
 
+/// Construct a `Result::Err` wrapping `s` in an `MtError`.
 fn err<T>(s: impl Into<String>) -> Result<T, MtError> {
     Err(MtError(s.into()))
 }

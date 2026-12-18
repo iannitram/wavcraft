@@ -71,6 +71,7 @@ pub enum OpenError {
 }
 
 impl std::fmt::Display for OpenError {
+    /// Format a user-facing description of why the audio file could not be opened.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             OpenError::Io(e) => write!(f, "cannot read the file: {e}"),
@@ -111,15 +112,18 @@ impl std::fmt::Display for OpenError {
 impl std::error::Error for OpenError {}
 
 impl From<io::Error> for OpenError {
+    /// Wrap a raw filesystem I/O error as `OpenError::Io`.
     fn from(e: io::Error) -> Self {
         OpenError::Io(e.to_string())
     }
 }
 
+/// Build an `OpenError::Decode` for structurally invalid or corrupted audio data.
 pub(crate) fn malformed(what: impl std::fmt::Display) -> OpenError {
     OpenError::Decode(format!("malformed audio: {what}"))
 }
 
+/// Build an `OpenError::Decode` for a valid audio format or feature WavCraft does not support.
 pub(crate) fn unsupported(what: impl std::fmt::Display) -> OpenError {
     OpenError::Decode(format!("unsupported audio: {what}"))
 }
@@ -202,6 +206,7 @@ pub fn open_raw(path: &Path, spec: &RawSpec, opts: &OpenOptions, progress: &mut 
     open_inner(path, opts, Some(spec), progress, cancel)
 }
 
+/// Open `path` (headered or headerless `raw`), create or reuse the session store, and stream audio into it.
 fn open_inner(
     path: &Path,
     opts: &OpenOptions,
@@ -256,6 +261,7 @@ struct StreamFile<'a> {
     raw: Option<&'a RawSpec>,
 }
 
+/// Dispatch a file to its container reader or Symphonia fallback, flush blocks, and attach origin and markers.
 fn stream_file(mut req: StreamFile<'_>, progress: &mut dyn FnMut(f64), cancel: &AtomicBool) -> Result<DocState, OpenError> {
     let ext = req.path.extension().and_then(|e| e.to_str());
     let mut src = SourceFormat::synthetic(0, 0);
@@ -336,6 +342,7 @@ impl Job<'_> {
         }
     }
 
+    /// Abort with `OpenError::Cancelled` if cancelled; otherwise report fractional byte progress at `at`.
     fn check(&mut self, at: u64) -> Result<(), OpenError> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(OpenError::Cancelled);
@@ -418,6 +425,7 @@ struct Builder {
 }
 
 impl Builder {
+    /// Allocate a `Builder` with per-channel scratch planes after checking the scratch memory cap.
     fn new(store: &Store, channels: usize, encoding: Encoding) -> Result<Builder, OpenError> {
         // Check if the memory usage would be excessive
         let estimated_size = channels
@@ -461,6 +469,7 @@ impl Builder {
         Ok(())
     }
 
+    /// Return `true` once the scratch planes hold at least `CHUNK_FRAMES` samples ready to flush.
     fn full(&self) -> bool {
         self.planes.first().is_some_and(|p| p.len() >= CHUNK_FRAMES)
     }
