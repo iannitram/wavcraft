@@ -8,4 +8,4 @@ mod tests;
 mod ui;
 mod worker;
 
-pub use model::{Finished, MatchUi, ResultRow, result_rows};
+pub use model::MatchUi;
