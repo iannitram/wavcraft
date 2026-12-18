@@ -45,7 +45,7 @@ impl LaneCoords {
         )
     }
 
-    fn from_pos(&self, p: Pos2) -> (f64, f32) {
+    fn time_value_at(&self, p: Pos2) -> (f64, f32) {
         let t = f64::from(((p.x - self.lane.left() + self.scroll_x) / self.px_per_sec).max(0.0));
         let v = self.lo + ((self.lane.bottom() - 4.0 - p.y) / (row_h() - 8.0)).clamp(0.0, 1.0) * (self.hi - self.lo);
         (t, v)

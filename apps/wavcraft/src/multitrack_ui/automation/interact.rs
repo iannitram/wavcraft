@@ -31,7 +31,7 @@ pub(super) fn handle_lane_input(
         if resp.dragged()
             && let Some((tid, tp, i)) = dragging.clone().filter(|(t, p, _)| *t == id && p == param)
         {
-            let (t, v) = coords.from_pos(at);
+            let (t, v) = coords.time_value_at(at);
             match mt.automation_move(tid, &tp, i, t, v) {
                 Ok(ni) => *dragging = Some((tid, tp, ni)),
                 Err(e) => *ctx.failure = Some(e.to_string()),
@@ -39,7 +39,7 @@ pub(super) fn handle_lane_input(
         }
         if resp.clicked() && near(at).is_none() {
             ctx.push(mt);
-            let (t, v) = coords.from_pos(at);
+            let (t, v) = coords.time_value_at(at);
             note(ctx.failure, mt.automation_add(id, param, t, v).map(|_| ()));
         }
         if resp.secondary_clicked()
