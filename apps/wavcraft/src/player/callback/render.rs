@@ -2,7 +2,6 @@
 
 use std::sync::atomic::Ordering;
 
-use cpal::Sample as _;
 use wavcraft_core::transport;
 
 use super::super::state::Shared;

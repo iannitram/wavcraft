@@ -9,9 +9,13 @@ use wavcraft_core::rack::RackProcessor;
 
 use super::state::Shared;
 
-pub(super) use monitor::{monitor_sample, record_output_levels};
+#[cfg(test)]
+pub(super) use monitor::monitor_sample;
+pub(super) use monitor::record_output_levels;
 pub(super) use rack::{park_rack, run_rack, take_rack, take_rack_reset};
-pub(super) use render::{render, render_with};
+pub(super) use render::render;
+#[cfg(test)]
+pub(super) use render::render_with;
 
 /// One device buffer: render what plays, then run the Effects Rack over it. Runs on the audio thread
 /// (the cpal callback, or the test sink's stand-in for it).

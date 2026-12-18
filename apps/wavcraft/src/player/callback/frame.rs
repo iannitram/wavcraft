@@ -2,7 +2,6 @@
 
 use std::sync::atomic::Ordering;
 
-use cpal::Sample as _;
 use wavcraft_core::chanmap::ChannelMap;
 
 use super::super::state::{ClickSounds, Downmix, Shared};
