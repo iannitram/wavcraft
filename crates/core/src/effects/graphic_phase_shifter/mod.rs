@@ -22,6 +22,7 @@ mod curve;
 mod params;
 mod shifter;
 #[cfg(test)]
+#[path = "graphic_phase_shifter_tests.rs"]
 mod tests;
 
 pub use curve::{PhaseCurve, phase_at, points, taps};
