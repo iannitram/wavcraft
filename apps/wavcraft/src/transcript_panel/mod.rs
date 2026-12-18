@@ -12,6 +12,7 @@ mod words;
 #[cfg(test)]
 mod finder_tests;
 #[cfg(test)]
+#[path = "transcript_panel_tests.rs"]
 mod tests;
 
 pub use finder::{Finder, FinderAction, finder_rows};
