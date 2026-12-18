@@ -289,10 +289,8 @@ fn clipped_doc(dir: &TempDir, seconds: usize) -> Arc<DocState> {
     let mut left = tone.clone();
     left[144_000..144_960].fill(1.0);
     let store = Store::create_with(&dir.0, StoreOptions::default()).unwrap();
-    let channels = [left, tone]
-        .iter()
-        .map(|c| Channel::from_pieces(c.chunks(BLOCK_FRAMES).map(|b| Piece::whole(store.append(b).unwrap()).unwrap())))
-        .collect();
+    let channels =
+        [left, tone].iter().map(|c| Channel::from_pieces(c.chunks(BLOCK_FRAMES).map(|b| Piece::whole(store.append(b).unwrap()).unwrap()))).collect();
     Arc::new(DocState::new(store, channels, RATE, SourceFormat::synthetic(RATE, 2)).unwrap())
 }
 
