@@ -28,12 +28,7 @@ pub fn mask_args(args: &[String], secret_args: &[&str]) -> (Vec<String>, Vec<Str
 /// one, wherever it stands; a URL's password (`scheme://user:password@`, or its whole user part
 /// when it has no password, `https://<token>@host`); and every one of `env_secrets` (the values of
 /// secret environment switches) wherever it appears. The secrets found come back with `env_secrets`.
-pub fn mask_args_checked(
-    args: &[String],
-    secret_args: &[&str],
-    looks_secret: &dyn Fn(&str) -> bool,
-    env_secrets: &[String],
-) -> (Vec<String>, Vec<String>) {
+pub fn mask_args_checked(args: &[String], secret_args: &[&str], looks_secret: &dyn Fn(&str) -> bool, env_secrets: &[String]) -> (Vec<String>, Vec<String>) {
     let mut shown = Vec::with_capacity(args.len());
     let mut secrets: Vec<String> = env_secrets.to_vec();
     let mut hide_next = false;

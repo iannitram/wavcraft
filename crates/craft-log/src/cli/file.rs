@@ -131,20 +131,14 @@ pub(super) fn append_options(create_new: bool) -> OpenOptions {
 
 /// `O_NONBLOCK` (0o4000 in Linux's generic flag values, which these architectures use; there is no
 /// `libc` here to name it): a FIFO without a reader then fails to open instead of waiting.
-#[cfg(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64", target_arch = "arm", target_arch = "riscv64")
-))]
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64", target_arch = "arm", target_arch = "riscv64")))]
 pub(crate) fn nonblocking(o: &mut OpenOptions) {
     use std::os::unix::fs::OpenOptionsExt;
     o.custom_flags(0o4000);
 }
 
 /// Elsewhere only the regular-file check guards the open.
-#[cfg(not(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64", target_arch = "arm", target_arch = "riscv64")
-)))]
+#[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "x86", target_arch = "aarch64", target_arch = "arm", target_arch = "riscv64"))))]
 pub(crate) fn nonblocking(_: &mut OpenOptions) {}
 
 /// Whether the file at `path` is not empty and does not end in a newline.

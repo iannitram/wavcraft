@@ -54,8 +54,7 @@ pub fn install_checked(app: &App, log_dir: Option<&Path>, secret_args: &[&str], 
     let stderr = matches!(std::env::var("CRAFT_LOG_STDERR").ok().as_deref().map(str::trim), Some("1" | "true" | "yes"));
     let file = log_dir.and_then(|d| open(d, app.name).ok());
     let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
-    let vars: Vec<(String, String)> =
-        std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.to_string_lossy().into_owned()))).collect();
+    let vars: Vec<(String, String)> = std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.to_string_lossy().into_owned()))).collect();
     let (shown, secrets) = mask_args_checked(&args, secret_args, looks_secret, &env_secret_values(&vars));
     let logger = CLI.get_or_init(|| CliLogger::new(filter, filter::json_from_env(), stderr, file).with_secrets(secrets));
     log::set_logger(logger).ok()?;

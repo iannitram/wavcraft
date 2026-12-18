@@ -69,8 +69,7 @@ impl CliLogger {
     pub(super) fn write(&self, level: log::Level, target: &str, message: &str) {
         let message = &*self.hide_secrets(message);
         let thread = std::thread::current();
-        let line =
-            Line { ts: &timestamp(SystemTime::now()), level, pid: Some(std::process::id()), thread: thread.name().unwrap_or("?"), target, message };
+        let line = Line { ts: &timestamp(SystemTime::now()), level, pid: Some(std::process::id()), thread: thread.name().unwrap_or("?"), target, message };
         let text = line.text();
         collapse::remember(&text);
         let formatted = if self.json { line.json() } else { text };
