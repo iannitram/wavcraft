@@ -6,7 +6,7 @@ use super::super::state::Shared;
 
 /// Record peaks and energy from the first two device channels into `shared.levels` (a mono device
 /// feeds both meters). Ignores incomplete trailing frames and returns early when `channels == 0`.
-pub(super) fn record_output_levels<T: cpal::Sample + cpal::FromSample<f32>>(shared: &Shared, out: &[T], channels: usize)
+pub(in crate::player) fn record_output_levels<T: cpal::Sample + cpal::FromSample<f32>>(shared: &Shared, out: &[T], channels: usize)
 where
     f32: cpal::FromSample<T>,
 {
@@ -33,7 +33,7 @@ where
 
 /// What output channel `c` of `out_channels` hears of one input frame: a mono input on every
 /// output channel, otherwise channel for channel (a one-channel output gets the average).
-pub(super) fn monitor_sample(input: &[f32], c: usize, out_channels: usize) -> f32 {
+pub(in crate::player) fn monitor_sample(input: &[f32], c: usize, out_channels: usize) -> f32 {
     match input.len() {
         0 => 0.0,
         1 => input[0],

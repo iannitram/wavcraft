@@ -10,7 +10,7 @@ use super::frame::{MetronomeParams, add_click, write_frame};
 use super::monitor::mix_monitor;
 
 /// Fill one device buffer and return its playback snapshot's playing flag. Runs on the audio thread.
-pub(super) fn render<T: cpal::Sample + cpal::FromSample<f32>>(shared: &Shared, out: &mut [T], channels: usize, device_rate: f64) -> bool
+pub(in crate::player) fn render<T: cpal::Sample + cpal::FromSample<f32>>(shared: &Shared, out: &mut [T], channels: usize, device_rate: f64) -> bool
 where
     f32: cpal::FromSample<T>,
 {
@@ -22,7 +22,7 @@ where
 /// Fill one device buffer from the read-ahead ring and commit the advanced playhead if the
 /// generation is still current. Runs on the audio thread using `try_lock` only; returns early
 /// with silence when `channels == 0` or `device_rate` is non-positive or non-finite.
-pub(super) fn render_with<T: cpal::Sample + cpal::FromSample<f32>, F: FnOnce(), G: FnOnce()>(
+pub(in crate::player) fn render_with<T: cpal::Sample + cpal::FromSample<f32>, F: FnOnce(), G: FnOnce()>(
     shared: &Shared,
     out: &mut [T],
     channels: usize,

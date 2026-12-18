@@ -8,7 +8,7 @@ use wavcraft_core::rack::{MAX_BLOCK, RackConfig, RackProcessor};
 use super::super::state::Shared;
 
 /// Build and park the rack for an output. An inactive configuration removes the rack.
-pub(super) fn park_rack(shared: &Shared, config: &RackConfig, channels: usize, rate: u32) -> Result<(), String> {
+pub(in crate::player) fn park_rack(shared: &Shared, config: &RackConfig, channels: usize, rate: u32) -> Result<(), String> {
     let new = if config.is_active() { Some(Box::new(RackProcessor::new(config, channels.min(2), rate)?)) } else { None };
     let mut slot = shared.rack_mailbox.lock().map_err(|e| format!("could not park Effects Rack: {e}"))?;
     *slot = new;
@@ -17,7 +17,7 @@ pub(super) fn park_rack(shared: &Shared, config: &RackConfig, channels: usize, r
 }
 
 /// Pick up a rack the UI parked in the mailbox (see [`Shared::rack_mailbox`]). Never blocks.
-pub(super) fn take_rack(shared: &Shared, rack: &mut Option<Box<RackProcessor>>) {
+pub(in crate::player) fn take_rack(shared: &Shared, rack: &mut Option<Box<RackProcessor>>) {
     if shared.rack_new.load(Ordering::Acquire)
         && let Ok(mut parked) = shared.rack_mailbox.try_lock()
     {
@@ -28,7 +28,7 @@ pub(super) fn take_rack(shared: &Shared, rack: &mut Option<Box<RackProcessor>>) 
 
 /// Consume a pending "a play began" flag (#931): reset the running rack once, without locking or
 /// allocating. Returns whether this call consumed the flag.
-pub(super) fn take_rack_reset(shared: &Shared, rack: &mut Option<Box<RackProcessor>>) -> bool {
+pub(in crate::player) fn take_rack_reset(shared: &Shared, rack: &mut Option<Box<RackProcessor>>) -> bool {
     if !shared.rack_reset.swap(false, Ordering::AcqRel) {
         return false;
     }
@@ -41,7 +41,7 @@ pub(super) fn take_rack_reset(shared: &Shared, rack: &mut Option<Box<RackProcess
 /// Run the rack over one device buffer in place, in chunks of at most [`MAX_BLOCK`] frames. No
 /// allocation: the rack's own buffers hold each chunk. Channels beyond the rack's are untouched,
 /// and `channels == 0` returns early.
-pub(super) fn run_rack<T>(rack: &mut RackProcessor, out: &mut [T], channels: usize)
+pub(in crate::player) fn run_rack<T>(rack: &mut RackProcessor, out: &mut [T], channels: usize)
 where
     T: cpal::Sample + cpal::FromSample<f32>,
     f32: cpal::FromSample<T>,
