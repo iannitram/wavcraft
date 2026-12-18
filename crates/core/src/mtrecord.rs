@@ -28,7 +28,7 @@ use soundcraft_audio_io::AudioBuffer as ModelBuffer;
 use soundcraft_model::time::{Range, Samples};
 use soundcraft_model::{Clip, ClipContent, ClipId, Playlist, Route, Source, SourceAudio, SourceId, TrackId, TrackKind};
 
-use crate::multitrack::{MAX_IMPORT_SAMPLES, MtError, Multitrack};
+use crate::multitrack::{MAX_IMPORT_FILE_BYTES, MAX_IMPORT_SAMPLES, MtError, Multitrack};
 
 /// Seconds of audio between header patches (and syncs) of a take file being written.
 pub const PATCH_EVERY: f64 = 0.25;
@@ -272,11 +272,16 @@ impl Multitrack {
 
     /// [`Multitrack::place_take`] with the take cut to `punch` (f126): only the part inside the
     /// range becomes a clip (the file keeps everything recorded), and it replaces only that range.
+    /// Rejects take files larger than [`MAX_IMPORT_FILE_BYTES`].
     pub fn place_take_in(&mut self, track: TrackId, start: Samples, path: &Path, punch: Option<Range>) -> Result<TakeInfo, MtError> {
         let (rate, name) = match self.session.track(track) {
             Some(t) => (self.session.sample_rate.hz(), t.name.clone()),
             None => return err("no such track"),
         };
+        let meta = std::fs::metadata(path).map_err(|e| MtError(format!("cannot read the take {}: {e}", path.display())))?;
+        if meta.len() > MAX_IMPORT_FILE_BYTES {
+            return err(format!("the take {} is {} bytes, over the {MAX_IMPORT_FILE_BYTES}-byte limit", path.display(), meta.len()));
+        }
         let bytes = std::fs::read(path).map_err(|e| MtError(format!("cannot read the take {}: {e}", path.display())))?;
         let (_, audio) = soundcraft_audio_io::decode(&bytes, path.extension().and_then(|e| e.to_str()))
             .map_err(|e| MtError(format!("cannot decode the take {}: {e}", path.display())))?;
@@ -852,5 +857,19 @@ mod tests {
         assert!(report.written[0].frames >= 9_600);
         assert!(readable_frames(&pa).is_some_and(|(_, _, f)| f == report.written[0].frames), "its header was patched");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn place_take_in_rejects_oversized_file() -> std::io::Result<()> {
+        let (mut m, a, _) = session();
+        let dir = scratch("oversized");
+        let path = dir.join("huge.wav");
+        let f = File::create(&path)?;
+        f.set_len(MAX_IMPORT_FILE_BYTES + 1)?;
+        drop(f);
+        let res = m.place_take_in(a, 0, &path, None);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(res.is_err());
+        Ok(())
     }
 }
