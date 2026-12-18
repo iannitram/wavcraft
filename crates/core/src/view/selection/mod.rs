@@ -2,6 +2,7 @@ mod channels;
 mod edges;
 mod range;
 #[cfg(test)]
+#[path = "selection_tests.rs"]
 mod tests;
 
 pub use channels::{CHANNEL_STRIP, channels_for_drag, channels_text, mask_after_drag};
