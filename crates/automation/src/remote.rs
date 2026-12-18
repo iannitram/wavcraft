@@ -1,5 +1,5 @@
 //! The remote backend: a running app, reached over its control channel
-//! (`apps/wavcraft/src/control.rs`). The channel is loopback only and wants the token as its
+//! (`apps/wavcraft/src/control/mod.rs`). The channel is loopback only and wants the token as its
 //! first line; then one request per line, one answer per line. `OPEN` and `SAVE` run in the
 //! background in the window, so the remote waits for each (`STATE` until `busy=0`) and then
 //! reads `LASTERROR` to learn how it ended.
