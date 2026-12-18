@@ -32,10 +32,12 @@ const CONVERT_USAGE: &str = "usage: wavcraft convert <in> <out> [--bits 16|24|32
 const INSPECT_USAGE: &str = "usage: wavcraft inspect <file>";
 const MCP_USAGE: &str = "usage: wavcraft mcp [--attach]";
 
+/// Returns `true` if `text` matches one of the headless CLI subcommands (`run`, `convert`, `inspect`, `mcp`).
 fn is_subcommand_name(text: &str) -> bool {
     matches!(text, "run" | "convert" | "inspect" | "mcp")
 }
 
+/// Returns the static usage line printed on `--help` (exit 0) or argument parse errors (non-zero exit).
 fn subcommand_usage(sub: &str) -> &'static str {
     match sub {
         "run" => RUN_USAGE,
@@ -103,6 +105,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
         if let Some(flag) = first_window_flag {
             return Err(format!("'{flag}' cannot be used with '{sub}'\n{}", subcommand_usage(&sub)));
         }
+        // Subcommand --help short-circuits before operand validation so callers always get exit 0 with the usage line.
         if args[sub_idx + 1..].iter().any(|arg| arg.to_str() == Some("--help")) {
             return Ok(Command::Help(subcommand_usage(&sub)));
         }
@@ -112,6 +115,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             }
             return mcp(&args[sub_idx + 1..]);
         }
+        // Strip --session-dir from anywhere in argv so subcommand parsers only see their own flags and operands.
         let mut session_dir = None;
         let mut rest = Vec::with_capacity(args.len());
         let mut iter = args.iter().enumerate();
@@ -159,6 +163,7 @@ fn window(args: &[OsString]) -> Result<Command, String> {
     Ok(Command::Window(crate::parse_args(args.iter().cloned())))
 }
 
+/// Parses arguments for `wavcraft run <script> [FILE] [-o OUT]`, returning a usage-annotated error on invalid flags or arity.
 fn run(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, String> {
     let parsed = scan(args, "run", RUN_USAGE, true, false)?;
     match parsed.operands.as_slice() {
@@ -168,6 +173,7 @@ fn run(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, Strin
     }
 }
 
+/// Parses arguments for `wavcraft convert <in> <out> [--bits 16|24|32]`, rejecting missing or extra operands.
 fn convert(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, String> {
     let parsed = scan(args, "convert", CONVERT_USAGE, false, true)?;
     match parsed.operands.as_slice() {
@@ -176,6 +182,7 @@ fn convert(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, S
     }
 }
 
+/// Parses arguments for `wavcraft inspect <file>`, requiring exactly one file operand.
 fn inspect(args: &[OsString], session_dir: Option<PathBuf>) -> Result<Command, String> {
     let parsed = scan(args, "inspect", INSPECT_USAGE, false, false)?;
     match parsed.operands.as_slice() {

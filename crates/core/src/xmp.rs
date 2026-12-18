@@ -56,6 +56,7 @@ fn well_known_prefix(p: &str) -> Option<&'static str> {
     }
 }
 
+/// Return the conventional XML namespace prefix for a well-known XMP namespace URI.
 fn preferred_prefix(uri: &str) -> Option<&'static str> {
     match uri {
         NS_DC => Some("dc"),
@@ -196,10 +197,12 @@ struct Parser<'a> {
     count: usize,
 }
 
+/// Return `true` if `c` is an XML ASCII whitespace byte (space, tab, CR, or LF).
 fn is_ws(c: u8) -> bool {
     matches!(c, b' ' | b'\t' | b'\r' | b'\n')
 }
 
+/// Decode the five predefined XML entities and numeric character references, rejecting custom entities.
 fn decode(t: &str) -> Result<String, String> {
     if !t.contains('&') {
         return Ok(t.to_string());
@@ -230,25 +233,30 @@ fn decode(t: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// Resolve a namespace `prefix` in the innermost active XML namespace `scope`.
 fn lookup<'s>(scope: &'s [(String, String)], prefix: &str) -> Option<&'s str> {
     scope.iter().rev().find(|(p, _)| p == prefix).map(|(_, u)| u.as_str())
 }
 
 impl<'a> Parser<'a> {
+    /// Return a parse error annotated with the current byte offset in the XMP packet.
     fn err<T>(&self, what: &str) -> Result<T, String> {
         Err(format!("{what} (at byte {})", self.i))
     }
 
+    /// Advance the parser cursor past any XML whitespace bytes.
     fn skip_ws(&mut self) {
         while self.b.get(self.i).is_some_and(|c| is_ws(*c)) {
             self.i += 1;
         }
     }
 
+    /// Return `true` if the remaining unparsed bytes start with the literal prefix `p`.
     fn starts(&self, p: &str) -> bool {
         self.b.get(self.i..).is_some_and(|r| r.starts_with(p.as_bytes()))
     }
 
+    /// Advance past the next occurrence of delimiter `end`, or fail with an unterminated `what` error.
     fn skip_until(&mut self, end: &str, what: &str) -> Result<(), String> {
         match self.s.get(self.i..).and_then(|r| r.find(end)) {
             Some(n) => {
@@ -277,6 +285,7 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Parse an XML qualified name (element or attribute name) at the current cursor position.
     fn name(&mut self) -> Result<String, String> {
         let start = self.i;
         while self.b.get(self.i).is_some_and(|c| !is_ws(*c) && !matches!(c, b'/' | b'>' | b'=' | b'<' | b'"' | b'\'' | b'&')) {
@@ -288,6 +297,7 @@ impl<'a> Parser<'a> {
         Ok(self.s[start..self.i].to_string())
     }
 
+    /// Parse one XML element, its attributes, namespace declarations, and child content within depth/count limits.
     fn element(&mut self, depth: usize, scope: &mut Vec<(String, String)>) -> Result<El, String> {
         if depth > MAX_DEPTH {
             return self.err("elements nested too deeply");
@@ -387,6 +397,7 @@ impl<'a> Parser<'a> {
         Ok(el)
     }
 
+    /// Parse child elements, text, comments, CDATA, and PIs until the matching closing tag of `el`.
     fn content(&mut self, el: &mut El, depth: usize, scope: &mut Vec<(String, String)>) -> Result<(), String> {
         loop {
             if self.i >= self.b.len() {
@@ -432,6 +443,7 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Parse an XMP XML document (stripping any leading UTF-8 BOM) and verify a single root element.
 fn parse_document(s: &str) -> Result<El, String> {
     let mut p = Parser { s, b: s.as_bytes(), i: 0, count: 0 };
     if s.starts_with('\u{feff}') {
@@ -451,14 +463,17 @@ fn parse_document(s: &str) -> Result<El, String> {
 
 // ---------------------------------------------------------------- the property model
 
+/// Return `true` if the byte range `r` in `s` contains only whitespace.
 fn only_ws(s: &str, r: &Range<usize>) -> bool {
     s.get(r.clone()).is_some_and(|t| t.trim().is_empty())
 }
 
+/// Return `true` if `el` carries attributes other than `xmlns` declarations or `xml:*` attributes.
 fn has_rdf_or_odd_attr(el: &El) -> bool {
     el.attrs.iter().any(|a| !(a.qname == "xmlns" || a.qname.starts_with("xmlns:") || a.uri == NS_XML))
 }
 
+/// Extract and decode the plain text content and byte span of an element with no child elements or comments.
 fn text_of(s: &str, el: &El) -> Option<(String, Option<Range<usize>>)> {
     if el.kids.iter().any(|k| !matches!(k, Kid::Text(_))) {
         return None;
@@ -468,6 +483,7 @@ fn text_of(s: &str, el: &El) -> Option<(String, Option<Range<usize>>)> {
     decode(&s[inner.clone()]).ok().map(|v| (v, Some(inner)))
 }
 
+/// Classify an RDF property element into `Form::Text`, `Form::Array` (`Alt`/`Seq`/`Bag`), or `Form::Opaque`.
 fn classify(s: &str, c: &El) -> (String, Form) {
     let whole = c.open.start..c.close.as_ref().map_or(c.open.end, |x| x.end);
     let opaque = (String::new(), Form::Opaque { el: whole.clone() });
@@ -516,6 +532,7 @@ fn classify(s: &str, c: &El) -> (String, Form) {
     (value, Form::Array { el: whole, kind, cont: cont_range, cont_inner, cont_name: cont.qname.clone(), items })
 }
 
+/// Locate the `rdf:RDF` element within the first 4 levels of the parsed XML tree.
 fn find_rdf(el: &El, depth: usize) -> Option<&El> {
     if el.uri == NS_RDF && el.local == "RDF" {
         return Some(el);
@@ -526,6 +543,7 @@ fn find_rdf(el: &El, depth: usize) -> Option<&El> {
     el.kids.iter().find_map(|k| if let Kid::El(e) = k { find_rdf(e, depth + 1) } else { None })
 }
 
+/// Walk all `rdf:Description` blocks under `rdf:RDF` to collect properties and the first insertion target.
 fn collect(s: &str, root: &El) -> (Vec<Prop>, Option<Target>) {
     let mut props = Vec::new();
     let mut target = None;
@@ -561,15 +579,18 @@ fn collect(s: &str, root: &El) -> (Vec<Prop>, Option<Target>) {
     (props, target)
 }
 
+/// Escape `&`, `<`, and `>` for safe insertion into XML element text.
 fn escape_text(v: &str) -> String {
     v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
+/// Escape XML text and the enclosing quote character (`quote`) for safe insertion into an attribute value.
 fn escape_attr(v: &str, quote: u8) -> String {
     let e = escape_text(v);
     if quote == b'"' { e.replace('"', "&quot;") } else { e.replace('\'', "&apos;") }
 }
 
+/// Reject disallowed XML control characters and non-characters (`U+FFFE`/`U+FFFF`) in property values.
 fn check_value(v: &str) -> Result<(), String> {
     match v.chars().find(|c| (*c < ' ' && !matches!(c, '\t' | '\n' | '\r')) || matches!(c, '\u{fffe}' | '\u{ffff}')) {
         Some(c) => Err(format!("a value cannot hold the control character U+{:04X}", c as u32)),
@@ -577,12 +598,14 @@ fn check_value(v: &str) -> Result<(), String> {
     }
 }
 
+/// Validate that `name` is a legal ASCII XML local property name.
 fn check_name(name: &str) -> Result<(), String> {
     let mut ch = name.chars();
     let ok = ch.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && ch.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
     if ok { Ok(()) } else { Err(format!("{name:?} is not a property name")) }
 }
 
+/// Validate that `uri` is non-empty and free of whitespace, control characters, and XML delimiters.
 fn check_uri(uri: &str) -> Result<(), String> {
     if uri.is_empty() || uri.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"' | '\'' | '&')) {
         return Err(format!("{uri:?} is not a namespace URI or a prefix of this packet"));
@@ -614,6 +637,7 @@ impl Xmp {
         }
         let (props, target) = collect(&raw, &root);
         let tail = raw.trim_end_matches(['\0', ' ', '\r', '\n', '\t']);
+        // Per the XMP spec, `end="r"` forbids in-place edits by downstream tools.
         let read_only =
             tail.rfind("<?xpacket end=").is_some_and(|i| tail[i..].starts_with("<?xpacket end=\"r\"") || tail[i..].starts_with("<?xpacket end='r'"));
         Ok(Xmp { raw, props, target, read_only })
@@ -702,6 +726,7 @@ impl Xmp {
         let others = |x: &Xmp| -> Vec<(String, String, String)> {
             x.props.iter().filter(|p| !(p.ns == ns && p.name == name)).map(|p| (p.ns.clone(), p.name.clone(), p.value.clone())).collect()
         };
+        // Re-parse invariant: verify surgical byte splices left every sibling and unknown property untouched.
         if others(&next) != others(self) {
             return Err("the edit would change another property; nothing changed".to_string());
         }
@@ -715,10 +740,12 @@ impl Xmp {
         Ok(true)
     }
 
+    /// Return `true` if `(ns, name)` is currently stored as an `rdf:Seq` or `rdf:Bag` array property.
     fn is_list(&self, ns: &str, name: &str) -> bool {
         self.props.iter().any(|p| p.ns == ns && p.name == name && matches!(&p.form, Form::Array { kind, .. } if *kind != ArrKind::Alt))
     }
 
+    /// Expand an element's byte range backward to include its leading indentation and newline for clean deletion.
     fn removal(&self, el: &Range<usize>) -> Range<usize> {
         let b = self.raw.as_bytes();
         let mut s = el.start;
@@ -734,6 +761,7 @@ impl Xmp {
         s..el.end
     }
 
+    /// Compute byte-range splices to update or remove an existing property while preserving surrounding XML.
     fn splices_existing(&self, p: &Prop, value: &str) -> Result<Vec<(Range<usize>, String)>, String> {
         let removing = value.is_empty();
         Ok(match &p.form {
@@ -778,6 +806,7 @@ impl Xmp {
         })
     }
 
+    /// Compute byte-range splices to insert a new property (and any needed `xmlns` declaration) into `rdf:Description`.
     fn splices_new(&self, ns: &str, name: &str, value: &str) -> Result<Vec<(Range<usize>, String)>, String> {
         if value.is_empty() {
             return Ok(Vec::new());
@@ -838,14 +867,17 @@ impl Xmp {
     }
 }
 
+/// Build the qualified `li` tag name matching the namespace prefix of `cont_name` (e.g. `rdf:li`).
 fn li_name(cont_name: &str) -> String {
     cont_name.split_once(':').map_or("li".to_string(), |(p, _)| format!("{p}:li"))
 }
 
+/// Format a semicolon-separated `value` string as a sequence of escaped `li` elements.
 fn list_items(li: &str, value: &str) -> String {
     value.split(';').map(str::trim).filter(|v| !v.is_empty()).map(|v| format!("<{li}>{}</{li}>", escape_text(v))).collect()
 }
 
+/// Build a splice replacing an array container's inner items, expanding a self-closing container if needed.
 fn replace_container(cont: &Range<usize>, inner: &Option<Range<usize>>, name: &str, items: &str) -> Vec<(Range<usize>, String)> {
     match inner {
         Some(i) => vec![(i.clone(), items.to_string())],

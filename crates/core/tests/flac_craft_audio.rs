@@ -241,7 +241,7 @@ fn workspace_file(rel: &str) -> Option<String> {
 fn flac_is_written_through_craft_audio_pinned_upstream() {
     assert!(workspace_file("crates/core/src/flac_enc.rs").is_none(), "crates/core/src/flac_enc.rs must be deleted");
 
-    let save_rs = workspace_file("crates/core/src/save.rs").expect("crates/core/src/save.rs");
+    let save_rs = workspace_file("crates/core/src/save/mod.rs").expect("crates/core/src/save/mod.rs");
     assert!(!save_rs.contains("flac_enc"), "save.rs must not use flac_enc any more");
     assert!(save_rs.contains("craft_audio::flac"), "save.rs must write FLAC through craft_audio::flac");
 

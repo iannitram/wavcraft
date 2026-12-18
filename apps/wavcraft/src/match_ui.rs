@@ -53,6 +53,7 @@ pub struct ResultRow {
 /// The three rows of the result table, in order: integrated loudness, loudness range, true peak.
 /// A value that is not finite (silence) reads "n/a".
 pub fn result_rows(before: &Loudness, after: &Loudness) -> Vec<ResultRow> {
+    /// Formats a finite loudness metric to one decimal place with `unit`, or `"n/a"` for non-finite values (silence).
     fn shown(x: f64, unit: &str) -> String {
         if x.is_finite() { format!("{x:.1}{unit}") } else { "n/a".to_string() }
     }
@@ -64,6 +65,7 @@ pub fn result_rows(before: &Loudness, after: &Loudness) -> Vec<ResultRow> {
 }
 
 impl MatchUi {
+    /// Creates a `MatchUi` initialized to the default loudness target and first preset with no active scan or run.
     pub fn new() -> MatchUi {
         MatchUi { target: Target::default(), preset: Some(0), scan: None, job: None, status: None, result: None, finished: None }
     }
@@ -85,11 +87,13 @@ impl MatchUi {
         self.result = None;
     }
 
+    /// Polls the background worker and takes a completed `Finished` match result for the app to commit to undo history.
     pub fn take_finished(&mut self) -> Option<Finished> {
         self.poll();
         self.finished.take()
     }
 
+    /// Sets a one-line status message (`ok = false` renders in the alert color).
     pub fn say(&mut self, ok: bool, text: String) {
         self.status = Some((ok, text));
     }
@@ -126,6 +130,7 @@ impl MatchUi {
         let (tx, rx) = channel();
         let (cancel, progress) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)));
         let (c, p, target, base) = (cancel.clone(), progress.clone(), self.target, state.clone());
+        // Reuse the cached scan only when its frame count still matches `state` so stale measurements are not applied.
         let before = self.scan.as_ref().map(|(_, m)| *m).filter(|m| m.frames == state.len_frames());
         self.status = None;
         self.result = None;
@@ -141,6 +146,7 @@ impl MatchUi {
         }
     }
 
+    /// Non-blocking poll of the active `Scan` or `Run` worker channel, transitioning `self.job` to `scan`, `finished`, or `status`.
     fn poll(&mut self) {
         let Some(job) = &self.job else { return };
         match &job.work {
@@ -180,6 +186,7 @@ impl MatchUi {
         }
     }
 
+    /// Returns `true` while a background scan or loudness-match job is running so the host keeps repainting.
     pub fn animating(&self) -> bool {
         self.job.is_some()
     }
@@ -247,6 +254,7 @@ impl MatchUi {
                     changed |= ui.add(egui::DragValue::new(&mut self.target.release_ms).range(10.0..=2000.0).speed(5.0).suffix(" ms")).changed();
                     ui.end_row();
                 }
+                // Snap the preset selector back to a matching preset, or clear it to "Custom" when any parameter diverges.
                 if changed {
                     self.preset = PRESETS.iter().position(|(_, t)| *t == self.target);
                 }

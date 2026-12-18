@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use soundcraft_mix::{DEFAULT_RING_FRAMES, MixEngine, ReadAheadSource, main_channels, mark_audio_thread};
+use soundcraft_mix::{DEFAULT_RING_FRAMES, MixEngine, ReadAheadSource, main_channels};
 use soundcraft_model::time::{Range, Samples};
 use soundcraft_model::{AutomationMode, SampleSource, Session, SourceAudio, SourceId, TrackKind};
 
@@ -47,8 +47,10 @@ pub fn render(mt: &Multitrack, start: Samples, frames: usize) -> Vec<Vec<f32>> {
     }
 }
 
-// The engine's master block reads only volume_db_at. Disable automation so it cannot
-// override the exact-zero gain at -144 dB; change only the render/playback snapshot.
+/// Silence a muted master track in the render/playback snapshot by setting `-144 dB` and disabling automation.
+///
+/// The engine's master block reads only `volume_db_at`; disabling automation prevents it from
+/// overriding exact-zero gain while leaving the user's live session untouched.
 fn apply_master_mute(session: &mut Session) {
     for track in &mut session.tracks {
         if track.kind == TrackKind::Master && track.mixer.mute {
@@ -82,6 +84,7 @@ impl PlaybackSession {
         let ids: Vec<_> = session.pool.ids().collect();
         for id in ids {
             let ram = session.pool.get(id).cloned();
+            // Pointer equality on `Arc<SourceAudio>` detects unchanged buffers so live edits avoid respawning worker threads.
             let reused = prev.and_then(|p| p.readers.get(&id)).and_then(|(old_ram, ra)| match (&ram, old_ram) {
                 (Some(a), Some(b)) if Arc::ptr_eq(a, b) => Some(Arc::clone(ra)),
                 _ => None,
@@ -127,6 +130,7 @@ pub struct SilentPlayer {
 }
 
 impl SilentPlayer {
+    /// Create a `SilentPlayer` backed by `ps` and spawn its real-time background clock thread.
     pub fn new(ps: Arc<PlaybackSession>) -> SilentPlayer {
         let shared = Arc::new(Shared {
             position: AtomicI64::new(0),
@@ -152,26 +156,31 @@ impl SilentPlayer {
         self.shared.swap_live.store(true, Ordering::SeqCst);
     }
 
+    /// Start or restart real-time silent playback from `from` (clamped to non-negative session frames).
     pub fn play(&self, from: Samples) {
         self.shared.position.store(from.max(0), Ordering::SeqCst);
         self.shared.restart.store(true, Ordering::SeqCst);
         self.shared.playing.store(true, Ordering::SeqCst);
     }
 
+    /// Pause silent playback, freezing the playhead at its current frame.
     pub fn stop(&self) {
         self.shared.playing.store(false, Ordering::SeqCst);
     }
 
+    /// Return the current playhead position in session frames.
     pub fn position(&self) -> Samples {
         self.shared.position.load(Ordering::SeqCst)
     }
 
+    /// Return `true` while the silent transport is actively advancing.
     pub fn is_playing(&self) -> bool {
         self.shared.playing.load(Ordering::SeqCst)
     }
 }
 
 impl Drop for SilentPlayer {
+    /// Signal the background clock thread to exit and join it cleanly.
     fn drop(&mut self) {
         self.shared.quit.store(true, Ordering::SeqCst);
         if let Some(t) = self.thread.take() {
@@ -180,10 +189,12 @@ impl Drop for SilentPlayer {
     }
 }
 
+/// Background render loop for [`SilentPlayer`]: steps the mix engine at real-time pace without
+/// opening an audio device or marking this mutex-locking thread as a real-time audio thread.
 fn run(sh: &Shared, snapshot: &Mutex<Arc<PlaybackSession>>) {
-    mark_audio_thread();
     let mut ps = Arc::clone(&snapshot.lock().unwrap_or_else(PoisonError::into_inner));
-    let mut engine = MixEngine::new(ps.rate() as f32, SILENT_BLOCK);
+    let mut engine_rate = ps.rate();
+    let mut engine = MixEngine::new(engine_rate as f32, SILENT_BLOCK);
     let mut out: Vec<Vec<f32>> = vec![vec![0.0; SILENT_BLOCK]; main_channels(&ps.session).max(2)];
     let (mut origin, mut t0, mut done) = (0_i64, Instant::now(), 0_i64);
     while !sh.quit.load(Ordering::SeqCst) {
@@ -194,16 +205,31 @@ fn run(sh: &Shared, snapshot: &Mutex<Arc<PlaybackSession>>) {
         if sh.restart.swap(false, Ordering::SeqCst) {
             sh.swap_live.store(false, Ordering::SeqCst);
             ps = Arc::clone(&snapshot.lock().unwrap_or_else(PoisonError::into_inner));
-            engine = MixEngine::new(ps.rate() as f32, SILENT_BLOCK);
-            out = vec![vec![0.0; SILENT_BLOCK]; main_channels(&ps.session).max(2)];
+            let rate = ps.rate();
+            if rate != engine_rate {
+                engine = MixEngine::new(rate as f32, SILENT_BLOCK);
+                engine_rate = rate;
+            }
+            let ch = main_channels(&ps.session).max(2);
+            if out.len() != ch {
+                out.resize_with(ch, || vec![0.0; SILENT_BLOCK]);
+            }
+            for plane in &mut out {
+                plane.fill(0.0);
+            }
             origin = sh.position.load(Ordering::SeqCst);
             t0 = Instant::now();
             done = 0;
         } else if sh.swap_live.swap(false, Ordering::SeqCst) {
             ps = Arc::clone(&snapshot.lock().unwrap_or_else(PoisonError::into_inner));
+            let rate = ps.rate();
+            if rate != engine_rate {
+                engine = MixEngine::new(rate as f32, SILENT_BLOCK);
+                engine_rate = rate;
+            }
             let ch = main_channels(&ps.session).max(2);
             if out.len() != ch {
-                out = vec![vec![0.0; SILENT_BLOCK]; ch];
+                out.resize_with(ch, || vec![0.0; SILENT_BLOCK]);
             }
         }
         let due = (t0.elapsed().as_secs_f64() * f64::from(ps.rate())) as i64;
@@ -219,6 +245,7 @@ fn run(sh: &Shared, snapshot: &Mutex<Arc<PlaybackSession>>) {
 mod tests {
     use super::*;
     use soundcraft_audio_io::AudioBuffer;
+    use soundcraft_mix::mark_audio_thread;
     use soundcraft_model::BitDepthSetting;
 
     fn tone(rate: u32, secs: f32, freq: f32, amp: f32) -> AudioBuffer {

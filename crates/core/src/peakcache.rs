@@ -17,6 +17,8 @@ use crate::document::WavePeaks;
 
 /// Default cap for the cache folder: 256 MiB.
 pub const DEFAULT_CAP_BYTES: u64 = 256 << 20;
+/// Maximum size of a single peak cache file read into memory: 64 MiB.
+pub const MAX_PEAK_FILE_BYTES: u64 = 64 << 20;
 /// How much of the source's start is hashed.
 pub const HEADER_HASH_BYTES: usize = 64 << 10;
 
@@ -164,9 +166,18 @@ fn decode(bytes: &[u8], key: &Key, channels: usize, frames: u64) -> Result<Vec<W
 
 /// The cached peaks for `key` in `dir`, if there are any for this version of the file with this
 /// many channels and frames. A hit refreshes the entry's modification time, so eviction drops the
-/// least recently used first.
+/// least recently used first. Cache files larger than [`MAX_PEAK_FILE_BYTES`] are rejected as
+/// [`Miss::Corrupt`].
 pub fn load(dir: &Path, key: &Key, channels: usize, frames: u64) -> Result<Vec<WavePeaks>, Miss> {
     let path = dir.join(key.file_name());
+    let meta = match fs::metadata(&path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Miss::Absent),
+        Err(_) => return Err(Miss::Corrupt),
+    };
+    if meta.len() > MAX_PEAK_FILE_BYTES {
+        return Err(Miss::Corrupt);
+    }
     let bytes = match fs::read(&path) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Miss::Absent),
@@ -439,5 +450,21 @@ mod tests {
         assert!(cache.join("notes.txt").exists());
         assert_eq!(clear(&dir.join("nowhere")), 0);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn oversized_peak_file_is_rejected_as_corrupt() -> std::io::Result<()> {
+        let dir = scratch("oversized");
+        let cache = dir.join("cache");
+        fs::create_dir_all(&cache)?;
+        let key = key_for(&dir, "big.wav", b"RIFF-big");
+        let path = cache.join(key.file_name());
+        let f = File::create(&path)?;
+        f.set_len(MAX_PEAK_FILE_BYTES + 1)?;
+        drop(f);
+        let res = load(&cache, &key, 2, 5_000);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(res, Err(Miss::Corrupt));
+        Ok(())
     }
 }

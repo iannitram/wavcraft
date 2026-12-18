@@ -694,10 +694,28 @@ pub fn default_path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("wavcraft").join("shortcuts.txt"))
 }
 
-/// The keymap the key file at `path` makes. A missing file is the defaults. A file that can't
-/// be read or understood is ignored (the defaults) and the second value says why, to be logged:
-/// a broken key file never stops the app starting.
+/// Maximum size of a shortcut override file read into memory: 4 MiB.
+pub const MAX_SHORTCUTS_FILE_BYTES: u64 = 4 << 20;
+
+/// The keymap the key file at `path` makes. A missing file is the defaults. A file larger than
+/// [`MAX_SHORTCUTS_FILE_BYTES`], or one that can't be read or understood, is ignored (the defaults)
+/// and the second value says why, to be logged: a broken key file never stops the app starting.
 pub fn load(path: &Path) -> (Keymap, Option<String>) {
+    let meta = match std::fs::metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return (Keymap::new(), None),
+        Err(e) => return (Keymap::new(), Some(format!("could not read the shortcut file {}: {e}: ignored, using the default keys", path.display()))),
+    };
+    if meta.len() > MAX_SHORTCUTS_FILE_BYTES {
+        return (
+            Keymap::new(),
+            Some(format!(
+                "the shortcut file {} is too large ({} bytes, limit {MAX_SHORTCUTS_FILE_BYTES}): ignored, using the default keys",
+                path.display(),
+                meta.len()
+            )),
+        );
+    }
     let text = match std::fs::read(path) {
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(t) => t,
@@ -745,5 +763,21 @@ mod tests {
         let map = Keymap::new();
         assert_eq!(map.check(), Ok(()));
         assert_eq!(map.resolve_text("Ctrl+F"), Ok(Command::Action(ActionId::TranscriptFind)));
+    }
+
+    #[test]
+    fn load_rejects_oversized_shortcut_file() -> io::Result<()> {
+        let dir = std::env::temp_dir().join(format!("wavcraft-shortcuts-oversized-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join("shortcuts.txt");
+        let f = std::fs::File::create(&path)?;
+        f.set_len(MAX_SHORTCUTS_FILE_BYTES + 1)?;
+        drop(f);
+        let (map, warning) = load(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(map.check(), Ok(()));
+        assert!(warning.as_deref().is_some_and(|w| w.contains("too large")));
+        Ok(())
     }
 }

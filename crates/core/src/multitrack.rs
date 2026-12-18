@@ -9,206 +9,37 @@
 //! ([`MAX_IMPORT_SAMPLES`]) and longer files are refused with a message. They wait for the
 //! disk-backed source trait being added to the fork (issue #302).
 
-use std::collections::BTreeMap;
-use std::collections::HashMap;
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::json;
 pub use soundcraft_audio_io::AudioBuffer as ModelBuffer;
 use soundcraft_model::time::SampleRate;
-use soundcraft_model::{BitDepthSetting, ChannelFormat, Clip, ClipId, Source, SourceAudio, SourceId, TrackId, TrackKind, truncate_chars};
-use soundcraft_model::{MAX_NAME_CHARS, MarkerKind, Session, VideoSource};
-
-use crate::Document;
+use soundcraft_model::{BitDepthSetting, ChannelFormat, Clip, ClipId, MarkerKind, Session, SourceId, TrackId, TrackKind};
 
 pub mod automation;
 pub mod automation_shape;
 pub mod clip_ops;
+mod media;
+mod types;
+mod video;
 
+pub use media::{MAX_IMPORT_FILE_BYTES, MAX_IMPORT_SAMPLES, fit_channels};
+pub(crate) use media::{read_audio_file, resample_model_buffer};
 pub use soundcraft_model;
-pub mod marker_export;
-pub mod track_height;
+pub use types::{AudioType, BPM_RANGE, ClipProps, ClipTempo, MtError, SourceChange, TRACK_FORMATS, bit_depth_from_bits, bits_of, parse_track_format};
+use types::{clean_name, err};
+pub use video::{VideoMeta, VideoShot};
 
 pub mod invert;
+pub mod marker_export;
+pub mod master_mode;
 pub mod notes;
 pub mod properties;
 pub mod reorder;
-pub mod timeline;
-pub mod track_info;
-
 pub mod split;
-
-pub mod master_mode;
-
-/// The most samples (frames times channels) one imported clip may hold in RAM: 256 MiB of `f32`.
-pub const MAX_IMPORT_SAMPLES: u64 = 64 * 1024 * 1024;
-/// The largest file read for an import (it is decoded whole): 256 MiB.
-pub const MAX_IMPORT_FILE_BYTES: u64 = 256 * 1024 * 1024;
-
-/// Why a multitrack edit was refused. The text is shown to the user.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MtError(pub String);
-
-impl std::fmt::Display for MtError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for MtError {}
-
-fn err<T>(s: impl Into<String>) -> Result<T, MtError> {
-    Err(MtError(s.into()))
-}
-
-/// The bit depths a new session offers.
-pub fn bit_depth_from_bits(bits: u32) -> Option<BitDepthSetting> {
-    match bits {
-        16 => Some(BitDepthSetting::Int16),
-        24 => Some(BitDepthSetting::Int24),
-        32 => Some(BitDepthSetting::Float32),
-        _ => None,
-    }
-}
-
-/// The bit depth as a number (32 means 32-bit float).
-pub fn bits_of(d: BitDepthSetting) -> u32 {
-    match d {
-        BitDepthSetting::Int16 => 16,
-        BitDepthSetting::Int24 => 24,
-        BitDepthSetting::Float32 => 32,
-    }
-}
-
-/// The formats an audio track can have here: the model has many more, these three are offered.
-pub const TRACK_FORMATS: [ChannelFormat; 3] = [ChannelFormat::Mono, ChannelFormat::Stereo, ChannelFormat::Surround51];
-
-/// A track format from its name: `mono`, `stereo`, `5.1` (any case; also `1`, `2`, `6` channels).
-pub fn parse_track_format(s: &str) -> Result<ChannelFormat, MtError> {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "mono" | "1" => Ok(ChannelFormat::Mono),
-        "stereo" | "2" => Ok(ChannelFormat::Stereo),
-        "5.1" | "6" | "surround51" => Ok(ChannelFormat::Surround51),
-        other => err(format!("a track format is mono, stereo or 5.1, not {other:?}")),
-    }
-}
-
-/// How a clip's audio is fitted to a track of `track` channels, or why it cannot be.
-///
-/// The documented rule: the same count goes in as it is; one channel into two is duplicated
-/// (left and right alike); two channels into one are averaged (the mean, so the sum cannot clip
-/// beyond the inputs' own peak). Anything else, including every mapping to or from 5.1 other than
-/// 6 into 6, is refused: there is no honest default for it. The audio is converted once, on
-/// import; the clip's source then holds the track's channel count.
-pub fn fit_channels(audio: ModelBuffer, track: ChannelFormat) -> Result<ModelBuffer, MtError> {
-    let (have, want) = (audio.num_channels(), track.channels());
-    if have == want {
-        return Ok(audio);
-    }
-    match (have, want) {
-        (1, 2) => {
-            let mut channels = audio.channels;
-            let copy = channels[0].clone();
-            channels.push(copy);
-            Ok(ModelBuffer { sample_rate: audio.sample_rate, channels })
-        }
-        (2, 1) => {
-            let mono: Vec<f32> = audio.channels[0].iter().zip(&audio.channels[1]).map(|(l, r)| (l + r) * 0.5).collect();
-            Ok(ModelBuffer { sample_rate: audio.sample_rate, channels: vec![mono] })
-        }
-        _ => err(format!(
-            "a {have}-channel clip does not fit a {} track ({want} channels); only mono into stereo (duplicated) and stereo into mono (averaged) are converted",
-            track.label()
-        )),
-    }
-}
-
-/// What [`Multitrack::replace_source_audio`] did to the clips.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SourceChange {
-    pub old_frames: u64,
-    pub new_frames: u64,
-    /// Clips shortened to the new source end.
-    pub trimmed: usize,
-    /// Clips removed because the source no longer reaches their offset.
-    pub removed: usize,
-}
-
-/// What a clip is, for the Essential Sound tools (f123, roadmap C215). A clip has at most one
-/// type; none is the default.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum AudioType {
-    Dialogue,
-    Music,
-    Sfx,
-    Ambience,
-}
-
-impl AudioType {
-    pub const ALL: [AudioType; 4] = [AudioType::Dialogue, AudioType::Music, AudioType::Sfx, AudioType::Ambience];
-
-    /// The word used on the control channel and in the state line.
-    pub fn key(self) -> &'static str {
-        match self {
-            AudioType::Dialogue => "dialogue",
-            AudioType::Music => "music",
-            AudioType::Sfx => "sfx",
-            AudioType::Ambience => "ambience",
-        }
-    }
-
-    /// The name shown in the UI.
-    pub fn label(self) -> &'static str {
-        match self {
-            AudioType::Dialogue => "Dialogue",
-            AudioType::Music => "Music",
-            AudioType::Sfx => "SFX",
-            AudioType::Ambience => "Ambience",
-        }
-    }
-
-    /// The tag colour (our own palette, RGB).
-    pub fn colour(self) -> [u8; 3] {
-        match self {
-            AudioType::Dialogue => [64, 156, 255],
-            AudioType::Music => [176, 112, 255],
-            AudioType::Sfx => [255, 160, 48],
-            AudioType::Ambience => [72, 200, 140],
-        }
-    }
-
-    /// A type from its word (any case); `none` is `Ok(None)`.
-    pub fn parse(word: &str) -> Result<Option<AudioType>, MtError> {
-        let w = word.to_ascii_lowercase();
-        if w == "none" {
-            return Ok(None);
-        }
-        AudioType::ALL
-            .into_iter()
-            .find(|t| t.key() == w)
-            .map(Some)
-            .ok_or_else(|| MtError(format!("no audio type {word:?}: dialogue, music, sfx, ambience or none")))
-    }
-}
-
-/// What a movie file is, as probed by the app (the decoder lives in the app crate).
-#[derive(Debug, Clone, PartialEq)]
-pub struct VideoMeta {
-    pub width: u32,
-    pub height: u32,
-    pub fps: f64,
-    pub duration: f64,
-    pub codec: String,
-}
-
-/// The picture a session time calls for: which movie file, and the time in that movie.
-#[derive(Debug, Clone, PartialEq)]
-pub struct VideoShot {
-    pub path: String,
-    pub movie_secs: f64,
-    pub clip: String,
-}
+pub mod timeline;
+pub mod track_height;
+pub mod track_info;
 
 /// A multitrack session being edited.
 pub struct Multitrack {
@@ -231,30 +62,6 @@ pub struct Multitrack {
     /// Preserved host-specific XML blocks when opened from a `.sesx` session, so saving back to
     /// `.sesx` keeps plugin racks, device maps, and XMP metadata intact alongside edits.
     pub sesx_meta: Option<crate::sesx::SesxPassthrough>,
-}
-
-/// A clip's tempo and beat metadata (roadmap C204): the tempo it was recorded at, how many
-/// beats it holds, and its key as free text. All optional; `bpm` is what a later "follow the
-/// session tempo" feature (C206) stretches by.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct ClipTempo {
-    pub bpm: Option<f64>,
-    pub beats: Option<f64>,
-    pub key: Option<String>,
-}
-
-/// The tempo bounds a clip may carry (BPM).
-pub const BPM_RANGE: (f64, f64) = (10.0, 1000.0);
-
-/// A change to a clip's properties; `None` leaves a field alone. For the tempo fields,
-/// `Some(None)` clears them.
-#[derive(Debug, Clone, Default)]
-pub struct ClipProps {
-    pub name: Option<String>,
-    pub gain_db: Option<f32>,
-    pub bpm: Option<Option<f64>>,
-    pub beats: Option<Option<f64>>,
-    pub key: Option<Option<String>>,
 }
 
 impl Multitrack {
@@ -443,89 +250,6 @@ impl Multitrack {
             meta.clip_racks.insert(right_id, rack);
         }
         Ok(right_id)
-    }
-
-    /// Add a Video track (it holds movie clips; the picture only, no audio).
-    pub fn add_video_track(&mut self, name: Option<&str>) -> Result<TrackId, MtError> {
-        let name = match name {
-            Some(n) => {
-                let n = clean_name(n)?;
-                if self.session.tracks.iter().any(|t| t.name.eq_ignore_ascii_case(&n)) {
-                    return err(format!("there is already a track named {n:?}"));
-                }
-                Some(n)
-            }
-            None => None,
-        };
-        Ok(self.session.add_track(TrackKind::Video, ChannelFormat::Mono, name.as_deref()))
-    }
-
-    /// Put a movie on a Video track as a clip at `at_seconds`, as long as its picture. The
-    /// movie is referenced by `path`, never copied or loaded.
-    pub fn add_clip_video(&mut self, track: TrackId, path: &str, meta: &VideoMeta, at_seconds: f64) -> Result<soundcraft_model::ClipId, MtError> {
-        match self.session.track(track) {
-            None => return err("no such track"),
-            Some(t) if t.kind != TrackKind::Video => return err("a movie goes on a Video track: TRACK add video"),
-            Some(_) => {}
-        }
-        if !at_seconds.is_finite() || at_seconds < 0.0 {
-            return err("a clip's position is a number of seconds, 0 or more");
-        }
-        if !meta.duration.is_finite() || meta.duration <= 0.0 {
-            return err("the movie has no picture length");
-        }
-        let at = self.session.sample_rate.samples(at_seconds);
-        let length = self.session.sample_rate.samples(meta.duration).max(1);
-        let name = std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or("Video").to_string();
-        let file = std::path::Path::new(path).file_name().and_then(|s| s.to_str()).unwrap_or("movie").to_string();
-        let source = SourceId(self.session.alloc());
-        self.session.videos.push(VideoSource {
-            id: source,
-            name: file,
-            path: path.to_string(),
-            width: meta.width,
-            height: meta.height,
-            frame_rate: meta.fps,
-            duration: meta.duration,
-            codec: meta.codec.clone(),
-            offline: None,
-        });
-        let id = self.session.new_clip_id();
-        let clip = Clip::video(id, name, source, 0, at, length);
-        if let Some(pl) = self.session.track_mut(track).and_then(|t| t.playlist_mut()) {
-            pl.clips.push(clip);
-            pl.sort();
-        }
-        Ok(id)
-    }
-
-    /// Whether any Video track holds a clip.
-    pub fn has_video(&self) -> bool {
-        self.session.tracks.iter().any(|t| t.kind == TrackKind::Video && !t.clips().is_empty())
-    }
-
-    /// The picture at `session_secs`: the first Video track (in track order) with an unmuted
-    /// clip under that time, and within it the later clip when two overlap. `movie_secs` is the
-    /// time into the movie (the clip's offset counts), so a clip placed at 1.0 s shows the
-    /// movie's first frame at session time 1.0.
-    pub fn video_at(&self, session_secs: f64) -> Option<VideoShot> {
-        if !session_secs.is_finite() || session_secs < 0.0 {
-            return None;
-        }
-        let rate = self.session.sample_rate;
-        let t = rate.samples(session_secs);
-        for track in self.session.tracks.iter().filter(|t| t.kind == TrackKind::Video && !t.mixer.mute) {
-            let hit = track.clips().iter().rev().find(|c| !c.muted && c.is_video() && c.start <= t && t < c.end());
-            if let Some(c) = hit {
-                let Some(v) = c.video_source().and_then(|id| self.session.video(id)) else { continue };
-                if v.offline.is_some() {
-                    continue;
-                }
-                let into = t - c.start + c.source_offset();
-                return Some(VideoShot { path: v.path.clone(), movie_secs: rate.seconds(into), clip: c.name.clone() });
-            }
-        }
-        None
     }
 
     /// A track by name (any case) or by 1-based position among the audio tracks ("2", or "#2").
@@ -758,222 +482,6 @@ impl Multitrack {
         Ok(())
     }
 
-    /// Put audio on a track as a clip starting `at_seconds` into the session. When the audio's
-    /// sample rate differs from the session's, it is resampled to match with a windowed-sinc
-    /// interpolator before placing the clip.
-    pub fn add_clip_buffer(
-        &mut self,
-        track: TrackId,
-        name: &str,
-        path: &str,
-        audio: ModelBuffer,
-        at_seconds: f64,
-    ) -> Result<soundcraft_model::ClipId, MtError> {
-        let Some(format) = self.session.track(track).map(|t| t.format) else { return err("no such track") };
-        if !at_seconds.is_finite() || at_seconds < 0.0 {
-            return err("a clip's position is a number of seconds, 0 or more");
-        }
-        if audio.sample_rate == 0 {
-            return err("the audio has an invalid sample rate (0 Hz)");
-        }
-        if audio.frames() == 0 {
-            return err("the audio is empty");
-        }
-        let audio = resample_model_buffer(audio, self.rate())?;
-        let frames = audio.frames();
-        if frames == 0 {
-            return err("the audio is empty");
-        }
-        let samples = frames as u64 * audio.num_channels() as u64;
-        if samples > MAX_IMPORT_SAMPLES {
-            return err(format!(
-                "the audio is too long to hold in memory as a clip ({samples} samples; the limit is {MAX_IMPORT_SAMPLES}); long files wait for the disk-backed sources (issue #302)"
-            ));
-        }
-        let audio = fit_channels(audio, format)?;
-        let at = self.session.sample_rate.samples(at_seconds);
-        let source = SourceId(self.session.alloc());
-        let (channels, rate) = (u16::try_from(audio.num_channels()).unwrap_or(u16::MAX), audio.sample_rate);
-        self.session.sources.push(Source {
-            id: source,
-            name: name.to_string(),
-            path: path.to_string(),
-            channels,
-            frames: frames as u64,
-            sample_rate: rate,
-            format: soundcraft_audio_io::FileFormat::Wav,
-            time_reference: 0,
-            unsaved: false,
-        });
-        self.session.pool.insert(source, Arc::new(SourceAudio::new(audio)));
-        let id = self.session.new_clip_id();
-        let clip = Clip::audio(id, name, source, 0, at, frames as i64);
-        if let Some(pl) = self.session.track_mut(track).and_then(|t| t.playlist_mut()) {
-            pl.clips.push(clip);
-            pl.sort();
-        }
-        Ok(id)
-    }
-
-    /// Import an audio file as a clip. The file is probed first (rate, length) and read whole
-    /// only when it is under the caps.
-    pub fn add_clip_file(&mut self, track: TrackId, path: &Path, at_seconds: f64) -> Result<soundcraft_model::ClipId, MtError> {
-        let audio = read_audio_file(path)?;
-        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Clip").to_string();
-        // The source's path is the file's absolute path, so a saved session can find it again.
-        let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        self.add_clip_buffer(track, &name, &abs.to_string_lossy(), audio, at_seconds)
-    }
-}
-
-/// Convert `audio` to `target_rate` Hz using the windowed-sinc resampler when rates differ.
-pub(crate) fn resample_model_buffer(audio: ModelBuffer, target_rate: u32) -> Result<ModelBuffer, MtError> {
-    if audio.sample_rate == 0 || target_rate == 0 {
-        return err("sample rate must be greater than zero");
-    }
-    if audio.sample_rate == target_rate {
-        return Ok(audio);
-    }
-    let in_frames = audio.frames();
-    let resampler = crate::resample::Resampler::new(audio.sample_rate, target_rate, crate::resample::Quality::High);
-    let out_frames_u64 = resampler.out_frames(0.0, in_frames as f64);
-    let out_samples = out_frames_u64.saturating_mul(audio.num_channels() as u64);
-    if out_samples > MAX_IMPORT_SAMPLES {
-        return err(format!(
-            "the resampled audio is too long to hold in memory as a clip ({out_samples} samples; the limit is {MAX_IMPORT_SAMPLES}); long files wait for the disk-backed sources (issue #302)"
-        ));
-    }
-    let out_frames = usize::try_from(out_frames_u64).map_err(|_| MtError("resampled clip length overflows".to_string()))?;
-    let mut channels = Vec::with_capacity(audio.channels.len());
-    for ch in &audio.channels {
-        let mut out = vec![0.0f32; out_frames];
-        resampler.render(ch, 0.0, 0, &mut out);
-        channels.push(out);
-    }
-    Ok(ModelBuffer { sample_rate: target_rate, channels })
-}
-
-/// Decode an audio file whole for a clip, under the size caps.
-pub(crate) fn read_audio_file(path: &Path) -> Result<ModelBuffer, MtError> {
-    {
-        let meta = std::fs::metadata(path).map_err(|e| MtError(format!("cannot read {}: {e}", path.display())))?;
-        if meta.len() > MAX_IMPORT_FILE_BYTES {
-            return err(format!(
-                "{} is {} bytes; a clip is held in memory, so files over {MAX_IMPORT_FILE_BYTES} bytes wait for the disk-backed sources (issue #302)",
-                path.display(),
-                meta.len()
-            ));
-        }
-        let bytes = std::fs::read(path).map_err(|e| MtError(format!("cannot read {}: {e}", path.display())))?;
-        let ext = path.extension().and_then(|e| e.to_str());
-        let info = soundcraft_audio_io::probe(&bytes, ext).map_err(|e| MtError(format!("cannot decode {}: {e}", path.display())))?;
-        if info.frames.saturating_mul(u64::from(info.channels)) > MAX_IMPORT_SAMPLES {
-            return err(format!(
-                "{} is too long to hold in memory as a clip; long files wait for the disk-backed sources (issue #302)",
-                path.display()
-            ));
-        }
-        let (_, audio) = soundcraft_audio_io::decode(&bytes, ext).map_err(|e| MtError(format!("cannot decode {}: {e}", path.display())))?;
-        drop(bytes);
-        Ok(audio)
-    }
-}
-
-impl Multitrack {
-    /// Put an open document on a track as a clip (its audio is copied; the document is untouched).
-    pub fn add_clip_document(&mut self, track: TrackId, doc: &Document, at_seconds: f64) -> Result<soundcraft_model::ClipId, MtError> {
-        let samples = doc.frames() as u64 * doc.channels() as u64;
-        if samples > MAX_IMPORT_SAMPLES {
-            return err("the document is too long to hold in memory as a clip; long files wait for the disk-backed sources (issue #302)");
-        }
-        let channels = doc.audio_buffer().map_err(|e| MtError(e.to_string()))?.channels;
-        let buf = ModelBuffer { sample_rate: doc.sample_rate(), channels };
-        let name = doc.name();
-        self.add_clip_buffer(track, &name, &name, buf, at_seconds)
-    }
-
-    /// The clip at 1-based position `i` on `track` (its start order), and the source it plays.
-    pub fn clip_source(&self, track: TrackId, i: usize) -> Result<(soundcraft_model::ClipId, SourceId), MtError> {
-        let Some(t) = self.session.track(track) else { return err("no such track") };
-        let Some(c) = i.checked_sub(1).and_then(|k| t.clips().get(k)) else {
-            return err(format!("track {:?} has {} clip(s), not {i}", t.name, t.clips().len()));
-        };
-        match c.source() {
-            Some(s) => Ok((c.id, s)),
-            None => err("that clip has no audio source"),
-        }
-    }
-
-    /// A source's audio as a plain buffer (a copy), for opening it in the Waveform editor.
-    pub fn source_buffer(&self, source: SourceId) -> Result<ModelBuffer, MtError> {
-        match self.session.pool.get(source) {
-            Some(a) => Ok(a.buffer.clone()),
-            None => err("the source's audio is not loaded"),
-        }
-    }
-
-    /// The source as a 32-bit float WAV file's bytes (exact, no quantizing).
-    pub fn source_wav(&self, source: SourceId) -> Result<Vec<u8>, MtError> {
-        let buf = self.source_buffer(source)?;
-        let opts = soundcraft_audio_io::EncodeOptions { bit_depth: soundcraft_audio_io::BitDepth::Float32, ..Default::default() };
-        soundcraft_audio_io::encode(&buf, &opts).map_err(|e| MtError(format!("cannot write the source: {e}")))
-    }
-
-    /// The source's name (the clip's file stem when it was imported).
-    pub fn source_name(&self, source: SourceId) -> String {
-        self.session.source(source).map_or_else(|| "source".to_string(), |s| s.name.clone())
-    }
-
-    /// Swap the audio of `source` for `audio` (the Waveform editor's result) and fix the clips
-    /// that play it. **Trimming rule:** every clip on the source keeps its start and its offset
-    /// into the source. A clip that would now run past the new end is shortened to end where the
-    /// source ends; a clip whose offset is at or past the new end has nothing left to play and is
-    /// removed. A clip that fitted before is never lengthened, even if the source grew. The new
-    /// audio must have the session's rate and the source's channel count.
-    pub fn replace_source_audio(&mut self, source: SourceId, audio: ModelBuffer) -> Result<SourceChange, MtError> {
-        let Some(old) = self.session.source(source) else { return err("no such source") };
-        if audio.sample_rate != self.rate() {
-            return err(format!("the edited audio is {} Hz and the session {} Hz", audio.sample_rate, self.rate()));
-        }
-        if audio.num_channels() != usize::from(old.channels) {
-            return err(format!("the edited audio has {} channel(s), the source {}", audio.num_channels(), old.channels));
-        }
-        let frames = audio.frames() as i64;
-        if frames == 0 {
-            return err("the edited audio is empty");
-        }
-        let mut change = SourceChange { old_frames: old.frames, new_frames: frames as u64, trimmed: 0, removed: 0 };
-        for t in &mut self.session.tracks {
-            for pl in &mut t.playlists {
-                pl.clips.retain_mut(|c| {
-                    let soundcraft_model::ClipContent::Audio { source: s, offset } = c.content else { return true };
-                    if s != source {
-                        return true;
-                    }
-                    let room = frames - offset;
-                    if room <= 0 {
-                        change.removed += 1;
-                        return false;
-                    }
-                    if c.length > room {
-                        c.length = room;
-                        change.trimmed += 1;
-                    }
-                    true
-                });
-            }
-        }
-        if let Some(src) = self.session.sources.iter_mut().find(|x| x.id == source) {
-            src.frames = frames as u64;
-            // The file on disk no longer holds this audio. A name that is not a file makes save write
-            // the audio itself, as split_to_mono's in-memory sources do (see multitrack/split.rs).
-            src.path = format!("{}.wav", src.name);
-            src.unsaved = true;
-        }
-        self.session.pool.insert(source, Arc::new(SourceAudio::new(audio)));
-        Ok(change)
-    }
-
     /// One line of JSON for the control channel and the tests: the session and every audio track
     /// with its clips (start and length in seconds).
     pub fn state_json(&self) -> String {
@@ -1166,18 +674,10 @@ impl Multitrack {
     }
 }
 
-fn clean_name(name: &str) -> Result<String, MtError> {
-    let mut n = name.trim().to_string();
-    if n.is_empty() {
-        return err("a name cannot be empty");
-    }
-    truncate_chars(&mut n, MAX_NAME_CHARS);
-    Ok(n)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Document;
 
     fn tone(rate: u32, secs: f32, ch: usize) -> ModelBuffer {
         let n = (rate as f32 * secs) as usize;

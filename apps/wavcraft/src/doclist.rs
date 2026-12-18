@@ -20,12 +20,14 @@ pub struct DocList<T> {
 }
 
 impl<T> Default for DocList<T> {
+    /// Returns an empty document list with `current` set to 0.
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl<T> DocList<T> {
+    /// Creates an empty `DocList` with no parked documents and `current` index 0.
     pub fn new() -> Self {
         DocList { parked: Vec::new(), current: 0 }
     }
@@ -40,18 +42,22 @@ impl<T> DocList<T> {
         self.current
     }
 
+    /// Maps a global tab index `i` to either `Where::Current` or its adjusted index in `parked`.
     pub fn locate(&self, i: usize) -> Where {
         match i.cmp(&self.current) {
             std::cmp::Ordering::Equal => Where::Current,
             std::cmp::Ordering::Less => Where::Parked(i),
+            // Indices past `current` shift down by 1 in `parked` because the current document is held outside the Vec.
             std::cmp::Ordering::Greater => Where::Parked(i - 1),
         }
     }
 
+    /// Returns a shared slice of all non-current (parked) documents in tab order.
     pub fn parked(&self) -> &[T] {
         &self.parked
     }
 
+    /// Returns a mutable slice of all non-current (parked) documents in tab order.
     pub fn parked_mut(&mut self) -> &mut [T] {
         &mut self.parked
     }
@@ -73,6 +79,7 @@ impl<T> DocList<T> {
         if i > self.parked.len() {
             return Err(old);
         }
+        // Re-insert the outgoing current doc at its logical slot first so `i` addresses the full list consistently.
         self.parked.insert(self.current.min(self.parked.len()), old);
         self.current = i;
         Ok(self.parked.remove(i))

@@ -40,6 +40,7 @@ pub struct BatchPanel {
 }
 
 impl Default for BatchPanel {
+    /// Initializes the Batch Process panel closed with the default `WavCraft batch` output folder and idle worker state.
     fn default() -> Self {
         let out = dirs::audio_dir().or_else(dirs::home_dir).unwrap_or_default().join("WavCraft batch");
         BatchPanel {
@@ -57,11 +58,13 @@ impl Default for BatchPanel {
     }
 }
 
+/// Returns `true` if `p` has a case-insensitive extension listed in `AUDIO_EXTENSIONS`.
 fn ext_ok(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 impl BatchPanel {
+    /// Returns `true` while a background batch worker thread is active.
     pub fn running(&self) -> bool {
         self.run.is_some()
     }
@@ -124,6 +127,7 @@ impl BatchPanel {
         Ok(())
     }
 
+    /// Signals the active batch worker to stop after its current step via the shared cancellation flag.
     pub fn cancel(&self) {
         if let Some(r) = &self.run {
             r.cancel.store(true, Ordering::Relaxed);
@@ -146,6 +150,7 @@ impl BatchPanel {
                 Msg::Done => done = true,
             }
         }
+        // Treat channel disconnect like Msg::Done so a panicked worker still clears `self.run` and unlocks the UI.
         if done || run.rx.try_recv().is_err_and(|e| matches!(e, std::sync::mpsc::TryRecvError::Disconnected)) {
             self.run = None;
             self.current = None;
@@ -164,6 +169,7 @@ impl BatchPanel {
         }
     }
 
+    /// Tallies completed per-file outcomes as `(ok, failed, cancelled)`.
     fn counts(&self) -> (usize, usize, usize) {
         let n = |f: fn(&Outcome) -> bool| self.results.iter().flatten().filter(|o| f(o)).count();
         (n(|o| matches!(o, Outcome::Ok { .. })), n(|o| matches!(o, Outcome::Failed { .. })), n(|o| matches!(o, Outcome::Cancelled)))

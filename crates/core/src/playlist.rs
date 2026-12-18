@@ -25,18 +25,22 @@ pub struct Playlist {
 }
 
 impl Playlist {
+    /// Create an empty `Playlist`.
     pub fn new() -> Playlist {
         Playlist::default()
     }
 
+    /// Return the ordered slice of playlist entries.
     pub fn items(&self) -> &[Item] {
         &self.items
     }
 
+    /// Return the number of entries in the playlist.
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
+    /// Return `true` if the playlist contains no entries.
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -77,6 +81,7 @@ impl Playlist {
         }
     }
 
+    /// Remove all entries from the playlist.
     pub fn clear(&mut self) {
         self.items.clear();
     }

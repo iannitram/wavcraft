@@ -29,6 +29,7 @@ pub struct PeqUiState {
 }
 
 impl Default for PeqUiState {
+    /// Initializes dialog UI state with the "(Default)" preset, loop preview enabled, and no active drag or save popup.
     fn default() -> Self {
         Self { active_preset: "(Default)".to_string(), favorite: false, loop_preview: true, dragging_node: None, save_popup: false }
     }
@@ -59,41 +60,49 @@ const GRAPH_BANDS: [BandSpec; 7] = [
     BandSpec { label: "H", freq_idx: peq::HIGH_FREQ, gain_idx: peq::HIGH_GAIN, q_idx: None, mask_bit: peq::BIT_HIGH },
 ];
 
+/// Maps a frequency in Hz (clamped to 20–20,000 Hz) to an x pixel coordinate on the logarithmic plot axis.
 fn hz_to_x(hz: f64, plot: Rect) -> f32 {
     let f = hz.clamp(MIN_HZ, MAX_HZ);
     let t = (f / MIN_HZ).ln() / (MAX_HZ / MIN_HZ).ln();
     plot.left() + t as f32 * plot.width()
 }
 
+/// Inverse of `hz_to_x`: maps a plot x pixel coordinate back to a frequency in Hz on the 20–20,000 Hz log scale.
 fn x_to_hz(x: f32, plot: Rect) -> f64 {
     let t = f64::from(((x - plot.left()) / plot.width().max(1.0)).clamp(0.0, 1.0));
     (MIN_HZ * (MAX_HZ / MIN_HZ).powf(t)).clamp(MIN_HZ, MAX_HZ)
 }
 
+/// Maps a gain value in dB (clamped to `-max_db..=max_db`) to a y pixel coordinate, with positive dB toward the top.
 fn db_to_y(db: f64, max_db: f64, plot: Rect) -> f32 {
     let t = ((max_db - db.clamp(-max_db, max_db)) / (2.0 * max_db)).clamp(0.0, 1.0);
     plot.top() + t as f32 * plot.height()
 }
 
+/// Inverse of `db_to_y`: maps a plot y pixel coordinate back to gain in dB, clamped to the -48..+48 dB range.
 fn y_to_db(y: f32, max_db: f64, plot: Rect) -> f64 {
     let t = f64::from(((y - plot.top()) / plot.height().max(1.0)).clamp(0.0, 1.0));
     (max_db - t * 2.0 * max_db).clamp(-48.0, 48.0)
 }
 
+/// Decodes the active-band bitmask from the flat f64 parameter array, defaulting to all bands enabled.
 fn band_mask(values: &[f64]) -> u32 {
     values.get(peq::BAND_MASK).copied().unwrap_or(f64::from(peq::ALL_BANDS)).round() as u32
 }
 
+/// Encodes the active-band bitmask (masked to `peq::ALL_BANDS`) back into the flat f64 parameter array.
 fn set_band_mask(values: &mut [f64], mask: u32) {
     if let Some(slot) = values.get_mut(peq::BAND_MASK) {
         *slot = f64::from(mask & peq::ALL_BANDS);
     }
 }
 
+/// Decodes the low/high shelf slope mode bitfield from the flat f64 parameter array.
 fn shelf_flags(values: &[f64]) -> u32 {
     values.get(peq::SHELF_FLAGS).copied().unwrap_or(0.0).round() as u32
 }
 
+/// Encodes the 2-bit low/high shelf slope mode bitfield back into the flat f64 parameter array.
 fn set_shelf_flags(values: &mut [f64], flags: u32) {
     if let Some(slot) = values.get_mut(peq::SHELF_FLAGS) {
         *slot = f64::from(flags & 3);
@@ -315,6 +324,7 @@ fn draw_gain_fader(ui: &mut Ui, gain_db: &mut f64) {
         let top_y = rect.top() + 10.0;
         let bot_y = rect.bottom() - 10.0;
         let span_y = (bot_y - top_y).max(1.0);
+        // Linear map across the 120 dB fader span (+40 dB at top_y down to -80 dB at bot_y).
         let y_of = |db: f64| top_y + ((40.0 - db.clamp(-80.0, 40.0)) / 120.0) as f32 * span_y;
 
         p.line_segment([pos2(track_x, top_y), pos2(track_x, bot_y)], Stroke::new(2.0, pal.divider));
@@ -526,6 +536,7 @@ fn draw_response_graph(ui: &mut Ui, values: &mut [f64], state: &mut PeqUiState, 
             && let Some(b) = GRAPH_BANDS.get(idx)
             && let Some(qi) = b.q_idx
         {
+            // Multiplicative step (~12% per scroll notch) gives uniform perceived Q bandwidth changes across 0.1..100.
             let factor = if wheel_y > 0.0 { 1.12 } else { 1.0 / 1.12 };
             values[qi] = (values[qi] * factor).clamp(0.1, 100.0);
         }
@@ -593,6 +604,7 @@ fn draw_band_table(ui: &mut Ui, values: &mut [f64]) {
         for b in &GRAPH_BANDS[1..=5] {
             let on = (mask & b.mask_bit) != 0;
             if let Some(qi) = b.q_idx {
+                // Constant-Width mode edits bandwidth in Hz (freq / Q) and converts back to the underlying Q parameter.
                 if const_width {
                     let freq = values[b.freq_idx].max(MIN_HZ);
                     let mut width_hz = (freq / values[qi].max(0.1)).clamp(1.0, 20_000.0);
@@ -641,12 +653,14 @@ fn draw_band_table(ui: &mut Ui, values: &mut [f64]) {
     set_shelf_flags(values, sflags);
 }
 
+/// Renders a frequency `DragValue` cell with drag speed scaled proportionally to the current Hz value.
 fn freq_cell(ui: &mut Ui, hz: &mut f64, enabled: bool) {
     let speed = (*hz * 0.015).max(1.0);
     let resp = ui.add_enabled(enabled, egui::DragValue::new(hz).speed(speed).range(MIN_HZ..=MAX_HZ).fixed_decimals(0).suffix(" Hz"));
     let _ = resp;
 }
 
+/// Renders a gain `DragValue` cell (-48..+48 dB) that resets to 0.0 dB on double-click.
 fn gain_cell(ui: &mut Ui, db: &mut f64, enabled: bool) {
     let resp = ui.add_enabled(enabled, egui::DragValue::new(db).speed(0.1).range(-48.0..=48.0).fixed_decimals(1).suffix(" dB"));
     if resp.double_clicked() {
@@ -654,6 +668,7 @@ fn gain_cell(ui: &mut Ui, db: &mut f64, enabled: bool) {
     }
 }
 
+/// Renders a pass-filter slope `ComboBox` mapping discrete `PEQ_PASS_SLOPES` indices into the f64 parameter slot.
 fn slope_cell(ui: &mut Ui, id: &str, slope: &mut f64, enabled: bool) {
     let cur = slope.round().clamp(0.0, (PEQ_PASS_SLOPES.len() - 1) as f64) as usize;
     ui.add_enabled_ui(enabled, |ui| {
@@ -665,6 +680,7 @@ fn slope_cell(ui: &mut Ui, id: &str, slope: &mut f64, enabled: bool) {
     });
 }
 
+/// Renders a styled band-enable toggle button and returns `true` when clicked.
 fn band_toggle(ui: &mut Ui, label: &str, on: bool) -> bool {
     let pal = theme::pal();
     let fg = if on { pal.accent } else { pal.text_dim };

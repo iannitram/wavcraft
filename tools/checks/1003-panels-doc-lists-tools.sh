@@ -18,9 +18,9 @@ case "$line" in
   *) bad "the PANELS doc line does not list 'transport time zoom tools files markers match findings transcript' in REGISTRY order" ;;
 esac
 # REGISTRY still has the tools panel (docked left), and no panels test is deleted or ignored.
-grep -qF 'PanelInfo { id: "tools", title: "Tools", default_dock: DockSide::Left }' crates/core/src/panels.rs || bad "REGISTRY lost the tools panel"
-[ "$(grep -c '#\[test\]' crates/core/src/panels.rs)" -ge 31 ] || bad "a test in panels.rs was deleted (31 on main)"
-grep -q '#\[ignore' crates/core/src/panels.rs && bad "a test in panels.rs is #[ignore]d"
+grep -rqF 'PanelInfo { id: "tools", title: "Tools", default_dock: DockSide::Left }' crates/core/src/panels || bad "REGISTRY lost the tools panel"
+[ "$(grep -r '#\[test\]' crates/core/src/panels | wc -l)" -ge 31 ] || bad "a test in panels was deleted (31 on main)"
+grep -rq '#\[ignore' crates/core/src/panels && bad "a test in panels is #[ignore]d"
 out=$(cargo test -p wavcraft-core --lib panels 2>&1)
 echo "$out" | grep -qE '^test result: ok\. ' || { echo "$out" | grep -E "FAILED|panicked|error" | head -20; bad "cargo test -p wavcraft-core --lib panels"; }
 [ $fail -eq 0 ] && echo "PASS: #1003 locked check"
