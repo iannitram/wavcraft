@@ -1,39 +1,18 @@
-//! Multi-resolution per-channel waveform peak overviews (`WavePeaks`).
+//! Chunked store building and incremental peak-overview updates.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use super::cache::PeakBlockCache;
-use super::level::{EMPTY, FANOUT, Level, LevelBuilder, coarser, finish, merge};
+use super::{PEAK_BLOCK, WavePeaks};
 use crate::doc::span::EditSpan;
 use crate::doc::{Channel, DocState};
+use crate::document::cache::PeakBlockCache;
+use crate::document::level::{EMPTY, LevelBuilder, finish, merge};
 use crate::store::BLOCK_FRAMES;
 
-/// Samples per level-0 block of the peaks.
-///
-/// Sized for a 3 h stereo 48 kHz file (518.4 M frames). Level 0 is one `(f32, f32)` (8 bytes) per
-/// block: 518.4 M / 256 = 2.025 M blocks = 16.2 MB a channel. The coarser levels add a third
-/// (`FANOUT` 4): 21.6 MB a channel, 43.2 MB for two, under the 64 MB budget. At 32 it was 346 MB.
-pub const PEAK_BLOCK: usize = 256;
 /// Frames read at a time to build the peaks (a multiple of [`PEAK_BLOCK`]).
 const PEAK_CHUNK: usize = BLOCK_FRAMES;
 const _: () = assert!(PEAK_CHUNK.is_multiple_of(PEAK_BLOCK));
-/// Columns a span of at least this many frames is drawn from the peaks; closer in, from samples.
-/// Eight blocks: a column's edge slack (at most one block on each side) is at most an eighth of it.
-pub(super) const PEAK_MIN_SPAN: f64 = (8 * PEAK_BLOCK) as f64;
-
-/// Multi-resolution min/max overview of one channel, built from chunked store reads.
-/// Blocks follow each piece's source grid, with short blocks at splice boundaries, so
-/// an unaligned shift never requires rereading the unchanged suffix. Coarser levels
-/// merge groups of four level-0 blocks. NaN samples are ignored.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct WavePeaks {
-    len: usize,
-    pub(super) levels: Arc<Vec<Level>>,
-    /// (exclusive frame end, exclusive block end, first block length). Runs keep the
-    /// source grid after a splice without an extra frame position per level-0 block.
-    runs: Arc<Vec<(usize, usize, usize)>>,
-}
 
 impl WavePeaks {
     /// Build from channel `ch` of `state`, a chunk at a time.
@@ -42,13 +21,13 @@ impl WavePeaks {
     }
 
     /// [`build`](Self::build) that also reads and fills the shared block cache.
-    pub(super) fn build_shared(state: &DocState, ch: usize, cache: &Mutex<PeakBlockCache>) -> std::io::Result<WavePeaks> {
+    pub(in crate::document) fn build_shared(state: &DocState, ch: usize, cache: &Mutex<PeakBlockCache>) -> std::io::Result<WavePeaks> {
         Self::updated(state, ch, None, Some(cache))
     }
 
     /// Reuse unchanged source-aligned blocks, including a suffix shifted by one frame, and
     /// blocks held by `cache`. Level-0 summaries that were read are recorded in `cache`.
-    pub(super) fn updated(
+    pub(in crate::document) fn updated(
         state: &DocState,
         ch: usize,
         previous: Option<(&WavePeaks, &Channel, EditSpan)>,
@@ -186,156 +165,5 @@ impl WavePeaks {
         let mut peaks = Self::from_level0(frames, level0.finish(), previous.map(|(old, _, _)| old));
         peaks.runs = Arc::new(runs);
         Ok(peaks)
-    }
-
-    /// The level-0 block containing a frame, with its exact bounds.
-    fn block_at(&self, frame: usize) -> Option<(usize, usize, usize)> {
-        let r = self.runs.partition_point(|run| run.0 <= frame);
-        let &(end, _, head) = self.runs.get(r)?;
-        let (start, first) = if r == 0 {
-            (0, 0)
-        } else {
-            let prev = self.runs.get(r - 1)?;
-            (prev.0, prev.1)
-        };
-        let offset = frame - start;
-        if offset < head {
-            Some((first, start, start + head))
-        } else {
-            let b = (offset - head) / PEAK_BLOCK;
-            let at = start + head + b * PEAK_BLOCK;
-            Some((first + 1 + b, at, (at + PEAK_BLOCK).min(end)))
-        }
-    }
-
-    /// Build from samples already in memory (tests).
-    pub fn from_samples(samples: &[f32]) -> WavePeaks {
-        let mut level0 = LevelBuilder::new(None);
-        for c in samples.chunks(PEAK_BLOCK) {
-            level0.push(finish(c.iter().fold(EMPTY, |acc, &s| merge(acc, (s, s)))));
-        }
-        WavePeaks::from_level0(samples.len(), level0.finish(), None)
-    }
-
-    /// The levels above level 0, each built from the level below. `old` is the previous overview
-    /// of the same channel: a chunk whose source chunks are the very same `Arc`s as before, and
-    /// whose old counterpart exists, is shared rather than merged again.
-    fn from_level0(len: usize, level0: Level, old: Option<&WavePeaks>) -> WavePeaks {
-        if level0.len == 0 {
-            return WavePeaks { len: 0, levels: Arc::default(), runs: Arc::default() };
-        }
-        let runs = vec![(len, level0.len, len.min(PEAK_BLOCK))];
-        let mut levels = vec![level0];
-        while let Some(last) = levels.last() {
-            if last.len <= 1 {
-                break;
-            }
-            let at = levels.len();
-            let old_pair = old.and_then(|o| Some((o.levels.get(at.checked_sub(1)?)?, o.levels.get(at)?)));
-            let next = coarser(last, old_pair);
-            levels.push(next);
-        }
-        WavePeaks { len, levels: Arc::new(levels), runs: Arc::new(runs) }
-    }
-
-    /// Samples the overview was built from.
-    pub fn len_samples(&self) -> usize {
-        self.len
-    }
-
-    /// The overview as plain data (samples, then each level's (min, max)), for the peak cache.
-    /// The levels are copied out flat; the cache file's bytes do not depend on the chunking.
-    pub fn to_parts(&self) -> (usize, Vec<Vec<(f32, f32)>>) {
-        (self.len, self.levels.iter().map(Level::to_flat).collect())
-    }
-
-    /// Rebuild from [`to_parts`](Self::to_parts). `None` when the levels cannot be for `len`
-    /// samples (a corrupt cache file).
-    pub fn from_parts(len: usize, levels: Vec<Vec<(f32, f32)>>) -> Option<WavePeaks> {
-        let runs = if len == 0 { Vec::new() } else { vec![(len, len.div_ceil(PEAK_BLOCK), len.min(PEAK_BLOCK))] };
-        Self::from_layout_parts(len, levels, runs)
-    }
-
-    pub(crate) fn layout(&self) -> &[(usize, usize, usize)] {
-        &self.runs
-    }
-
-    pub(crate) fn from_layout_parts(len: usize, levels: Vec<Vec<(f32, f32)>>, runs: Vec<(usize, usize, usize)>) -> Option<Self> {
-        let (mut frame, mut block) = (0, 0);
-        for &(end, count, head) in &runs {
-            if end <= frame || head == 0 || head > PEAK_BLOCK || head > end - frame || count != block + 1 + (end - frame - head).div_ceil(PEAK_BLOCK)
-            {
-                return None;
-            }
-            (frame, block) = (end, count);
-        }
-        let levels: Vec<Level> = levels.iter().map(|l| Level::from_flat(l)).collect();
-        if frame != len || levels.first().map_or(0, |l| l.len) != block {
-            return None;
-        }
-        Some(Self { len, levels: Arc::new(levels), runs: Arc::new(runs) })
-    }
-
-    /// Bytes held.
-    pub fn bytes(&self) -> usize {
-        self.levels.iter().map(Level::bytes).sum::<usize>() + self.runs.len() * std::mem::size_of::<(usize, usize, usize)>()
-    }
-
-    /// (min, max) over `[start, end)`, clamped to the data; blocks at the edges contribute whole,
-    /// so the result always contains the true range. `(0, 0)` for an empty range.
-    pub fn minmax(&self, start: usize, end: usize) -> (f32, f32) {
-        let end = end.min(self.len);
-        if start >= end {
-            return (0.0, 0.0);
-        }
-        let mut lo = self.block_at(start).map_or(0, |b| b.0);
-        let mut hi = self.block_at(end - 1).map_or(0, |b| b.0 + 1);
-        let mut acc = EMPTY;
-        let mut lvl = 0usize;
-        while lo < hi {
-            let Some(level) = self.levels.get(lvl) else { break };
-            let has_parent = lvl + 1 < self.levels.len();
-            if !has_parent || hi - lo < 2 * FANOUT {
-                for i in lo..hi.min(level.len) {
-                    acc = merge(acc, level.get(i).unwrap_or(EMPTY));
-                }
-                break;
-            }
-            while !lo.is_multiple_of(FANOUT) && lo < hi {
-                acc = merge(acc, level.get(lo).unwrap_or(EMPTY));
-                lo += 1;
-            }
-            while !hi.is_multiple_of(FANOUT) && hi > lo {
-                hi -= 1;
-                acc = merge(acc, level.get(hi).unwrap_or(EMPTY));
-            }
-            lo /= FANOUT;
-            hi /= FANOUT;
-            lvl += 1;
-        }
-        finish(acc)
-    }
-
-    /// Per-column (min, max) for `cols` columns over `[start, end)`; columns outside the data are
-    /// `(0, 0)`. Each column covers at least one sample.
-    pub fn columns(&self, start: f64, end: f64, cols: usize) -> Vec<(f32, f32)> {
-        let cols = cols.min(1 << 20);
-        let mut out = vec![(0.0, 0.0); cols];
-        if cols == 0 || !start.is_finite() || !end.is_finite() || end <= start || self.len == 0 {
-            return out;
-        }
-        let span = (end - start) / cols as f64;
-        let len = self.len as f64;
-        for (c, slot) in out.iter_mut().enumerate() {
-            let s = start + span * c as f64;
-            let e = start + span * (c + 1) as f64;
-            if e <= 0.0 || s >= len {
-                continue;
-            }
-            let si = s.max(0.0).floor();
-            let ei = e.min(len).ceil().max(si + 1.0);
-            *slot = self.minmax(si as usize, ei as usize);
-        }
-        out
     }
 }
