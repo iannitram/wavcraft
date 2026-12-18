@@ -11,4 +11,4 @@ mod tests;
 mod ui;
 
 pub use parse::{parse_rows, parse_tool};
-pub use state::{Ask, DiagPanel, Scanned};
+pub use state::{Ask, DiagPanel};
