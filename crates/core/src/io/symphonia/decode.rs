@@ -1,144 +1,26 @@
-//! Everything else: symphonia, set up as `soundcraft-audio-io` sets it up.
+//! Probing and packet-by-packet decoding of audio streams via symphonia.
 
-use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom};
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
-use std::sync::Arc;
+use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use soundcraft_audio_io::{BwfInfo, FileFormat, SampleFormat};
+use soundcraft_audio_io::FileFormat;
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{self as sc, CodecParameters, CodecType, DecoderOptions};
+use symphonia::core::codecs::{self as sc, DecoderOptions};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::FormatOptions;
-use symphonia::core::io::{MediaSource, MediaSourceStream, MediaSourceStreamOptions};
+use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
-use super::{Builder, Job, OpenError, SourceSamples, check_channel_count, check_rate, malformed, store_encoding, unsupported};
+use super::super::{Builder, Job, OpenError, SourceSamples, check_channel_count, check_rate, malformed, store_encoding, unsupported};
+use super::codec::{format_from_codec, sample_format_of, sym_err};
+use super::source::CountingFile;
 use crate::doc::SourceFormat;
 use crate::space::frames_from_file_size;
 use crate::store::Store;
 
-/// The file, counting how far symphonia has read it.
-struct CountingFile {
-    file: File,
-    len: u64,
-    pos: Arc<AtomicU64>,
-}
-
-impl Read for CountingFile {
-    /// Read bytes from the underlying file and advance the shared byte-position counter.
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.file.read(buf)?;
-        self.pos.fetch_add(n as u64, Ordering::Relaxed);
-        Ok(n)
-    }
-}
-
-impl Seek for CountingFile {
-    /// Seek the underlying file and synchronize the shared byte-position counter.
-    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
-        let at = self.file.seek(to)?;
-        self.pos.store(at, Ordering::Relaxed);
-        Ok(at)
-    }
-}
-
-impl MediaSource for CountingFile {
-    /// Report that the backing filesystem file supports seeking.
-    fn is_seekable(&self) -> bool {
-        true
-    }
-
-    /// Return the total byte length of the backing file.
-    fn byte_len(&self) -> Option<u64> {
-        Some(self.len)
-    }
-}
-
-/// Infer a `FileFormat` from the probed Symphonia codec when header detection returned `FileFormat::Other`.
-pub(crate) fn format_from_codec(codec: CodecType, detected: FileFormat) -> FileFormat {
-    if detected != FileFormat::Other {
-        return detected;
-    }
-    match codec {
-        c if c == sc::CODEC_TYPE_FLAC => FileFormat::Flac,
-        c if c == sc::CODEC_TYPE_MP3 || c == sc::CODEC_TYPE_MP2 || c == sc::CODEC_TYPE_MP1 => FileFormat::Mp3,
-        c if c == sc::CODEC_TYPE_AAC => FileFormat::Aac,
-        c if c == sc::CODEC_TYPE_ALAC => FileFormat::Alac,
-        c if c == sc::CODEC_TYPE_VORBIS => FileFormat::Ogg,
-        _ => FileFormat::Other,
-    }
-}
-
-/// Map Symphonia `CodecParameters` to a WavCraft `SampleFormat`, treating lossy codecs as `Compressed`.
-pub(crate) fn sample_format_of(p: &CodecParameters) -> SampleFormat {
-    let c = p.codec;
-    if c == sc::CODEC_TYPE_PCM_F32LE || c == sc::CODEC_TYPE_PCM_F32BE {
-        return SampleFormat::Float32;
-    }
-    if c == sc::CODEC_TYPE_PCM_F64LE || c == sc::CODEC_TYPE_PCM_F64BE {
-        return SampleFormat::Float64;
-    }
-    let lossy = [
-        sc::CODEC_TYPE_MP1,
-        sc::CODEC_TYPE_MP2,
-        sc::CODEC_TYPE_MP3,
-        sc::CODEC_TYPE_AAC,
-        sc::CODEC_TYPE_VORBIS,
-        sc::CODEC_TYPE_OPUS,
-        sc::CODEC_TYPE_ADPCM_MS,
-        sc::CODEC_TYPE_ADPCM_IMA_WAV,
-        sc::CODEC_TYPE_ADPCM_IMA_QT,
-        sc::CODEC_TYPE_ADPCM_G722,
-        sc::CODEC_TYPE_ADPCM_G726,
-        sc::CODEC_TYPE_ADPCM_G726LE,
-        sc::CODEC_TYPE_PCM_ALAW,
-        sc::CODEC_TYPE_PCM_MULAW,
-    ];
-    match (!lossy.contains(&c), p.bits_per_sample) {
-        (true, Some(1..=8)) => SampleFormat::Int8,
-        (true, Some(9..=16)) => SampleFormat::Int16,
-        (true, Some(17..=24)) => SampleFormat::Int24,
-        (true, Some(25..=32)) => SampleFormat::Int32,
-        _ => SampleFormat::Compressed,
-    }
-}
-
-/// Convert a Symphonia error into a descriptive `OpenError`.
-pub(crate) fn sym_err(e: SymError) -> OpenError {
-    match e {
-        SymError::Unsupported(m) => unsupported(m),
-        SymError::LimitError(m) => OpenError::Decode(format!("audio too large: {m}")),
-        other => malformed(other),
-    }
-}
-
-/// `bwf`: `Some` when a WAV's own parse found its metadata (an ADPCM WAV, say).
-pub(super) fn open_symphonia(
-    path: &Path,
-    ext: Option<&str>,
-    detected: FileFormat,
-    bwf: Option<Option<BwfInfo>>,
-    job: &mut Job<'_>,
-    store: &Store,
-    src: &mut SourceFormat,
-) -> Result<Builder, OpenError> {
-    let pos = Arc::new(AtomicU64::new(0));
-    let source = CountingFile { file: File::open(path)?, len: job.file_len, pos: pos.clone() };
-    let result = catch_unwind(AssertUnwindSafe(|| decode_symphonia(source, &pos, ext, detected, job, store, src)));
-    let mut built = result.unwrap_or_else(|_| Err(malformed("decoder failed on malformed input")))?;
-    if let Some(bwf) = bwf {
-        src.bwf = bwf;
-    }
-    built.flush()?;
-    Ok(built)
-}
-
 /// Probe and decode an audio stream via Symphonia packet by packet, handling mid-stream resets and damaged packets.
-fn decode_symphonia(
+pub(super) fn decode_symphonia(
     source: CountingFile,
     pos: &AtomicU64,
     ext: Option<&str>,
