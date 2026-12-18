@@ -14,5 +14,7 @@ mod rect;
 mod tests;
 
 pub use dpi::{column_x, hairline, physical_columns, sane_scale};
-pub use keeper::{Startup, WindowInfo, WindowKeeper};
-pub use rect::{PxRect, clamp_to_monitors, is_on_screen};
+pub use keeper::WindowKeeper;
+pub use rect::PxRect;
+#[cfg(test)]
+pub use rect::{clamp_to_monitors, is_on_screen};
