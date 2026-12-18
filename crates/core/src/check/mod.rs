@@ -39,6 +39,7 @@ mod types;
 
 pub use export::{EXPORT_LUFS_TOLERANCE, EXPORT_PEAK_LIMIT_DBTP, EXPORT_SUGGESTED_PEAK_DBTP, ExportVerification, verify_export};
 pub use scan::{scan, scan_doc, scan_with};
+#[cfg(test)]
 pub(crate) use true_peak::HALF_TAPS;
 pub use types::{CHUNK_FRAMES, Config, Finding, Kind, MAX_FINDINGS, Report, Severity};
 
