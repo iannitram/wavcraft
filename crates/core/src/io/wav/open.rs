@@ -1,140 +1,17 @@
-//! WAV / BWF / RF64 chunk parser, header helpers, and marker reader.
+//! WAV / BWF / RF64 chunk walker and audio stream opener.
 
-use soundcraft_audio_io::{BwfInfo, FileFormat, SampleFormat};
+use soundcraft_audio_io::{FileFormat, SampleFormat};
 
-use super::{
+use super::bytes::{le_u32, le_u64, tag};
+use super::header::{Fmt, WAVE_FORMAT_IEEE_FLOAT, WAVE_FORMAT_PCM, parse_bext, parse_fmt};
+use crate::doc::{ChunkInfo, SourceFormat};
+use crate::io::{
     Builder, Job, OpenError, PcmKind, check_channel_count, check_rate, malformed, open_symphonia, small_sample_warning, stream_pcm, unsupported,
 };
-use crate::doc::{ChunkInfo, SourceFormat};
-use crate::markers::Markers;
 use crate::store::Store;
 
-pub(crate) const WAVE_FORMAT_PCM: u16 = 1;
-pub(crate) const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
-const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
-
-/// Read a 4-byte ASCII chunk identifier (FourCC) starting at `pos`, or `None` if out of bounds.
-pub(crate) fn tag(b: &[u8], pos: usize) -> Option<[u8; 4]> {
-    b.get(pos..pos.checked_add(4)?)?.try_into().ok()
-}
-
-/// Read a little-endian `u16` at byte offset `pos`, or `None` if out of bounds.
-fn le_u16(b: &[u8], pos: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(b.get(pos..pos.checked_add(2)?)?.try_into().ok()?))
-}
-
-/// Read a little-endian `u32` at byte offset `pos`, or `None` if out of bounds.
-pub(crate) fn le_u32(b: &[u8], pos: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(pos..pos.checked_add(4)?)?.try_into().ok()?))
-}
-
-/// Read a little-endian `u64` at byte offset `pos`, or `None` if out of bounds.
-pub(crate) fn le_u64(b: &[u8], pos: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(b.get(pos..pos.checked_add(8)?)?.try_into().ok()?))
-}
-
-/// Read a big-endian `u16` at byte offset `pos`, or `None` if out of bounds.
-pub(crate) fn be_u16(b: &[u8], pos: usize) -> Option<u16> {
-    Some(u16::from_be_bytes(b.get(pos..pos.checked_add(2)?)?.try_into().ok()?))
-}
-
-/// Read a big-endian `u32` at byte offset `pos`, or `None` if out of bounds.
-pub(crate) fn be_u32(b: &[u8], pos: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(b.get(pos..pos.checked_add(4)?)?.try_into().ok()?))
-}
-
-/// Return `true` if `b` begins with a RIFF, RF64, or BW64 header carrying a `WAVE` form type.
-pub(crate) fn is_wav(b: &[u8]) -> bool {
-    matches!(tag(b, 0), Some(t) if &t == b"RIFF" || &t == b"RF64" || &t == b"BW64") && tag(b, 8).is_some_and(|t| &t == b"WAVE")
-}
-
-pub(crate) struct Fmt {
-    pub(crate) tag: u16,
-    pub(crate) channels: u16,
-    pub(crate) sample_rate: u32,
-    pub(crate) bits: u16,
-    pub(crate) valid_bits: u16,
-    /// `dwChannelMask` of a `WAVE_FORMAT_EXTENSIBLE` header (0 or absent: unlabelled).
-    pub(crate) channel_mask: u32,
-    /// Bytes a frame takes, as the header says (checked against the format before use).
-    pub(crate) block_align: u16,
-}
-
-/// Parse a WAV `fmt ` chunk body, unwrapping `WAVE_FORMAT_EXTENSIBLE` sub-format and channel mask fields.
-pub(crate) fn parse_fmt(c: &[u8]) -> Result<Fmt, OpenError> {
-    let short = || malformed("fmt chunk too short");
-    let mut fmt = Fmt {
-        tag: le_u16(c, 0).ok_or_else(short)?,
-        channels: le_u16(c, 2).ok_or_else(short)?,
-        sample_rate: le_u32(c, 4).ok_or_else(short)?,
-        bits: le_u16(c, 14).unwrap_or(0),
-        valid_bits: 0,
-        channel_mask: 0,
-        block_align: le_u16(c, 12).ok_or_else(short)?,
-    };
-    fmt.valid_bits = fmt.bits;
-    if fmt.tag == WAVE_FORMAT_EXTENSIBLE {
-        match (le_u16(c, 18), le_u16(c, 24)) {
-            (Some(valid), Some(sub)) => {
-                if valid != 0 {
-                    fmt.valid_bits = valid;
-                }
-                fmt.tag = sub;
-                fmt.channel_mask = le_u32(c, 20).unwrap_or(0);
-            }
-            _ => return Err(malformed("WAVE_FORMAT_EXTENSIBLE fmt chunk too short")),
-        }
-    }
-    Ok(fmt)
-}
-
-/// Decode a NUL-terminated or space-padded fixed-width UTF-8/ASCII metadata field.
-pub(crate) fn fixed_str(b: &[u8]) -> String {
-    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-    String::from_utf8_lossy(b.get(..end).unwrap_or_default()).trim_end().to_string()
-}
-
-/// Parse a Broadcast Wave Format `bext` chunk (at least 346 bytes) into `BwfInfo`.
-fn parse_bext(c: &[u8]) -> Option<BwfInfo> {
-    if c.len() < 346 {
-        return None;
-    }
-    let lo = u64::from(le_u32(c, 338)?);
-    let hi = u64::from(le_u32(c, 342)?);
-    Some(BwfInfo {
-        description: fixed_str(c.get(0..256)?),
-        originator: fixed_str(c.get(256..288)?),
-        originator_reference: fixed_str(c.get(288..320)?),
-        origination_date: fixed_str(c.get(320..330)?),
-        origination_time: fixed_str(c.get(330..338)?),
-        time_reference: (hi << 32) | lo,
-    })
-}
-
-/// The markers a WAV file carries (A183): its `cue ` chunk and `LIST`/`adtl` chunks. A file
-/// without them, or with damaged ones, gives none; the audio opens either way.
-pub(super) fn read_wav_markers(job: &mut Job<'_>, src: &SourceFormat, frames: u64) -> Markers {
-    const MAX_CHUNK: u64 = 16 << 20;
-    let file_len = job.file_len;
-    let fits = |c: &&ChunkInfo| c.size <= MAX_CHUNK && c.offset.saturating_add(8).saturating_add(c.size) <= file_len;
-    let wanted: Vec<(ChunkInfo, bool)> =
-        src.chunks.iter().filter(|c| &c.id == b"cue " || &c.id == b"LIST").filter(fits).map(|c| (c.clone(), &c.id == b"cue ")).collect();
-    let mut cue = Vec::new();
-    let mut lists = Vec::new();
-    for (c, is_cue) in wanted {
-        let Ok(body) = job.read_at(c.offset + 8, c.size) else { continue };
-        if is_cue && cue.is_empty() {
-            cue = body;
-        } else if !is_cue {
-            lists.push(body);
-        }
-    }
-    let lists: Vec<&[u8]> = lists.iter().map(Vec::as_slice).collect();
-    Markers::from_wav_chunks(&cue, &lists, frames)
-}
-
 /// Parse a WAV/RF64/BW64 file's chunks, populate `SourceFormat` metadata, and stream PCM or delegate to Symphonia.
-pub(super) fn open_wav(job: &mut Job<'_>, store: &Store, src: &mut SourceFormat) -> Result<Builder, OpenError> {
+pub(in crate::io) fn open_wav(job: &mut Job<'_>, store: &Store, src: &mut SourceFormat) -> Result<Builder, OpenError> {
     let file_len = job.file_len;
     let first = job.read_at(0, 12)?;
     let is_rf64 = tag(&first, 0).is_some_and(|t| &t != b"RIFF");
