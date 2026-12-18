@@ -1,7 +1,7 @@
 //! M1.6 locked tests (#1683): the Podcast face lays out the editor and the current step's own panel
 //! only, no Studio dock zones and no Window menu panels; Studio gets its own layout back.
 //!
-//! The signature these tests assume, in apps/wavcraft/src/faces.rs:
+//! The signature these tests assume, in apps/wavcraft/src/faces/layout.rs:
 //!
 //!     pub fn panels_shown(face: Face, step: Step) -> Vec<&'static str>
 //!
