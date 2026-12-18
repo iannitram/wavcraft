@@ -16,6 +16,7 @@ mod registry;
 mod tones;
 
 #[cfg(test)]
+#[path = "tones_noise_tests.rs"]
 mod tests;
 
 pub use noise::{COLORS, Noise, XorShift};
