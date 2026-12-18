@@ -41,6 +41,7 @@ pub enum FftWindow {
 impl FftWindow {
     pub const ALL: [FftWindow; 3] = [FftWindow::Hann, FftWindow::Blackman, FftWindow::Rectangular];
 
+    /// Return the display name of this FFT window function.
     pub fn name(self) -> &'static str {
         match self {
             FftWindow::Hann => "Hann",
@@ -54,6 +55,7 @@ impl FftWindow {
         FftWindow::ALL.into_iter().find(|w| w.name().eq_ignore_ascii_case(s.trim()))
     }
 
+    /// Compute `n` periodic window coefficients for the selected `FftWindow` shape.
     fn coefficients(self, n: usize) -> Vec<f32> {
         let step = std::f64::consts::TAU / n as f64;
         (0..n)
@@ -79,6 +81,7 @@ pub enum FreqError {
 }
 
 impl fmt::Display for FreqError {
+    /// Format a user-facing description of the frequency analysis error.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FreqError::BadFftSize(n) => write!(f, "FFT size {n} is not a power of two from {MIN_FFT} to {MAX_FFT}"),
@@ -91,6 +94,7 @@ impl fmt::Display for FreqError {
 impl std::error::Error for FreqError {}
 
 impl From<io::Error> for FreqError {
+    /// Wrap an audio read I/O error as `FreqError::Io`.
     fn from(e: io::Error) -> Self {
         FreqError::Io(e)
     }
@@ -117,10 +121,12 @@ pub struct Spectrum {
 }
 
 impl Spectrum {
+    /// Return the number of one-sided frequency bins (`fft_size / 2 + 1`, from DC to Nyquist).
     pub fn bins(&self) -> usize {
         self.fft_size / 2 + 1
     }
 
+    /// Return the frequency spacing in Hz between adjacent FFT bins.
     pub fn bin_hz(&self) -> f32 {
         self.sample_rate as f32 / self.fft_size as f32
     }
@@ -174,6 +180,7 @@ impl Spectrum {
     }
 }
 
+/// Find the loudest bin in `row` within `lo..=hi` Hz and refine its frequency and dB level via parabolic interpolation.
 fn peak_in(row: &[f32], bin_hz: f32, lo: f32, hi: f32) -> Option<Peak> {
     if row.is_empty() {
         return None;
@@ -194,6 +201,7 @@ fn peak_in(row: &[f32], bin_hz: f32, lo: f32, hi: f32) -> Option<Peak> {
     if best > 0 && best + 1 < row.len() {
         let (a, b, c) = (row[best - 1], row[best], row[best + 1]);
         let denom = a - 2.0 * b + c;
+        // Require a strictly negative second difference (concave local maximum) before quadratic interpolation.
         if denom < -1e-6 {
             let d = (0.5 * (a - c) / denom).clamp(-0.5, 0.5);
             return Some(Peak { hz: (best as f32 + d) * bin_hz, db: b - 0.25 * (a - c) * d });
@@ -202,6 +210,7 @@ fn peak_in(row: &[f32], bin_hz: f32, lo: f32, hi: f32) -> Option<Peak> {
     Some(Peak { hz: best as f32 * bin_hz, db: best_db })
 }
 
+/// Validate that `n` is a power of two within `MIN_FFT..=MAX_FFT`.
 fn check_size(n: usize) -> Result<(), FreqError> {
     if (MIN_FFT..=MAX_FFT).contains(&n) && n.is_power_of_two() { Ok(()) } else { Err(FreqError::BadFftSize(n)) }
 }
@@ -216,8 +225,10 @@ struct Analyser {
 }
 
 impl Analyser {
+    /// Plan a forward FFT of size `n`, precompute window coefficients, and calculate the coherent gain normalizer.
     fn new(n: usize, w: FftWindow) -> Analyser {
         let window = w.coefficients(n);
+        // A real sine splits its amplitude evenly between positive and negative frequencies, so coherent gain is sum(w) / 2.
         let norm = window.iter().sum::<f32>() * 0.5;
         Analyser { fft: FftPlanner::new().plan_fft_forward(n), window, norm, scratch: vec![Complex32::new(0.0, 0.0); n] }
     }
@@ -235,10 +246,12 @@ impl Analyser {
     }
 }
 
+/// Convert linear power to decibels (`10 * log10(power)`), clamped at `FLOOR_DB`.
 fn to_db(power: f64) -> f32 {
     ((10.0 * power.max(1e-30).log10()) as f32).max(FLOOR_DB)
 }
 
+/// Average accumulated per-channel and mean power spectra over `count` windows and convert bins to dB.
 fn finish(doc: &DocState, ids: Vec<usize>, n: usize, power: &[Vec<f64>], count: usize) -> Spectrum {
     let bins = n / 2 + 1;
     let c = count.max(1) as f64;

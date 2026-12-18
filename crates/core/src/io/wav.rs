@@ -13,30 +13,37 @@ pub(crate) const WAVE_FORMAT_PCM: u16 = 1;
 pub(crate) const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 
+/// Read a 4-byte ASCII chunk identifier (FourCC) starting at `pos`, or `None` if out of bounds.
 pub(crate) fn tag(b: &[u8], pos: usize) -> Option<[u8; 4]> {
     b.get(pos..pos.checked_add(4)?)?.try_into().ok()
 }
 
+/// Read a little-endian `u16` at byte offset `pos`, or `None` if out of bounds.
 fn le_u16(b: &[u8], pos: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(pos..pos.checked_add(2)?)?.try_into().ok()?))
 }
 
+/// Read a little-endian `u32` at byte offset `pos`, or `None` if out of bounds.
 pub(crate) fn le_u32(b: &[u8], pos: usize) -> Option<u32> {
     Some(u32::from_le_bytes(b.get(pos..pos.checked_add(4)?)?.try_into().ok()?))
 }
 
+/// Read a little-endian `u64` at byte offset `pos`, or `None` if out of bounds.
 pub(crate) fn le_u64(b: &[u8], pos: usize) -> Option<u64> {
     Some(u64::from_le_bytes(b.get(pos..pos.checked_add(8)?)?.try_into().ok()?))
 }
 
+/// Read a big-endian `u16` at byte offset `pos`, or `None` if out of bounds.
 pub(crate) fn be_u16(b: &[u8], pos: usize) -> Option<u16> {
     Some(u16::from_be_bytes(b.get(pos..pos.checked_add(2)?)?.try_into().ok()?))
 }
 
+/// Read a big-endian `u32` at byte offset `pos`, or `None` if out of bounds.
 pub(crate) fn be_u32(b: &[u8], pos: usize) -> Option<u32> {
     Some(u32::from_be_bytes(b.get(pos..pos.checked_add(4)?)?.try_into().ok()?))
 }
 
+/// Return `true` if `b` begins with a RIFF, RF64, or BW64 header carrying a `WAVE` form type.
 pub(crate) fn is_wav(b: &[u8]) -> bool {
     matches!(tag(b, 0), Some(t) if &t == b"RIFF" || &t == b"RF64" || &t == b"BW64") && tag(b, 8).is_some_and(|t| &t == b"WAVE")
 }
@@ -53,6 +60,7 @@ pub(crate) struct Fmt {
     pub(crate) block_align: u16,
 }
 
+/// Parse a WAV `fmt ` chunk body, unwrapping `WAVE_FORMAT_EXTENSIBLE` sub-format and channel mask fields.
 pub(crate) fn parse_fmt(c: &[u8]) -> Result<Fmt, OpenError> {
     let short = || malformed("fmt chunk too short");
     let mut fmt = Fmt {
@@ -80,11 +88,13 @@ pub(crate) fn parse_fmt(c: &[u8]) -> Result<Fmt, OpenError> {
     Ok(fmt)
 }
 
+/// Decode a NUL-terminated or space-padded fixed-width UTF-8/ASCII metadata field.
 pub(crate) fn fixed_str(b: &[u8]) -> String {
     let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
     String::from_utf8_lossy(b.get(..end).unwrap_or_default()).trim_end().to_string()
 }
 
+/// Parse a Broadcast Wave Format `bext` chunk (at least 346 bytes) into `BwfInfo`.
 fn parse_bext(c: &[u8]) -> Option<BwfInfo> {
     if c.len() < 346 {
         return None;
@@ -123,6 +133,7 @@ pub(super) fn read_wav_markers(job: &mut Job<'_>, src: &SourceFormat, frames: u6
     Markers::from_wav_chunks(&cue, &lists, frames)
 }
 
+/// Parse a WAV/RF64/BW64 file's chunks, populate `SourceFormat` metadata, and stream PCM or delegate to Symphonia.
 pub(super) fn open_wav(job: &mut Job<'_>, store: &Store, src: &mut SourceFormat) -> Result<Builder, OpenError> {
     let file_len = job.file_len;
     let first = job.read_at(0, 12)?;
@@ -194,6 +205,7 @@ pub(super) fn open_wav(job: &mut Job<'_>, store: &Store, src: &mut SourceFormat)
                 _ => {}
             }
         }
+        // RIFF chunks are word-aligned (2-byte boundary), so odd-sized chunks carry a 1-byte pad.
         pos = body + declared + (declared & 1);
     }
 

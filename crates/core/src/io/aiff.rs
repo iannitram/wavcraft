@@ -12,6 +12,7 @@ use crate::store::Store;
 
 const MAX_SAMPLE_RATE: f64 = MAX_SAMPLE_RATE_HZ as f64;
 
+/// Return `true` if `b` begins with a `FORM` header carrying an `AIFF` or `AIFC` form type.
 pub(crate) fn is_aiff(b: &[u8]) -> bool {
     tag(b, 0).is_some_and(|t| &t == b"FORM") && tag(b, 8).is_some_and(|t| &t == b"AIFF" || &t == b"AIFC")
 }
@@ -29,6 +30,7 @@ pub(crate) fn extended_to_f64(b: &[u8]) -> Option<f64> {
     if exp == 0x7FFF {
         return None;
     }
+    // IEEE 754 80-bit extended uses exponent bias 16383 and an explicit integer bit at bit 63.
     let v = mant as f64 * 2f64.powi(exp - 16383 - 63);
     Some(if se & 0x8000 != 0 { -v } else { v })
 }
@@ -47,6 +49,7 @@ pub(super) fn read_aiff_markers(job: &mut Job<'_>, src: &SourceFormat, frames: u
     }
 }
 
+/// Parse an AIFF/AIFF-C file's `COMM` and `SSND` chunks and stream PCM or delegate compressed codecs to Symphonia.
 pub(super) fn open_aiff(job: &mut Job<'_>, store: &Store, src: &mut SourceFormat) -> Result<Builder, OpenError> {
     let file_len = job.file_len;
     let first = job.read_at(0, 12)?;
