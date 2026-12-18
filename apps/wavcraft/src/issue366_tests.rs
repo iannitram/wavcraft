@@ -249,7 +249,7 @@ mod control_port {
         let (a, b) = (scratch.0.join("a.wav"), scratch.0.join("b.wav"));
         write_wav(&a, 100);
         write_wav(&b, 1000);
-        let mut app = a_window(scratch);
+        let mut app = a_window(&scratch);
         let ctx = app.ctx.clone();
         app.open(a, &ctx);
         settle(&mut app);
