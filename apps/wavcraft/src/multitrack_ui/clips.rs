@@ -54,6 +54,17 @@ impl SourcePeaks {
     }
 }
 
+/// The linear amplitude scale for a clip's gain in dB. A non-finite gain falls back to unity so a
+/// corrupt or truncated value cannot turn the waveform geometry into NaN.
+fn clip_gain_scale(gain_db: f32) -> f32 {
+    if !gain_db.is_finite() {
+        return 1.0;
+    }
+    10.0f32.powf(gain_db / 20.0).clamp(0.0, 8.0)
+}
+
+/// Draw one clip's waveform. Returns early when the body is too small, the clip has no peaks, or
+/// the clip length is not positive.
 fn draw_clip_waveform(
     p: &egui::Painter,
     body: Rect,
@@ -68,7 +79,7 @@ fn draw_clip_waveform(
     }
     let ch_count = peaks.peaks.len().min(2);
     let lane_h = body.height() / ch_count as f32;
-    let gain = 10.0f32.powf(gain_db / 20.0).clamp(0.0, 8.0);
+    let gain = clip_gain_scale(gain_db);
     let rate = f64::from(peaks.sample_rate.max(1));
     let start_sec = (offset_samples.max(0) as f64) / rate;
     let dur_sec = (length_samples as f64) / rate;
@@ -802,5 +813,34 @@ impl MtView {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clip_gain_scale_handles_finite_and_non_finite_db() {
+        assert_eq!(clip_gain_scale(0.0), 1.0);
+        assert!((clip_gain_scale(6.0) - 1.9953).abs() < 1e-3);
+        assert_eq!(clip_gain_scale(60.0), 8.0, "a huge boost is clamped to the drawing limit");
+        assert_eq!(clip_gain_scale(f32::NAN), 1.0);
+        assert_eq!(clip_gain_scale(f32::INFINITY), 1.0);
+        assert_eq!(clip_gain_scale(f32::NEG_INFINITY), 1.0);
+    }
+
+    #[test]
+    fn draw_clip_waveform_handles_empty_peaks_and_nan_gain() {
+        let empty = SourcePeaks { channels: 2, frames: 0, sample_rate: 48_000, bins_per_sec: 250.0, peaks: Vec::new() };
+        let one = SourcePeaks { channels: 1, frames: 4, sample_rate: 48_000, bins_per_sec: 250.0, peaks: vec![vec![(-0.5, 0.5), (-0.25, 0.25)]] };
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let body = Rect::from_min_max(pos2(0.0, 0.0), pos2(120.0, 40.0));
+            let colour = theme::rgb(128, 128, 128);
+            draw_clip_waveform(ui.painter(), body, &empty, 0, 0, 0.0, colour);
+            draw_clip_waveform(ui.painter(), body, &one, 0, 1000, f32::NAN, colour);
+        });
+        output.textures_delta.clear();
     }
 }
