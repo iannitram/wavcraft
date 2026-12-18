@@ -34,7 +34,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-      - run: cargo build --release -p wavcraft
+      - run: cargo build --release -p wavcraft --features whisper
       - name: Smoke the release binary (inspect and mcp)
         run: |
           python3 -c 'import struct; d = 4800 * 4; open("smoke.wav", "wb").write(b"RIFF" + struct.pack("<I", 36 + d) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 2, 48000, 192000, 4, 16) + b"data" + struct.pack("<I", d) + bytes(d))'
@@ -79,7 +79,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-      - run: cargo build --release -p wavcraft
+      - run: cargo build --release -p wavcraft --features whisper
       - name: Ship the console companion as wavcraft.com
         run: Copy-Item target\release\wavcraft_com.exe target\release\wavcraft.com
       - name: Smoke the release binaries (inspect and mcp through wavcraft.com)
