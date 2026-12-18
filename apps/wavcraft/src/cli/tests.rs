@@ -131,7 +131,7 @@ fn subcommands_refuse_window_only_flags_before_and_after() {
             vec![flag, "mcp"],
             vec!["mcp", flag],
         ] {
-            let name = flag.split('=').next().unwrap_or(flag);
+            let name = flag.split('=').next().unwrap();
             let msg = err(&cmd);
             assert!(msg.contains(name), "{cmd:?} -> {msg:?}");
         }
