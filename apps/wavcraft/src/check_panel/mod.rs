@@ -6,6 +6,7 @@
 mod list;
 mod run;
 #[cfg(test)]
+#[path = "check_panel_tests.rs"]
 mod tests;
 
 pub use list::{findings_list, summary_box};
