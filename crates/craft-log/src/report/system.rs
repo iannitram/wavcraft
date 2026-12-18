@@ -93,9 +93,8 @@ pub fn cpu_model(cpuinfo: &str) -> String {
 
 /// (total, available) from `/proc/meminfo` text, as `"62.5 GiB"`.
 pub fn meminfo(text: &str) -> (String, String) {
-    let kib = |k: &str| -> Option<u64> {
-        text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(':')).and_then(|v| v.split_whitespace().next()?.parse().ok())
-    };
+    let kib =
+        |k: &str| -> Option<u64> { text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix(':')).and_then(|v| v.split_whitespace().next()?.parse().ok()) };
     let gib = |v: Option<u64>| v.map(|k| format!("{:.1} GiB", k as f64 / 1_048_576.0)).unwrap_or_default();
     (gib(kib("MemTotal")), gib(kib("MemAvailable")))
 }

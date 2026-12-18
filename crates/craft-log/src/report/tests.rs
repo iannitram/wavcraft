@@ -255,9 +255,7 @@ fn the_gathered_fields_are_never_missing() {
     let mut r = Report::new(&app);
     r.add_switches(&["TESTAPP_"], &[]);
     r.add_helpers();
-    for (s, k) in
-        [("app", "commit"), ("system", "kernel"), ("system", "session"), ("processor", "threads"), ("memory", "total"), ("helpers", "ffmpeg")]
-    {
+    for (s, k) in [("app", "commit"), ("system", "kernel"), ("system", "session"), ("processor", "threads"), ("memory", "total"), ("helpers", "ffmpeg")] {
         assert!(r.get(s, k).is_some_and(|v| !v.is_empty()), "{s}/{k} in {}", r.text());
     }
     if cfg!(target_os = "linux") {

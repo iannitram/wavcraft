@@ -74,9 +74,7 @@ pub const SECRET_SET: &str = "set (***)";
 /// `…PRIVATE_KEY…`, or ending `_KEY`, `_PASS`, `_PWD`), a guard for switches nobody listed.
 pub fn is_secret_name(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
-    ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "API_KEY", "APIKEY", "AUTH", "BEARER", "COOKIE", "PRIVATE_KEY"]
-        .iter()
-        .any(|w| n.contains(w))
+    ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "API_KEY", "APIKEY", "AUTH", "BEARER", "COOKIE", "PRIVATE_KEY"].iter().any(|w| n.contains(w))
         || ["_KEY", "_PASS", "_PWD"].iter().any(|w| n.ends_with(w))
 }
 
