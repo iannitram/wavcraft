@@ -41,7 +41,7 @@ Shared Craft libraries (https://github.com/storytold/craft-libs, pinned commit d
 
 Code ported from a peer project (MIT)
 -------------------------------------
-- crates/core/src/cut_edges.rs: ported from toaster
+- crates/core/src/cut_edges/ (split from cut_edges.rs): ported from toaster
   (https://github.com/itsnotaboutthecell/toaster), src-tauri/src/managers/splice/boundaries.rs at
   commit 5973af681d17e8347b504473153a48d333db01de, with changes (frames instead of microseconds,
   a running sum of squares, a caller-supplied window, this crate's zero-crossing rule). The MIT
