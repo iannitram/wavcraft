@@ -1,63 +1,8 @@
-//! Strip state, `MIXER set` command parsing, dB formatting, and session strip helpers.
+//! Session strip queries, audibility rules, mutations, and fader taper helpers.
 
 use soundcraft_model::{Session, TrackId, TrackKind, fader_db_to_pos, fader_pos_to_db};
 
-/// One strip's settings as the control channel and the tests see them.
-#[derive(Debug, Clone, PartialEq)]
-pub struct StripState {
-    pub name: String,
-    pub volume_db: f32,
-    pub pan: f32,
-    pub mute: bool,
-    pub solo: bool,
-    /// Not silenced by a mute, or by another track's solo.
-    pub audible: bool,
-    /// Peak of the strip's loudest channel, dB (floor at `-144`).
-    pub peak_db: f32,
-}
-
-/// What `MIXER set` changes; `None` leaves a setting alone.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct SetCmd {
-    pub vol: Option<f32>,
-    pub pan: Option<f32>,
-    pub mute: Option<bool>,
-    pub solo: Option<bool>,
-}
-
-/// Parse the `vol=<db> pan=<p> mute=0|1 solo=0|1` words of `MIXER set <track> ...`.
-pub fn parse_set(words: &[&str]) -> Result<SetCmd, String> {
-    let mut cmd = SetCmd::default();
-    if words.is_empty() {
-        return Err("nothing to set: vol=<db> pan=<p> mute=0|1 solo=0|1".into());
-    }
-    for w in words {
-        let (k, v) = w.split_once('=').ok_or_else(|| format!("{w}: expected key=value"))?;
-        let flag = |v: &str| match v {
-            "0" => Ok(false),
-            "1" => Ok(true),
-            _ => Err(format!("{k}={v}: expected 0 or 1")),
-        };
-        let num = |v: &str| v.parse::<f32>().ok().filter(|x| x.is_finite()).ok_or_else(|| format!("{k}={v}: expected a number"));
-        match k {
-            "vol" => cmd.vol = Some(num(v)?),
-            "pan" => cmd.pan = Some(num(v)?),
-            "mute" => cmd.mute = Some(flag(v)?),
-            "solo" => cmd.solo = Some(flag(v)?),
-            _ => return Err(format!("unknown setting {k}")),
-        }
-    }
-    Ok(cmd)
-}
-
-pub fn gain_to_db(g: f32) -> f32 {
-    if g <= 1e-7 { -144.0 } else { 20.0 * g.log10() }
-}
-
-/// dB text for a fader or a meter: `-inf` at the floor.
-pub fn db_text(db: f32) -> String {
-    if db <= -143.0 { "-inf".to_string() } else { format!("{db:.1}") }
-}
+use super::command::SetCmd;
 
 /// The audio tracks of `s` in strip order (the master is separate).
 pub fn track_ids(s: &Session) -> Vec<TrackId> {
@@ -69,7 +14,7 @@ pub fn master_id(s: &Session) -> Option<TrackId> {
     s.tracks.iter().find(|t| t.kind == TrackKind::Master).map(|t| t.id)
 }
 
-pub(super) fn any_solo(s: &Session) -> bool {
+pub fn any_solo(s: &Session) -> bool {
     s.tracks.iter().any(|t| t.mixer.solo && !t.inactive)
 }
 
