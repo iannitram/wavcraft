@@ -5,11 +5,11 @@
 
 mod common;
 mod dc_offset;
-mod notch;
+mod notch_filter;
 mod parametric;
 mod pass;
 
 pub use dc_offset::DcOffset;
-pub use notch::{Notch, notch, notch_coeffs, notch_response_db};
+pub use notch_filter::{Notch, notch, notch_coeffs, notch_response_db};
 pub use parametric::{PEQ_PASS_SLOPES, ParametricEq, parametric_coeffs, parametric_eq_factory_presets, parametric_eq_response_db, peq};
 pub use pass::{HighPass, LowPass};
