@@ -41,6 +41,7 @@ mod grouping;
 mod warp;
 
 #[cfg(test)]
+#[path = "align_tests.rs"]
 mod tests;
 
 pub use grouping::{Word, words};
