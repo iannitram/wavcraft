@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: check-${{ github.ref }}
@@ -29,7 +30,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --all -- --check
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo fmt --all -- --check" cargo fmt --all -- --check
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: fmt (${{ matrix.os }})
 
   clippy:
     name: clippy (${{ matrix.os }})
@@ -51,14 +58,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo clippy -p wavcraft --all-targets --features whisper -- -D warnings
-      - run: cargo clippy --workspace --all-targets --features wavcraft/whisper -- -D warnings
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo clippy --workspace --all-targets -- -D warnings" cargo clippy --workspace --all-targets -- -D warnings
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo clippy -p wavcraft --all-targets --features whisper -- -D warnings" cargo clippy -p wavcraft --all-targets --features whisper -- -D warnings
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo clippy --workspace --all-targets --features wavcraft/whisper -- -D warnings" cargo clippy --workspace --all-targets --features wavcraft/whisper -- -D warnings
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: clippy (${{ matrix.os }})
 
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -75,12 +90,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-      - run: cargo test --workspace
-      - run: cargo test -p wavcraft --features whisper
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo test --workspace" cargo test --workspace
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo test -p wavcraft --features whisper" cargo test -p wavcraft --features whisper
       # Only the wavcraft-core targets with whisper-gated tests: the lib unit tests and these two files.
       # The other ~175 core test binaries already ran above; relinking each against candle with debug
       # info filled the Linux runner's disk (ld Bus error, #1799). A new whisper-gated test file goes here.
-      - run: cargo test -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo test -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper" cargo test -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: test (${{ matrix.os }})
 
   build:
     name: build (${{ matrix.os }})
@@ -102,8 +125,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-      - run: cargo build -p wavcraft
-      - run: cargo build -p wavcraft --features whisper
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo build -p wavcraft" cargo build -p wavcraft
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo build -p wavcraft --features whisper" cargo build -p wavcraft --features whisper
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: build (${{ matrix.os }})
 
   # S5.2 (#1695): the three repo checks the other jobs do not run. On Ubuntu only: python3 is not
   # reliable on the Windows runners, and the 1003 check needs cargo for its panels tests.
@@ -117,6 +147,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-      - run: python3 tools/notices.py --check
-      - run: node --test tools/abx/abx.test.js
-      - run: bash tools/checks/1003-panels-doc-lists-tools.sh
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "python3 tools/notices.py --check" python3 tools/notices.py --check
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "node --test tools/abx/abx.test.js" node --test tools/abx/abx.test.js
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "bash tools/checks/1003-panels-doc-lists-tools.sh" bash tools/checks/1003-panels-doc-lists-tools.sh
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: repo checks (ubuntu)

@@ -77,7 +77,7 @@ fn a_failed_or_cancelled_save_from_the_prompt_drops_the_files() {
 
 #[test]
 fn the_control_channel_has_open_pick_and_open_answer() {
-    let control = include_str!("control.rs");
+    let control = include_str!("control/mod.rs");
     assert!(control.contains("`OPEN_PICK <path>"), "OPEN_PICK is documented in the protocol header");
     assert!(control.contains("`OPEN_ANSWER save|discard|cancel`"), "OPEN_ANSWER is documented in the protocol header");
     let src = app_src();
