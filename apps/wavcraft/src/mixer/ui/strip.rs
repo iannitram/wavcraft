@@ -1,41 +1,15 @@
-//! Mixer panel egui rendering: channel strips, console fader, and vertical peak meter.
+//! Channel strip rendering: I/O routing badges, pan control, M/S/R buttons, fader/meter row, and readout.
 
-use soundcraft_model::{ChannelFormat, Route, Session, TrackId, TrackKind, fader_db_to_pos};
+use soundcraft_model::{ChannelFormat, Route, Session, TrackId, TrackKind};
 
 use crate::theme;
 
-use super::model::MixerModel;
-use super::strip::{SetCmd, db_text, fader_pos, master_id, set, set_fader_pos, track_ids};
-
-/// Below this a fader reads "-inf" and a meter is empty.
-pub const FLOOR_DB: f32 = -60.0;
+use super::super::model::MixerModel;
+use super::super::strip::{SetCmd, db_text, fader_pos, master_id, set, set_fader_pos};
+use super::controls::{console_fader_ui, meter_ui};
 
 impl MixerModel {
-    /// The panel: full-height vertical mixing console strips per track plus the Master strip.
-    pub fn show(&mut self, ui: &mut egui::Ui, session: Option<&mut Session>) {
-        let Some(s) = session else {
-            ui.label("No multitrack session. Make one with File > New > Multitrack Session; its tracks appear here.");
-            return;
-        };
-        self.step(s);
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(40));
-        let mut ids = track_ids(s);
-        ids.extend(s.tracks.iter().filter(|t| t.kind == TrackKind::Aux).map(|t| t.id));
-        ids.extend(master_id(s));
-        let avail_h = ui.available_height().max(260.0);
-        egui::Frame::NONE.fill(theme::pal().well).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
-            egui::ScrollArea::horizontal().auto_shrink([false, false]).show(ui, |ui| {
-                ui.spacing_mut().item_spacing = egui::vec2(theme::metrics().space_xs, 0.0);
-                ui.horizontal_top(|ui| {
-                    for id in ids {
-                        self.strip_ui(ui, s, id, avail_h - 10.0);
-                    }
-                });
-            });
-        });
-    }
-
-    fn strip_ui(&mut self, ui: &mut egui::Ui, sess: &mut Session, id: TrackId, strip_h: f32) {
+    pub(super) fn strip_ui(&mut self, ui: &mut egui::Ui, sess: &mut Session, id: TrackId, strip_h: f32) {
         let Some(s) = self.strip(sess, id) else { return };
         let is_master = Some(id) == master_id(sess);
         let is_bus = sess.track(id).is_some_and(|t| t.kind == TrackKind::Aux);
@@ -178,88 +152,5 @@ impl MixerModel {
                     ui.painter().rect_filled(bar, 0.0, track_col);
                 });
             });
-    }
-}
-
-/// Custom tall console fader with recessed track slot, dB tick marks, and track-colored cap outline.
-fn console_fader_ui(ui: &mut egui::Ui, pos: &mut f32, height: f32, cap_col: egui::Color32) -> (bool, bool) {
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(theme::metrics().mixer_fader_width, height), egui::Sense::click_and_drag());
-    let mut changed = false;
-    if (resp.dragged() || resp.clicked())
-        && let Some(p) = resp.interact_pointer_pos()
-    {
-        let usable_top = rect.top() + 12.0;
-        let usable_bot = rect.bottom() - 12.0;
-        let next = (1.0 - (p.y - usable_top) / (usable_bot - usable_top).max(1.0)).clamp(0.0, 1.0);
-        if (next - *pos).abs() > 1e-4 {
-            *pos = next;
-            changed = true;
-        }
-    }
-    let reset = resp.double_clicked();
-    let p = ui.painter();
-    let slot_x = rect.center().x + 6.0;
-    let slot = egui::Rect::from_min_max(egui::pos2(slot_x - 2.0, rect.top() + 8.0), egui::pos2(slot_x + 2.0, rect.bottom() - 8.0));
-    p.rect_filled(slot, 1.0, theme::pal().black);
-    // Tick marks along left of fader slot.
-    let ticks = [(12.0, "12"), (6.0, "6"), (0.0, "0"), (-6.0, "-6"), (-12.0, "-12"), (-24.0, "-24"), (-48.0, "-48")];
-    for (db, lbl) in ticks {
-        let f = fader_db_to_pos(db);
-        let y = (rect.bottom() - 12.0) - f * (rect.height() - 24.0);
-        p.line_segment([egui::pos2(slot.left() - 4.0, y), egui::pos2(slot.left() - 1.0, y)], egui::Stroke::new(1.0, theme::pal().divider));
-        p.text(
-            egui::pos2(slot.left() - 6.0, y),
-            egui::Align2::RIGHT_CENTER,
-            lbl,
-            egui::FontId::monospace(theme::metrics().text_8_5),
-            theme::pal().text_faint,
-        );
-    }
-    // Fader cap: dark body with crisp track-colored outline + center line.
-    let cap_y = (rect.bottom() - 12.0) - pos.clamp(0.0, 1.0) * (rect.height() - 24.0);
-    let cap = egui::Rect::from_center_size(
-        egui::pos2(slot_x, cap_y),
-        egui::vec2(theme::metrics().mixer_fader_cap_width, theme::metrics().mixer_fader_cap_height),
-    );
-    p.rect_filled(cap, 2.0, theme::pal().track_header);
-    p.rect_stroke(cap, 2.0, egui::Stroke::new(1.5, cap_col), egui::StrokeKind::Inside);
-    p.line_segment(
-        [egui::pos2(cap.left() + 3.0, cap.center().y), egui::pos2(cap.right() - 3.0, cap.center().y)],
-        egui::Stroke::new(1.0, theme::pal().text),
-    );
-    (changed, reset)
-}
-
-/// A tall vertical peak meter bar from `FLOOR_DB` to +6 dB with dB ticks beside it.
-fn meter_ui(ui: &mut egui::Ui, peak_db: f32, audible: bool, height: f32) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(theme::metrics().mixer_meter_strip_width, height), egui::Sense::hover());
-    let bar = egui::Rect::from_min_max(egui::pos2(rect.left() + 2.0, rect.top() + 8.0), egui::pos2(rect.left() + 14.0, rect.bottom() - 8.0));
-    let p = ui.painter();
-    p.rect_filled(bar, 1.0, theme::pal().black);
-    let top = 6.0;
-    let frac = ((peak_db.clamp(FLOOR_DB, top) - FLOOR_DB) / (top - FLOOR_DB)).clamp(0.0, 1.0);
-    let h = bar.height() * frac;
-    let colour = if peak_db > -3.0 {
-        theme::pal().alert
-    } else if peak_db > -12.0 {
-        theme::pal().caution
-    } else if audible {
-        theme::pal().ok
-    } else {
-        theme::pal().divider
-    };
-    let fill = egui::Rect::from_min_max(egui::pos2(bar.left() + 1.0, bar.bottom() - h), egui::pos2(bar.right() - 1.0, bar.bottom()));
-    p.rect_filled(fill, 0.0, colour);
-    for db in [0.0, -6.0, -12.0, -18.0, -24.0, -36.0, -48.0] {
-        let f = ((db - FLOOR_DB) / (top - FLOOR_DB)).clamp(0.0, 1.0);
-        let y = bar.bottom() - f * bar.height();
-        p.line_segment([egui::pos2(bar.right() + 1.0, y), egui::pos2(bar.right() + 4.0, y)], egui::Stroke::new(1.0, theme::pal().divider));
-        p.text(
-            egui::pos2(bar.right() + 6.0, y),
-            egui::Align2::LEFT_CENTER,
-            format!("{db:.0}"),
-            egui::FontId::monospace(theme::metrics().text_8_5),
-            theme::pal().text_faint,
-        );
     }
 }
