@@ -1,112 +1,14 @@
-//! Window › Sample Statistics: the scan runs on a worker thread (streamed from the document,
-//! never the whole file in memory) and the panel shows the numbers per channel. The maths is in
-//! `wavcraft_core::stats`.
+//! Sample Statistics window rendering and channel value formatting.
 
-use crate::theme;
 use std::ops::Range;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use wavcraft_core::stats::{self, DEFAULT_RMS_WINDOW_MS, Stats};
 use wavcraft_core::{DocState, format_time};
 
-/// What a button in the panel asks the window to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Nav {
-    Peak,
-    NextClip,
-    PrevClip,
-}
-
-struct Job {
-    result: Receiver<Result<Option<Stats>, String>>,
-    progress: Arc<AtomicU32>,
-    cancel: Arc<AtomicBool>,
-    state: Arc<DocState>,
-    whole: bool,
-}
-
-/// The last result, with the document step it measured.
-pub struct Measured {
-    pub state: Arc<DocState>,
-    pub stats: Stats,
-    pub whole: bool,
-}
-
-#[derive(Default)]
-pub struct StatsPanel {
-    pub show: bool,
-    job: Option<Job>,
-    pub measured: Option<Measured>,
-    pub error: Option<String>,
-}
+use super::{Nav, StatsPanel};
+use crate::theme;
 
 impl StatsPanel {
-    /// Start a scan of `range` of `state` on a worker thread (a running scan is cancelled).
-    pub fn start(&mut self, state: Arc<DocState>, range: Range<u64>, whole: bool, ctx: &egui::Context) {
-        self.cancel();
-        let (tx, rx) = channel();
-        let progress = Arc::new(AtomicU32::new(0));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (s, p, c, ctx) = (state.clone(), progress.clone(), cancel.clone(), ctx.clone());
-        let spawned = std::thread::Builder::new().name("amplitude statistics".into()).spawn(move || {
-            let mut report = |f: f64| {
-                p.store((f.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
-                ctx.request_repaint();
-            };
-            let out = stats::scan(&s, range, DEFAULT_RMS_WINDOW_MS, &mut report, &c).map_err(|e| e.to_string());
-            let _ = tx.send(out);
-            ctx.request_repaint();
-        });
-        match spawned {
-            Ok(_) => {
-                self.error = None;
-                self.job = Some(Job { result: rx, progress, cancel, state, whole });
-            }
-            Err(e) => self.error = Some(format!("could not start the scan: {e}")),
-        }
-    }
-
-    pub fn cancel(&mut self) {
-        if let Some(j) = self.job.take() {
-            j.cancel.store(true, Ordering::Relaxed);
-        }
-    }
-
-    pub fn running(&self) -> bool {
-        self.job.is_some()
-    }
-
-    /// Take a finished scan's result (call every frame).
-    pub fn poll(&mut self) {
-        let Some(job) = &self.job else { return };
-        match job.result.try_recv() {
-            Ok(Ok(Some(stats))) => {
-                if let Some(j) = self.job.take() {
-                    log::info!(target: "wavcraft", "amplitude statistics: {}", stats.summary());
-                    self.measured = Some(Measured { state: j.state, stats, whole: j.whole });
-                }
-            }
-            Ok(Ok(None)) => self.job = None,
-            Ok(Err(e)) => {
-                self.job = None;
-                self.error = Some(format!("Sample Statistics: {e}"));
-            }
-            Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected) => {
-                self.job = None;
-                self.error = Some("Sample Statistics: the scan stopped unexpectedly".to_string());
-            }
-        }
-    }
-
-    /// Drop results that belong to another document.
-    pub fn forget(&mut self) {
-        self.cancel();
-        self.measured = None;
-    }
-
     /// Draw the window. `current` is the document step on screen; `selection` is what Scan would
     /// measure now (a range, or `None` for the whole file).
     pub fn ui(&mut self, ctx: &egui::Context, current: Option<&Arc<DocState>>, selection: Option<Range<u64>>) -> (bool, Option<Nav>) {
@@ -129,7 +31,7 @@ impl StatsPanel {
                 };
                 ui.label(scope);
                 if self.running() {
-                    let p = self.job.as_ref().map_or(0, |j| j.progress.load(Ordering::Relaxed));
+                    let p = self.job.as_ref().map_or(0, super::job::Job::progress);
                     ui.add(egui::ProgressBar::new(p as f32 / 1000.0).desired_width(metrics.progress_width).show_percentage());
                     if ui.button("Cancel").clicked() {
                         cancel = true;

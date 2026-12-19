@@ -7,12 +7,18 @@
 //! of the device instead and no real device is ever opened, so tests and scripted runs neither
 //! need a microphone nor trigger a permission prompt.
 
+mod device;
+#[cfg(test)]
+mod unit_tests;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use wavcraft_core::input_meter::{FAKE_RATE, FakeInput, InputTap};
+
+pub(crate) use device::find_input;
+use device::open_device;
 
 enum Running {
     Stream(#[allow(dead_code)] cpal::Stream),
@@ -119,89 +125,5 @@ impl InputMonitor {
         self.opened_for = None;
         // Peaks left from before must not light the bars when the input opens again.
         let _ = self.tap.take_peaks();
-    }
-}
-
-/// The input named `wanted` when it is there (the preferences' `input_device`), else the system
-/// default. A name that is not there (the device was unplugged) falls back to the default with a
-/// warning.
-pub(crate) fn find_input(host: &cpal::Host, wanted: Option<&str>) -> Option<cpal::Device> {
-    if let Some(w) = wanted {
-        let devices: Vec<cpal::Device> = host.input_devices().map(Iterator::collect).unwrap_or_default();
-        let names: Vec<String> = devices.iter().map(|d| crate::player::device_name(d).unwrap_or_default()).collect();
-        if let Some(d) = crate::player::pick(Some(w), &names).and_then(|i| devices.into_iter().nth(i)) {
-            return Some(d);
-        }
-        log::warn!(target: "wavcraft", "audio input {w:?} is not available; using the system default");
-    }
-    host.default_input_device()
-}
-
-fn open_device(tap: &Arc<InputTap>, wanted: Option<&str>) -> Result<(cpal::Stream, String), String> {
-    let host = cpal::default_host();
-    let device = find_input(&host, wanted).ok_or("no audio input device")?;
-    let name = crate::player::device_name(&device).unwrap_or_else(|| "input".to_string());
-    let supported = device.default_input_config().map_err(|e| e.to_string())?;
-    let config: cpal::StreamConfig = supported.into();
-    let stream = match supported.sample_format() {
-        cpal::SampleFormat::F32 => build::<f32>(&device, &config, tap),
-        cpal::SampleFormat::I16 => build::<i16>(&device, &config, tap),
-        cpal::SampleFormat::U16 => build::<u16>(&device, &config, tap),
-        cpal::SampleFormat::I32 => build::<i32>(&device, &config, tap),
-        other => Err(format!("unsupported input sample format {other:?}")),
-    }?;
-    stream.play().map_err(|e| e.to_string())?;
-    Ok((stream, name))
-}
-
-fn build<T>(device: &cpal::Device, config: &cpal::StreamConfig, tap: &Arc<InputTap>) -> Result<cpal::Stream, String>
-where
-    T: cpal::SizedSample,
-    f32: cpal::FromSample<T>,
-{
-    let tap = Arc::clone(tap);
-    let channels = usize::from(config.channels).max(1);
-    device
-        .build_input_stream(
-            *config,
-            move |data: &[T], _: &cpal::InputCallbackInfo| tap.feed(data.iter().map(|s| cpal::Sample::to_sample::<f32>(*s)), channels),
-            |err| log::warn!(target: "wavcraft", "audio input: {err}"),
-            None,
-        )
-        .map_err(|e| e.to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A fake input fills the tap like a device would, stops when closed, and never touches a device.
-    #[test]
-    fn a_fake_input_feeds_the_tap_until_stopped() {
-        let mut m = InputMonitor::with_fake(Some("sine:440:-12"));
-        assert!(m.is_fake() && !m.is_open());
-        m.start(None);
-        assert!(m.is_open() && m.error.is_none());
-        // Wait for the fake input to fill the tap (up to 5 s), not a fixed sleep: a slow runner must not flake.
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while m.tap.stats().samples <= 4_000 && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        let s = m.tap.stats();
-        assert!(s.samples > 4_000, "about 250 ms of stereo at 48 kHz: {s:?}");
-        assert!((s.peak_db() - -12.0).abs() < 0.2, "{s:?}");
-        m.stop();
-        std::thread::sleep(Duration::from_millis(60));
-        let n = m.tap.stats().samples;
-        std::thread::sleep(Duration::from_millis(60));
-        assert_eq!(m.tap.stats().samples, n, "closed: nothing more arrives");
-        assert!(!m.stale(Some("anything")), "a fake input is never stale");
-    }
-
-    #[test]
-    fn a_bad_fake_spec_is_an_error_not_a_device() {
-        let mut m = InputMonitor::with_fake(Some("banana"));
-        m.start(None);
-        assert!(!m.is_open() && m.error.is_some());
     }
 }
