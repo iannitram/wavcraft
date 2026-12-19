@@ -1,6 +1,4 @@
-//! Recording arguments, limits, folder resolution, and macOS microphone permission messages.
-
-use std::path::{Path, PathBuf};
+//! Take length limits, start options, and `RECORD start` argument parsing.
 
 use wavcraft_core::doc::rec_edit::{RecMode, RecTarget};
 use wavcraft_core::record::RecFormat;
@@ -76,44 +74,4 @@ pub fn parse_start_args(args: &str, now_unix: u64) -> Result<(RecFormat, StartOp
         return Err("mode= cannot be combined with in=, at= or max=".to_string());
     }
     Ok((RecFormat::parse_args(&rest.join(" "))?, opts))
-}
-
-/// The folder takes go in: `WAVCRAFT_RECORD_DIR`, else the `recordings_folder` preference, else
-/// `WavCraft Recordings` in the system's audio (or documents, or home) folder.
-pub fn record_dir(preference: Option<&Path>) -> Result<PathBuf, String> {
-    let env = std::env::var_os("WAVCRAFT_RECORD_DIR").filter(|d| !d.is_empty()).map(PathBuf::from);
-    let default = dirs::audio_dir().or_else(dirs::document_dir).or_else(dirs::home_dir).map(|d| d.join("WavCraft Recordings"));
-    record_dir_from(env, preference, default)
-}
-
-/// The order of the recordings folder, as data: `env`, else `preference`, else `system_default`.
-/// Nothing is read from the file system or the environment here.
-pub fn record_dir_from(env: Option<PathBuf>, preference: Option<&Path>, system_default: Option<PathBuf>) -> Result<PathBuf, String> {
-    env.or_else(|| preference.map(Path::to_path_buf))
-        .or(system_default)
-        .ok_or_else(|| "no folder for recordings: set WAVCRAFT_RECORD_DIR or choose one in Preferences".to_string())
-}
-
-/// What to do about a microphone that macOS blocks (the privacy setting).
-const MIC_PERMISSION: &str =
-    "macOS may be blocking the microphone. Allow WavCraft in System Settings > Privacy & Security > Microphone, then record again.";
-
-/// The hint for a take that is silent on macOS, where the microphone is often blocked by the
-/// privacy setting. `frames` and `rate` say how much audio has arrived and `peak_so_far` is the
-/// loudest sample so far. Returns the hint once at least two seconds have arrived and every
-/// sample has been exact zero; otherwise `None`. A rate of 0 is never a hint.
-pub fn mic_blocked_hint(os: &str, frames: u64, rate: u32, peak_so_far: f32) -> Option<String> {
-    if os != "macos" || rate == 0 || frames < 2 * u64::from(rate) || peak_so_far != 0.0 {
-        return None;
-    }
-    Some(format!("No sound is coming in. {MIC_PERMISSION}"))
-}
-
-/// The text of an error from opening the input. On macOS the permission is named after it, since
-/// a blocked microphone often fails to open; elsewhere the error is returned unchanged.
-pub fn open_error_text(os: &str, err: &str) -> String {
-    if os != "macos" {
-        return err.to_string();
-    }
-    format!("{err}. {MIC_PERMISSION}")
 }

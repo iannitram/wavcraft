@@ -1,26 +1,9 @@
-//! Single-band Compressor and Tube-modeled Compressor effects.
+//! Single-band and Tube-modeled compressor DSP core, level detector, and lookahead delay lines.
 
 use std::collections::VecDeque;
-use std::io;
 
-use super::common::{Ahead, Envelope, Latent, Live, coef, compress_db, delay_line, from_db, get, to_db};
-use crate::effects::{Effect, EffectStream, ParamDesc, Run, RunContext};
-
-pub mod comp {
-    pub const THRESHOLD: usize = 0;
-    pub const RATIO: usize = 1;
-    pub const ATTACK: usize = 2;
-    pub const RELEASE: usize = 3;
-    pub const GAIN: usize = 4;
-}
-
-static COMP_PARAMS: [ParamDesc; 5] = [
-    ParamDesc::db("threshold_db", "Threshold", -60.0, 0.0, 0.0),
-    ParamDesc::number("ratio", "Ratio", 1.0, 30.0, 1.0, "x:1"),
-    ParamDesc::time("attack_ms", "Attack", 0.0, 500.0, 10.0, "ms"),
-    ParamDesc::time("release_ms", "Release", 0.0, 5000.0, 100.0, "ms"),
-    ParamDesc::db("gain_db", "Output Gain", -30.0, 30.0, 0.0),
-];
+use super::super::common::{Envelope, Latent, coef, compress_db, delay_line, from_db, get, to_db};
+use super::params::comp;
 
 /// Audition's Single-band Compressor, as measured on test tones (Audition 2025, 48 kHz): the
 /// Tube-modeled Compressor gives the same samples for the same settings.
@@ -40,7 +23,7 @@ static COMP_PARAMS: [ParamDesc; 5] = [
 /// and on frames where its level detector rises; every other frame passes at unity. In this mode
 /// the detector looks 47 frames ahead at 48 kHz, rises immediately and falls with a 14.2 ms time
 /// constant, with unsmoothed gain from the static curve (within 0.0005 dB RMS on probe signals).
-struct CompCore {
+pub(super) struct CompCore {
     threshold: f64,
     ratio: f64,
     makeup: f64,
@@ -76,7 +59,7 @@ const ZERO_TIME_FALL_MS: f64 = 14.2;
 
 impl CompCore {
     /// Initialize the single-band/tube compressor detector, dual-stage attack smoother, and lookahead lines.
-    fn new(p: &[f64], channels: usize, rate: u32) -> CompCore {
+    pub(super) fn new(p: &[f64], channels: usize, rate: u32) -> CompCore {
         let r = f64::from(rate.max(1));
         let attack_ms = get(p, comp::ATTACK, 10.0).clamp(0.0, 500.0);
         let release_ms = get(p, comp::RELEASE, 100.0).clamp(0.0, 5000.0);
@@ -158,115 +141,6 @@ impl Latent for CompCore {
         }
         for line in &mut self.lines {
             line.iter_mut().for_each(|v| *v = 0.0);
-        }
-    }
-}
-
-pub struct SingleBandCompressor;
-pub struct TubeCompressor;
-
-impl Effect for SingleBandCompressor {
-    /// Return the stable effect identifier (`"single_band_compressor"`).
-    fn id(&self) -> &'static str {
-        "single_band_compressor"
-    }
-    /// Return the display name (`"Single-band Compressor"`).
-    fn name(&self) -> &'static str {
-        "Single-band Compressor"
-    }
-    /// Return the threshold, ratio, attack, release, and output-gain parameter descriptors.
-    fn parameters(&self) -> &'static [ParamDesc] {
-        &COMP_PARAMS
-    }
-    /// Start an offline lookahead-compensated Single-band Compressor run.
-    fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
-        Ok(Some(Box::new(Ahead::new(ctx, Box::new(CompCore::new(p, ctx.channels.len(), ctx.sample_rate))))))
-    }
-    /// Create a real-time Effects Rack Single-band Compressor stream.
-    fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
-        Ok(Some(Box::new(Live(Box::new(CompCore::new(p, channels, rate))))))
-    }
-    /// Reject stateless processing because the compressor requires lookahead and gain-smoother state.
-    fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
-        Err(io::Error::other("Single-band Compressor runs through Effect::begin"))
-    }
-}
-
-impl Effect for TubeCompressor {
-    /// Return the stable effect identifier (`"tube_compressor"`).
-    fn id(&self) -> &'static str {
-        "tube_compressor"
-    }
-    /// Return the display name (`"Tube-modeled Compressor"`).
-    fn name(&self) -> &'static str {
-        "Tube-modeled Compressor"
-    }
-    /// Return the shared threshold, ratio, attack, release, and output-gain parameter descriptors.
-    fn parameters(&self) -> &'static [ParamDesc] {
-        &COMP_PARAMS
-    }
-    /// Start an offline lookahead-compensated Tube-modeled Compressor run.
-    fn begin(&self, p: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
-        Ok(Some(Box::new(Ahead::new(ctx, Box::new(CompCore::new(p, ctx.channels.len(), ctx.sample_rate))))))
-    }
-    /// Create a real-time Effects Rack Tube-modeled Compressor stream.
-    fn stream(&self, p: &[f64], channels: usize, rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
-        Ok(Some(Box::new(Live(Box::new(CompCore::new(p, channels, rate))))))
-    }
-    /// Reject stateless processing because the tube compressor requires lookahead and gain-smoother state.
-    fn process(&self, _p: &[f64], _f: u64, _i: &[&[f32]], _o: &mut [&mut [f32]]) -> io::Result<()> {
-        Err(io::Error::other("Tube-modeled Compressor runs through Effect::begin"))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::f64::consts::PI;
-
-    use super::*;
-
-    #[test]
-    fn single_band_compressor_reduces_by_the_ratio() {
-        assert!((compress_db(-10.0, -20.0, 2.0, 0.0) + 5.0).abs() < 1e-9);
-        assert_eq!(compress_db(-30.0, -20.0, 4.0, 0.0), 0.0);
-        // A square at 0.5 (-6.02 dB) is 13.98 dB over: Audition turns it down by 13.98 x 3/4.
-        let mut core = CompCore::new(&[-20.0, 4.0, 1.0, 50.0, 0.0], 1, 48_000);
-        let x: Vec<f32> = (0..9600).map(|n| if (n / 24) % 2 == 0 { 0.5 } else { -0.5 }).collect();
-        let mut y = vec![0.0f32; x.len()];
-        core.run(&[&x], &mut [&mut y]);
-        let want = 0.5 * from_db(-13.979_4 * 0.75);
-        assert!((f64::from(y[9599].abs()) - want).abs() < 1e-3, "{}", y[9599]);
-        // The output lags by the 1 ms look-ahead.
-        assert_eq!(core.latency(), 48);
-    }
-
-    /// Audition's measured gain on a 1 kHz sine at -6 dBFS (threshold -20, 4:1, attack 10 ms,
-    /// release 200 ms): -10.31 dB once settled, against -10.5 for the sine's peak.
-    #[test]
-    fn single_band_compressor_settles_where_audition_does_on_a_sine() {
-        let mut core = CompCore::new(&[-20.0, 4.0, 10.0, 200.0, 0.0], 1, 48_000);
-        let x: Vec<f32> = (0..48_000).map(|n| (0.501_187 * (2.0 * PI * f64::from(n) / 48.0).sin()) as f32).collect();
-        let mut y = vec![0.0f32; x.len()];
-        core.run(&[&x], &mut [&mut y]);
-        let peak = y[40_000..].iter().fold(0.0f32, |m, v| m.max(v.abs()));
-        let g = to_db(f64::from(peak) / 0.501_187);
-        assert!((g + 10.31).abs() < 0.05, "{g}");
-    }
-
-    /// Observed Attack 0 / Release 0 behaviour (intentionally matched): a square over the
-    /// threshold is compressed on odd frames only (0 and -6.0 dB alternating).
-    #[test]
-    fn compressor_at_zero_times_matches_alternate_frame_behaviour() {
-        let mut core = CompCore::new(&[-20.0, 4.0, 0.0, 0.0, 0.0], 1, 48_000);
-        let x: Vec<f32> = (0..4800).map(|n| if (n / 24) % 2 == 0 { 0.251_189 } else { -0.251_189 }).collect();
-        let mut y = vec![0.0f32; x.len()];
-        core.run(&[&x], &mut [&mut y]);
-        let look = core.latency();
-        assert_eq!(look, 47);
-        for out in 1000..1100 {
-            let g = to_db(f64::from(y[out + look] / x[out]));
-            let want = if out % 2 == 1 { -6.0 } else { 0.0 };
-            assert!((g - want).abs() < 0.01, "frame {out}: {g}");
         }
     }
 }
