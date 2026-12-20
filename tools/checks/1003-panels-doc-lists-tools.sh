@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Locked check for #1003: the PANELS doc line in control.rs lists the Tools panel and transcript, and the panels
+# Locked check for #1003: the PANELS doc line in control/mod.rs lists the Tools panel and transcript, and the panels
 # unit tests still pass with none deleted or ignored.
 # Run from the repo root: bash tools/checks/1003-panels-doc-lists-tools.sh
 set -u
 fail=0
 bad() { echo "FAIL: $1"; fail=1; }
-line=$(grep -F '//! - `PANELS`' apps/wavcraft/src/control.rs | head -1)
-[ -n "$line" ] || bad "the PANELS doc line is not in control.rs"
+line=$(grep -F '//! - `PANELS`' apps/wavcraft/src/control/mod.rs | head -1)
+[ -n "$line" ] || bad "the PANELS doc line is not in control/mod.rs"
 # The real PANELS reply lists every REGISTRY panel in order: editor first, then
 # waveform ... transport, time, zoom, tools, files, markers, match, findings, transcript.
 case "$line" in

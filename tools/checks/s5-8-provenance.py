@@ -8,7 +8,7 @@ Run from anywhere:
 It exits non-zero and prints one FAIL line for every part that is wrong:
 
   1. PEERS.md names the imported code: BurningTreeC/faderframe at a5bb740 for
-     transcript/align.rs, and itsnotaboutthecell/toaster for cut_edges.rs.
+     transcript/align/, and itsnotaboutthecell/toaster for cut_edges.rs.
   2. tools/notices.py carries the cut_edges.rs MIT notice and
      `python3 tools/notices.py --check` passes.
   3. README.md shows the SoundCraft commit pinned in Cargo.toml and lists the
@@ -55,8 +55,8 @@ def peers_names(repo, source_file, commit=None):
 
 def check_peers():
     missing = []
-    if not peers_names("BurningTreeC/faderframe", "transcript/align.rs", "a5bb740"):
-        missing.append("BurningTreeC/faderframe a5bb740 for transcript/align.rs")
+    if not peers_names("BurningTreeC/faderframe", "transcript/align/", "a5bb740"):
+        missing.append("BurningTreeC/faderframe a5bb740 for transcript/align/")
     if not peers_names("itsnotaboutthecell/toaster", "cut_edges.rs"):
         missing.append("itsnotaboutthecell/toaster for cut_edges.rs")
     return missing
