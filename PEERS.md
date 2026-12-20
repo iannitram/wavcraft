@@ -19,5 +19,5 @@ peer: storytold/craft-libs | MIT OR Apache-2.0 | Shared Craft libraries (`craft-
 
 | Here | From (repo and commit) | License | Credit |
 |---|---|---|---|
-| `crates/core/src/transcript/align.rs` | `BurningTreeC/faderframe` at `a5bb740` (`crates/faderframe-speech/src/timing.rs`) | MIT | Adopted; the licence and the copyright line are kept in the file's header. |
+| `crates/core/src/transcript/align/` (`mod.rs`, `warp.rs`, `grouping.rs`, `align_tests.rs`) | `BurningTreeC/faderframe` at `a5bb740` (`crates/faderframe-speech/src/timing.rs`) | MIT | Adopted; the licence and the copyright line are kept in each file's header. |
 | `crates/core/src/cut_edges.rs` | `itsnotaboutthecell/toaster` at `5973af6` (`src-tauri/src/managers/splice/boundaries.rs`) | MIT | Ported with changes; the licence and the copyright line are kept in the file's header, and the notice is emitted by `tools/notices.py`. |
