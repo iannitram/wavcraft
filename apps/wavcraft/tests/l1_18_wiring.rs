@@ -4,7 +4,8 @@
 
 const APP_MANIFEST: &str = include_str!("../Cargo.toml");
 const CHECK_WORKFLOW: &str = include_str!("../../../.github/workflows/check.yml");
-const TRANSCRIPT_RUN: &str = include_str!("../src/transcript_run.rs");
+const TRANSCRIPT_RUN: [&str; 3] =
+    [include_str!("../src/transcript_run/mod.rs"), include_str!("../src/transcript_run/engine.rs"), include_str!("../src/transcript_run/worker.rs")];
 
 /// The trimmed manifest line whose key is `prefix` (the first one).
 fn manifest_line(prefix: &str) -> Option<&'static str> {
@@ -102,6 +103,7 @@ fn ci_builds_lints_and_tests_with_whisper_on_every_os() {
 fn the_worker_does_not_tell_the_user_to_set_the_developer_variable() {
     // Catches: the extraction landing but the old inline `Err("... set WAVCRAFT_FAKE_SPEECH=1")`
     // left in place. The env-var reader and the module/tests documentation may still name it.
-    let offenders: Vec<&str> = TRANSCRIPT_RUN.lines().filter(|line| line.contains("WAVCRAFT_FAKE_SPEECH") && line.contains("Err(")).collect();
+    let offenders: Vec<&str> =
+        TRANSCRIPT_RUN.iter().flat_map(|src| src.lines()).filter(|line| line.contains("WAVCRAFT_FAKE_SPEECH") && line.contains("Err(")).collect();
     assert!(offenders.is_empty(), "a user-facing error still names the developer variable: {offenders:?}");
 }
