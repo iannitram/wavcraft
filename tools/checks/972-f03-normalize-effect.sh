@@ -6,7 +6,8 @@ set -u
 fail=0
 no() { echo "FAIL: $1"; fail=1; }
 F=tools/alpha/f03.py
-C=apps/wavcraft/src/control.rs
+CD=apps/wavcraft/src/control
+C=$CD/mod.rs
 
 python3 -m py_compile "$F" || no "f03.py does not compile"
 # Normalize step: the EFFECT line is sent, the PARAM normalize.db line is not.
@@ -27,7 +28,7 @@ doc=$(awk 'NR>2 && /^"""$/{exit} NR>=2{print}' "$F")
 echo "$doc" | grep -qF 'EFFECT normalize' || no "the f03.py docstring does not say Normalize runs through 'EFFECT normalize ...'"
 
 # control.rs: the PARAM line says where normalize.db still applies and where Normalize really is.
-line=$(grep -n 'PARAM <amplify.db|normalize.db>' "$C" | head -1)
+line=$(grep -n 'PARAM <amplify.db|normalize.db>' "$CD"/*.rs | head -1)
 [ -n "$line" ] || no "control.rs lost its PARAM <amplify.db|normalize.db> line"
 echo "$line" | grep -qF 'the number Effects › Amplify or Normalize uses' && no "control.rs still says normalize.db is what Effects › Normalize uses"
 echo "$line" | grep -qF 'ActionId::Normalize' || no "the control.rs PARAM line does not name the internal one-shot ActionId::Normalize"
