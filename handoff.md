@@ -1,16 +1,16 @@
 # WavCraft Engineering Handoff
 
-**Audited Commit:** `6e68a1ca` + 22 merged green PRs + Waves 56–60 stacked train (`2026-12-19`; prior baseline `75e5d6d` on `2026-12-17`)  
+**Audited Commit:** `72ba8e58b62e4e14f59ccfc0e346da38300958d1` (`main` after 32 merged green PRs incl. Waves 56–60 `#2091`–`#2096`, `#2020`, `#2062`, `#2082`, `#2063`) + Waves 61–65 stacked train (`#2099`–`#2103`, `2026-12-20`; prior baseline `75e5d6d` on `2026-12-17`)  
 **Companion Plan:** [ROADMAP.md](ROADMAP.md) · [docs/roadmap-stage-r.md](docs/roadmap-stage-r.md) · [docs/code-map.md](docs/code-map.md) · [AGENTS.md](AGENTS.md)
 
 ---
 
 ## 1. Audit Scorecard (2026-12-17 at `75e5d6d`)
 
-### Codebase Footprint (Updated 2026-12-19 through Wave 60)
-- **Total Workspace Rust Source (`crates/` + `apps/`):** **1,369** `.rs` files / **184,981** lines across 6 workspace packages (up from 561 files / 176,953 lines at `75e5d6d` after decomposing 220+ UI and Core modules into `<= 160`-line submodules across Waves 1–60):
-  - `crates/core`: 875 files (112,360 lines)
-  - `apps/wavcraft`: 426 files (62,531 lines)
+### Codebase Footprint (Updated 2026-12-20 through Wave 65)
+- **Total Workspace Rust Source (`crates/` + `apps/`):** **1,434** `.rs` files / **185,757** lines across 6 workspace packages (`1,122 / 1,434` files = **78.2%** at `<= 160` lines; only **9** production UI `.rs` files `> 160` lines remain across `apps/wavcraft/src/`, dropping to **4** after Waves 66–70, up from 561 files / 176,953 lines at `75e5d6d` across Waves 1–65):
+  - `crates/core`: 923 files (112,845 lines)
+  - `apps/wavcraft`: 443 files (62,822 lines)
   - `crates/testkit`: 24 files (3,635 lines)
   - `crates/craft-log`: 26 files (3,369 lines)
   - `crates/automation`: 17 files (2,828 lines)
