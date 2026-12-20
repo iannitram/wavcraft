@@ -7,21 +7,19 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# MAC_RUNNER (owner ruling 2026-12-09): the macOS legs run on the owner's self-hosted Mac mini
-# (labels self-hosted, macOS), not GitHub's hosted macOS, whose free tier kept cancelling them for
-# lack of capacity. The matrix value stays `macos-latest`, so job names do not change. A pull
-# request from a fork always uses hosted macos-latest, so code from outside this repository never
-# runs on the Mac mini; outside contributors' runs also wait for the owner's approval (repository
-# setting: all external contributors).
+# The macOS legs run on GitHub-hosted macos-latest (owner ruling 2026-12-18, "Can you change
+# wavcraft back to github macs?"; potn-dev rule R29: a public repo's CI runs on GitHub-hosted
+# runners only). This reverses the 2026-12-09 MAC_RUNNER ruling that used the self-hosted Mac mini.
 jobs:
   fmt:
     name: fmt (${{ matrix.os }})
-    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS"]') || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -32,11 +30,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: cargo fmt --all -- --check
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo fmt --all -- --check" cargo fmt --all -- --check
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: fmt (${{ matrix.os }})
 
   clippy:
     name: clippy (${{ matrix.os }})
-    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS"]') || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -54,14 +58,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo clippy -p wavcraft --all-targets --features whisper -- -D warnings
-      - run: cargo clippy --workspace --all-targets --features wavcraft/whisper -- -D warnings
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo clippy --workspace --all-targets -- -D warnings" cargo clippy --workspace --all-targets -- -D warnings
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo clippy -p wavcraft --all-targets --features whisper -- -D warnings" cargo clippy -p wavcraft --all-targets --features whisper -- -D warnings
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo clippy --workspace --all-targets --features wavcraft/whisper -- -D warnings" cargo clippy --workspace --all-targets --features wavcraft/whisper -- -D warnings
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: clippy (${{ matrix.os }})
 
   test:
     name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS"]') || matrix.os }}
-    timeout-minutes: 60
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -78,16 +90,24 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-      - run: cargo test --workspace
-      - run: cargo test -p wavcraft --features whisper
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo test --workspace" cargo test --workspace
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo test -p wavcraft --features whisper" cargo test -p wavcraft --features whisper
       # Only the wavcraft-core targets with whisper-gated tests: the lib unit tests and these two files.
       # The other ~175 core test binaries already ran above; relinking each against candle with debug
       # info filled the Linux runner's disk (ld Bus error, #1799). A new whisper-gated test file goes here.
-      - run: cargo test -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo test -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper" cargo test -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: test (${{ matrix.os }})
 
   build:
     name: build (${{ matrix.os }})
-    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS"]') || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -105,8 +125,15 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-      - run: cargo build -p wavcraft
-      - run: cargo build -p wavcraft --features whisper
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo build -p wavcraft" cargo build -p wavcraft
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo build -p wavcraft --features whisper" cargo build -p wavcraft --features whisper
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: build (${{ matrix.os }})
 
   # S5.2 (#1695): the three repo checks the other jobs do not run. On Ubuntu only: python3 is not
   # reliable on the Windows runners, and the 1003 check needs cargo for its panels tests.
@@ -120,6 +147,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-bin: false
-      - run: python3 tools/notices.py --check
-      - run: node --test tools/abx/abx.test.js
-      - run: bash tools/checks/1003-panels-doc-lists-tools.sh
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "python3 tools/notices.py --check" python3 tools/notices.py --check
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "node --test tools/abx/abx.test.js" node --test tools/abx/abx.test.js
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "bash tools/checks/1003-panels-doc-lists-tools.sh" bash tools/checks/1003-panels-doc-lists-tools.sh
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: repo checks (ubuntu)
