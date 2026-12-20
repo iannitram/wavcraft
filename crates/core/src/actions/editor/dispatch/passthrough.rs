@@ -1,0 +1,122 @@
+//! Actions handled by the UI layer or already returned earlier in [`super::Editor::run_with`].
+
+use crate::actions::catalog::ActionId;
+
+/// Return `true` for actions that perform no document mutation inside [`super::Editor::run_with`].
+pub(super) fn is_passthrough(id: ActionId) -> bool {
+    matches!(
+        id,
+        ActionId::CopyToNew
+            | ActionId::PasteToNew
+            | ActionId::CloseAll
+            | ActionId::SaveAll
+            | ActionId::InsertSilence
+            | ActionId::InsertFile
+            | ActionId::SelectCurrentView
+            | ActionId::SetIn
+            | ActionId::SetOut
+            | ActionId::ZoomIn
+            | ActionId::ZoomOut
+            | ActionId::ZoomToSelection
+            | ActionId::ZoomOutFull
+            | ActionId::ViewSyncSelection
+            | ActionId::ViewSyncZoom
+            | ActionId::ViewSyncPlayhead
+            | ActionId::ViewFaceStudio
+            | ActionId::ViewFacePodcast
+            | ActionId::PlayheadPrev
+            | ActionId::PlayheadNext
+            | ActionId::ExtractChannels
+            | ActionId::ExportRanges
+            | ActionId::ToolSelect
+            | ActionId::ToolHand
+            | ActionId::ToolZoom
+            | ActionId::ToolMarquee
+            | ActionId::ToolLasso
+            | ActionId::TimeDecimal
+            | ActionId::TimeCompact
+            | ActionId::TimeSamples
+            | ActionId::TimeSmpte24
+            | ActionId::TimeSmpte25
+            | ActionId::TimeSmpte2997Df
+            | ActionId::TimeSmpte2997Ndf
+            | ActionId::TimeSmpte30
+            | ActionId::TimeSmpte5994
+            | ActionId::TimeCustom
+            | ActionId::TimeCd75
+            | ActionId::TimeBarsBeats
+            | ActionId::EditTempo
+            | ActionId::SnapFrames
+            | ActionId::SnapToggle
+            | ActionId::SnapZeroToggle
+            | ActionId::SnapRulerCoarseToggle
+            | ActionId::SnapRulerFineToggle
+            | ActionId::SnapEdgesToggle
+            | ActionId::SnapMarkersToggle
+            | ActionId::ConvertSampleType
+            | ActionId::InterpretSampleRate
+            | ActionId::ToggleChannel(_)
+            | ActionId::GotoTime
+            | ActionId::DeleteSilence
+            | ActionId::Play
+            | ActionId::Pause
+            | ActionId::Stop
+            | ActionId::ToggleLoop
+            | ActionId::ToggleSkipSelection
+            | ActionId::ToggleReturnOnStop
+            | ActionId::ToggleAutoScroll
+            | ActionId::FollowPage
+            | ActionId::FollowCenter
+            | ActionId::Rewind
+            | ActionId::FastForward
+            | ActionId::ToggleRoll
+            | ActionId::ShuttleBack
+            | ActionId::ShuttleStop
+            | ActionId::ShuttleForward
+            | ActionId::ZoomAmpIn
+            | ActionId::ZoomAmpOut
+            | ActionId::ZoomAmpReset
+            | ActionId::ZoomInAtIn
+            | ActionId::ZoomInAtOut
+            | ActionId::ZoomPreset1
+            | ActionId::ZoomPreset2
+            | ActionId::ZoomPreset3
+            | ActionId::ZoomPreset4
+            | ActionId::ZoomPreset5
+            | ActionId::SpectralResolutionUp
+            | ActionId::SpectralResolutionDown
+            | ActionId::SpectralScaleMoreLog
+            | ActionId::SpectralScaleMoreLinear
+            | ActionId::SpectralScaleFullLog
+            | ActionId::SpectralScaleFullLinear
+            | ActionId::ViewSpectralToggle
+            | ActionId::ChannelsLayered
+            | ActionId::ChannelsStacked
+            | ActionId::RepeatLastDialog
+            | ActionId::MeterInputToggle
+            | ActionId::MeterInputArm
+            | ActionId::MicCheck
+            | ActionId::RepeatLast
+            | ActionId::StatsShow
+            | ActionId::StatsGotoPeak
+            | ActionId::StatsNextClip
+            | ActionId::StatsPrevClip
+            | ActionId::EpisodeCheck
+            | ActionId::CheckNext
+            | ActionId::CheckPrev
+            | ActionId::TranscriptRun
+            | ActionId::TranscriptFind
+            | ActionId::TranscriptFindNext
+            | ActionId::TranscriptFindPrev
+            | ActionId::TranscriptExportText
+            | ActionId::TranscriptExportSrt
+            | ActionId::ToggleMatchPanel
+            | ActionId::WindowMaximizePanel
+            | ActionId::ZeroInward
+            | ActionId::ZeroOutward
+            | ActionId::ZeroLeftToLeft
+            | ActionId::ZeroLeftToRight
+            | ActionId::ZeroRightToLeft
+            | ActionId::ZeroRightToRight
+    )
+}
