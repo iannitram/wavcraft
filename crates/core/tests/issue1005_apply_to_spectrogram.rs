@@ -6,9 +6,10 @@ use wavcraft_core::settings::{Settings, SpecWindow};
 
 /// The source of `Settings::apply_to_spectrogram`: its doc comment lines, then its body lines.
 fn apply_to_spectrogram_source() -> (String, String) {
-    let src = include_str!("../src/settings/schema/model.rs");
+    let src = include_str!("../src/settings/schema/model/accessors.rs");
     let lines: Vec<&str> = src.lines().collect();
-    let at = lines.iter().position(|l| l.contains("pub fn apply_to_spectrogram")).expect("apply_to_spectrogram is in settings/schema/model.rs");
+    let at =
+        lines.iter().position(|l| l.contains("pub fn apply_to_spectrogram")).expect("apply_to_spectrogram is in settings/schema/model/accessors.rs");
     let mut start = at;
     while start > 0 && lines[start - 1].trim_start().starts_with("///") {
         start -= 1;

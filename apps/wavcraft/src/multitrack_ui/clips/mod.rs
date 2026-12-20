@@ -4,6 +4,8 @@ mod drag;
 mod lane;
 mod paint;
 mod peaks;
+#[cfg(test)]
+mod unit_tests;
 
 pub(super) use lane::LaneClipCtx;
 pub(super) use peaks::SourcePeaks;
