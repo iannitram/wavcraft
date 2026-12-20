@@ -1,4 +1,10 @@
+//! Keyboard shortcut chord representation, formatting, and parsing.
+
 use std::fmt;
+
+use keys::{KEY_ALIASES, KEY_NAMES};
+
+mod keys;
 
 /// A key with its modifiers. `key` is egui's key name (`"Z"`, `"Delete"`, `"ArrowUp"`); `cmd` is
 /// Command on a Mac and Ctrl elsewhere.
@@ -10,128 +16,40 @@ pub struct Shortcut {
     pub key: &'static str,
 }
 
+/// Builds a shortcut with no modifiers.
 pub(super) const fn key(key: &'static str) -> Shortcut {
     Shortcut { cmd: false, shift: false, alt: false, key }
 }
+
+/// Builds a shortcut with the platform command modifier.
 pub(super) const fn cmd(key: &'static str) -> Shortcut {
     Shortcut { cmd: true, shift: false, alt: false, key }
 }
+
+/// Builds a shortcut with the command and shift modifiers.
 pub(super) const fn cmd_shift(key: &'static str) -> Shortcut {
     Shortcut { cmd: true, shift: true, alt: false, key }
 }
+
+/// Builds a shortcut with the command and alt modifiers.
 pub(super) const fn cmd_alt(key: &'static str) -> Shortcut {
     Shortcut { cmd: true, shift: false, alt: true, key }
 }
+
+/// Builds a shortcut with the alt and shift modifiers.
 pub(super) const fn alt_shift(key: &'static str) -> Shortcut {
     Shortcut { cmd: false, shift: true, alt: true, key }
 }
+
+/// Builds a shortcut with the shift modifier.
 pub(super) const fn shift(key: &'static str) -> Shortcut {
     Shortcut { cmd: false, shift: true, alt: false, key }
 }
+
+/// Builds a shortcut with the alt modifier.
 pub(super) const fn alt(key: &'static str) -> Shortcut {
     Shortcut { cmd: false, shift: false, alt: true, key }
 }
-
-/// Every key name a chord may use (egui's `Key::name`), for parsing text into a chord.
-const KEY_NAMES: &[&str] = &[
-    "A",
-    "B",
-    "C",
-    "D",
-    "E",
-    "F",
-    "G",
-    "H",
-    "I",
-    "J",
-    "K",
-    "L",
-    "M",
-    "N",
-    "O",
-    "P",
-    "Q",
-    "R",
-    "S",
-    "T",
-    "U",
-    "V",
-    "W",
-    "X",
-    "Y",
-    "Z",
-    "0",
-    "1",
-    "2",
-    "3",
-    "4",
-    "5",
-    "6",
-    "7",
-    "8",
-    "9",
-    "F1",
-    "F2",
-    "F3",
-    "F4",
-    "F5",
-    "F6",
-    "F7",
-    "F8",
-    "F9",
-    "F10",
-    "F11",
-    "F12",
-    "Space",
-    "Enter",
-    "Tab",
-    "Escape",
-    "Delete",
-    "Backspace",
-    "Home",
-    "End",
-    "PageUp",
-    "PageDown",
-    "ArrowUp",
-    "ArrowDown",
-    "ArrowLeft",
-    "ArrowRight",
-    "Equals",
-    "Minus",
-    "Plus",
-    "Backslash",
-    "Comma",
-    "Period",
-    "Slash",
-    "Semicolon",
-    "Backtick",
-    "OpenBracket",
-    "CloseBracket",
-];
-
-/// Typed-out spellings of keys: the symbol, or a shorter word.
-const KEY_ALIASES: &[(&str, &str)] = &[
-    ("=", "Equals"),
-    ("-", "Minus"),
-    ("+", "Plus"),
-    ("\\", "Backslash"),
-    (",", "Comma"),
-    (".", "Period"),
-    ("/", "Slash"),
-    (";", "Semicolon"),
-    ("`", "Backtick"),
-    ("[", "OpenBracket"),
-    ("]", "CloseBracket"),
-    ("up", "ArrowUp"),
-    ("down", "ArrowDown"),
-    ("left", "ArrowLeft"),
-    ("right", "ArrowRight"),
-    ("del", "Delete"),
-    ("esc", "Escape"),
-    ("return", "Enter"),
-    ("pgup", "PageUp"),
-    ("pgdn", "PageDown"),
-];
 
 impl Shortcut {
     /// How a menu shows it: `⌘⇧Z` on a Mac, `Ctrl+Shift+Z` elsewhere.

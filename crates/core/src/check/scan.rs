@@ -1,3 +1,5 @@
+//! Episode Check scan orchestrator: runs clipping, true-peak, dead-air, DC, hum, plosive, and drift passes.
+
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -6,7 +8,12 @@ use crate::document::StoreChannel;
 use crate::spectrogram::Samples;
 
 use super::true_peak::{HALF_TAPS, kernel, local_excess_db, true_peak_at, true_peak_db_range};
-use super::{CHUNK_FRAMES, Config, Finding, Kind, MAX_FINDINGS, Report, Severity, dc, drift, hum, plosive};
+use super::{CHUNK_FRAMES, Config, Kind, Report, dc, drift, hum, plosive};
+
+mod support;
+
+use support::{Carry, clip_finding, dead_air_finding, true_peak_finding};
+pub(super) use support::{Sink, Ticker, db, read_padded};
 
 /// Scan `channels` (all the same length; the shortest one counts) for every detector.
 pub fn scan(channels: &[&dyn Samples], cfg: &Config) -> Report {
@@ -112,7 +119,7 @@ pub fn scan_with(channels: &[&dyn Samples], cfg: &Config, cancel: &AtomicBool, p
     }
     // Each channel's DC, hum and plosive passes and the drift pass read the file once each.
     let total = len.saturating_mul(3 * channels.len() as u64 + 1);
-    let mut tick = Ticker { cancel, progress, done: 0, total };
+    let mut tick = Ticker::new(cancel, progress, total);
     for (c, src) in channels.iter().enumerate() {
         dc::dc_pass(*src, c, cfg, &mut sink, &mut tick)?;
         hum::hum_pass(*src, c, cfg, &mut sink, &mut tick)?;
@@ -122,7 +129,7 @@ pub fn scan_with(channels: &[&dyn Samples], cfg: &Config, cancel: &AtomicBool, p
     if cancel.load(Ordering::Relaxed) {
         return None;
     }
-    (tick.progress)(1.0);
+    tick.finish();
 
     sink.findings.sort_by_key(|f| (f.start, f.channel));
     Some(Report { findings: sink.findings, truncated: sink.truncated })
@@ -141,80 +148,4 @@ pub fn scan_doc(state: &DocState, cancel: &AtomicBool, progress: &mut dyn FnMut(
         return Err(e);
     }
     Ok(report)
-}
-
-/// Progress through the passes after the main loop: 0.5 to 1.0 by frames read, with the cancel
-/// flag checked at each step.
-pub(super) struct Ticker<'a> {
-    cancel: &'a AtomicBool,
-    progress: &'a mut dyn FnMut(f64),
-    done: u64,
-    total: u64,
-}
-
-impl Ticker<'_> {
-    /// `frames` more of the passes' work is done. `None` when the scan is cancelled (and then
-    /// nothing is reported).
-    pub(super) fn step(&mut self, frames: u64) -> Option<()> {
-        if self.cancel.load(Ordering::Relaxed) {
-            return None;
-        }
-        self.done = self.done.saturating_add(frames).min(self.total);
-        let part = if self.total == 0 { 1.0 } else { self.done as f64 / self.total as f64 };
-        (self.progress)(0.5 + 0.5 * part);
-        Some(())
-    }
-}
-
-/// Findings kept so far, and whether any were dropped past [`MAX_FINDINGS`].
-#[derive(Default)]
-pub(super) struct Sink {
-    findings: Vec<Finding>,
-    truncated: bool,
-}
-
-impl Sink {
-    pub(super) fn push(&mut self, finding: Finding) {
-        if self.findings.len() >= MAX_FINDINGS {
-            self.truncated = true;
-        } else {
-            self.findings.push(finding);
-        }
-    }
-}
-
-/// One channel's open runs, carried from chunk to chunk: clipped (first frame, length, largest
-/// magnitude) and over-ceiling (first and last over frame, highest peak).
-#[derive(Default)]
-struct Carry {
-    clip: Option<(u64, u64, f32)>,
-    tp: Option<(u64, u64, f32)>,
-}
-
-fn clip_finding(channel: usize, start: u64, end: u64, top: f32) -> Finding {
-    Finding { kind: Kind::Clipping, severity: Severity::Error, channel: Some(channel), start, end, value: f64::from(top), excess_db: 0.0 }
-}
-
-fn true_peak_finding(channel: usize, start: u64, end: u64, top: f32) -> Finding {
-    Finding { kind: Kind::TruePeak, severity: Severity::Error, channel: Some(channel), start, end, value: db(f64::from(top)), excess_db: 0.0 }
-}
-
-fn dead_air_finding(start: u64, end: u64, top: f32) -> Finding {
-    Finding { kind: Kind::DeadAir, severity: Severity::Warning, channel: None, start, end, value: db(f64::from(top)), excess_db: 0.0 }
-}
-
-pub(super) fn db(x: f64) -> f64 {
-    if x <= 0.0 { f64::NEG_INFINITY } else { 20.0 * x.log10() }
-}
-
-/// Fill `out` with `src` from `start`, which may be negative or run past the end. Outside the
-/// source the samples are silence.
-pub(super) fn read_padded(src: &dyn Samples, start: i64, out: &mut [f32]) {
-    out.fill(0.0);
-    let lo = start.max(0);
-    let hi = (start + out.len() as i64).min(src.len() as i64);
-    if hi > lo {
-        let at = (lo - start) as usize;
-        src.read(lo as usize, &mut out[at..at + (hi - lo) as usize]);
-    }
 }
