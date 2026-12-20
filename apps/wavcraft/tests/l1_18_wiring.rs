@@ -4,8 +4,12 @@
 
 const APP_MANIFEST: &str = include_str!("../Cargo.toml");
 const CHECK_WORKFLOW: &str = include_str!("../../../.github/workflows/check.yml");
-const TRANSCRIPT_RUN: [&str; 3] =
-    [include_str!("../src/transcript_run/mod.rs"), include_str!("../src/transcript_run/engine.rs"), include_str!("../src/transcript_run/worker.rs")];
+const TRANSCRIPT_RUN: [&str; 4] = [
+    include_str!("../src/transcript_run/mod.rs"),
+    include_str!("../src/transcript_run/engine.rs"),
+    include_str!("../src/transcript_run/worker/mod.rs"),
+    include_str!("../src/transcript_run/worker/download.rs"),
+];
 
 /// The trimmed manifest line whose key is `prefix` (the first one).
 fn manifest_line(prefix: &str) -> Option<&'static str> {
