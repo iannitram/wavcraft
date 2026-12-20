@@ -10,8 +10,7 @@ fn default_params_are_valid() {
 
 #[test]
 fn check_rejects_invalid_params() {
-    let mut p = SilenceParams::default();
-    p.threshold_db = 0.0;
+    let mut p = SilenceParams { threshold_db: 0.0, ..SilenceParams::default() };
     assert!(p.check().is_ok());
 
     for bad in [0.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
