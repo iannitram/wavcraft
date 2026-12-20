@@ -1,21 +1,9 @@
-//! The shared STFT analysis / overlap-add resynthesis engine (B011). One Hann window at 50 % or
-//! 75 % overlap, a configurable FFT size, and a stateless chunk interface: the frame grid is
-//! fixed to a caller-chosen origin in document frames, so any chunk of the output depends only on
-//! the input within one FFT length of it. A caller that streams a document in chunks (a
-//! [`crate::effects::Run`] that reads its own context, see [`read_padded`]) therefore gets exactly the output a single pass
-//! over the whole range would give, with the overlap correct across every chunk boundary.
-//!
-//! Resynthesis windows again with the same Hann window and divides by the exact overlap sum of
-//! the squared window, so an unmodified spectrum reproduces the input to float rounding.
-//! Used by noise reduction; FFT Filter, Sound Remover and the other spectral tools build on it.
+//! Core STFT Hann-window analysis and overlap-add resynthesis engine.
 
-use std::io;
 use std::sync::Arc;
 
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
-
-use crate::doc::DocState;
 
 /// Smallest and largest FFT length accepted.
 pub const MIN_FFT: usize = 64;
@@ -47,7 +35,7 @@ pub struct Stft {
 }
 
 impl Stft {
-    /// A plan with FFT length `n` (a power of two) and `overlap` percent (50 or 75).
+    /// A plan with FFT length `n` (a power of two in `MIN_FFT..=MAX_FFT`) and `overlap_percent` (50 or 75).
     pub fn new(n: usize, overlap_percent: u32) -> Result<Stft, String> {
         if !n.is_power_of_two() || !(MIN_FFT..=MAX_FFT).contains(&n) {
             return Err(format!("FFT size {n} is not a power of two from {MIN_FFT} to {MAX_FFT}"));
@@ -68,22 +56,26 @@ impl Stft {
         Ok(Stft { n, hop, window, norm, fwd: planner.plan_fft_forward(n), inv: planner.plan_fft_inverse(n) })
     }
 
-    /// FFT length.
+    /// FFT length in frames.
     pub fn size(&self) -> usize {
         self.n
     }
+
     /// Frames between successive FFT frames.
     pub fn hop(&self) -> usize {
         self.hop
     }
-    /// Spectrum length: `size / 2 + 1`.
+
+    /// Spectrum length in bins: `size / 2 + 1`.
     pub fn bins(&self) -> usize {
         self.n / 2 + 1
     }
+
     /// The analysis window (Hann).
     pub fn window(&self) -> &[f32] {
         &self.window
     }
+
     /// The sum of the squared window: the power gain a noise-like signal sees in one bin.
     pub fn window_energy(&self) -> f32 {
         self.window.iter().map(|w| w * w).sum()
@@ -155,66 +147,4 @@ impl Stft {
             *o /= self.norm[(out_abs + i as i64 - grid).rem_euclid(hop) as usize];
         }
     }
-}
-
-/// The untouched audio plus only the masked part of what a process changed: the short-time
-/// spectrum of `processed - untouched`, scaled bin by bin by `mask`, is added back to `untouched`.
-///
-/// `first_frame` is the document frame of `untouched[0]`. `mask(frame, hz)` takes a document
-/// frame and a frequency in Hz and returns 0 to 1 (a value that is not a number counts as 0).
-/// It is read at the middle of each STFT frame, so a mask edge is as sharp as one frame is long.
-/// Where the mask is 0 the output is the untouched input. Offline only: it allocates.
-///
-/// Returns an error if the slices differ in length or `rate` is 0.
-pub fn blend_in_band<M>(stft: &Stft, untouched: &[f32], processed: &[f32], first_frame: i64, rate: u32, mask: M) -> Result<Vec<f32>, String>
-where
-    M: Fn(usize, f32) -> f32,
-{
-    if untouched.len() != processed.len() {
-        return Err(format!("untouched has {} samples but processed has {}", untouched.len(), processed.len()));
-    }
-    if rate == 0 {
-        return Err("sample rate is 0".to_string());
-    }
-    if untouched.is_empty() {
-        return Ok(Vec::new());
-    }
-    let diff: Vec<f32> = processed.iter().zip(untouched).map(|(p, u)| p - u).collect();
-    let mut out = vec![0.0f32; untouched.len()];
-    let (n, hop) = (stft.size() as i64, stft.hop() as i64);
-    let first_start = first_frame - (n - hop);
-    let mut i: i64 = 0;
-    let at = Placement { input_abs: first_frame, out_abs: first_frame, grid: first_frame, warmup: 0 };
-    stft.process(&diff, &mut out, at, |spec| {
-        let centre = first_start.saturating_add(i.saturating_mul(hop)).saturating_add(n / 2).max(0);
-        let centre = usize::try_from(centre).unwrap_or(0);
-        i += 1;
-        for (b, s) in spec.iter_mut().enumerate() {
-            let hz = b as f32 * rate as f32 / n as f32;
-            let m = mask(centre, hz);
-            let m = if m.is_finite() { m.clamp(0.0, 1.0) } else { 0.0 };
-            *s *= m;
-        }
-    });
-    for (o, u) in out.iter_mut().zip(untouched) {
-        *o += u;
-    }
-    Ok(out)
-}
-
-/// `len` frames of channel `channel` starting at document frame `from` (which may be negative);
-/// frames before the start or past the end of the document read as silence. A run uses it to
-/// fetch the audio around a chunk.
-pub fn read_padded(doc: &DocState, channel: usize, from: i64, len: usize) -> io::Result<Vec<f32>> {
-    let mut out = vec![0.0f32; len];
-    let doc_len = i64::try_from(doc.len_frames()).unwrap_or(i64::MAX);
-    let (a, b) = (from.max(0), (from + len as i64).min(doc_len));
-    if a < b {
-        let dst = &mut out[(a - from) as usize..(b - from) as usize];
-        let got = doc.read(channel, a as u64, dst)?;
-        if got != dst.len() {
-            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "document shorter than its length"));
-        }
-    }
-    Ok(out)
 }
