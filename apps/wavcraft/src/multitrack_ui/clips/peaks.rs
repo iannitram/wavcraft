@@ -14,11 +14,11 @@ fn brighten_wave(c: egui::Color32) -> egui::Color32 {
 
 /// Cached min/max amplitude peaks per channel for one loaded clip source, for fast clip waveform drawing.
 pub(in crate::multitrack_ui) struct SourcePeaks {
-    channels: usize,
-    frames: usize,
-    sample_rate: u32,
-    bins_per_sec: f32,
-    peaks: Vec<Vec<(f32, f32)>>,
+    pub(super) channels: usize,
+    pub(super) frames: usize,
+    pub(super) sample_rate: u32,
+    pub(super) bins_per_sec: f32,
+    pub(super) peaks: Vec<Vec<(f32, f32)>>,
 }
 
 impl SourcePeaks {
@@ -45,6 +45,17 @@ impl SourcePeaks {
     }
 }
 
+/// The linear amplitude scale for a clip's gain in dB. A non-finite gain falls back to unity so a
+/// corrupt or truncated value cannot turn the waveform geometry into NaN.
+pub(super) fn clip_gain_scale(gain_db: f32) -> f32 {
+    if !gain_db.is_finite() {
+        return 1.0;
+    }
+    10.0f32.powf(gain_db / 20.0).clamp(0.0, 8.0)
+}
+
+/// Draw one clip's waveform. Returns early when the body is too small, the clip has no peaks, or
+/// the clip length is not positive.
 pub(super) fn draw_clip_waveform(
     p: &egui::Painter,
     body: Rect,
@@ -59,7 +70,7 @@ pub(super) fn draw_clip_waveform(
     }
     let ch_count = peaks.peaks.len().min(2);
     let lane_h = body.height() / ch_count as f32;
-    let gain = 10.0f32.powf(gain_db / 20.0).clamp(0.0, 8.0);
+    let gain = clip_gain_scale(gain_db);
     let rate = f64::from(peaks.sample_rate.max(1));
     let start_sec = (offset_samples.max(0) as f64) / rate;
     let dur_sec = (length_samples as f64) / rate;

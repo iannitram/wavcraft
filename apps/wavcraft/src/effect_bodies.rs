@@ -41,9 +41,46 @@ pub struct BodyState {
     pub dynproc_tab: usize,
 }
 
-/// Draw the body for `effect_id`: a custom one where Audition's layout is known, else the
-/// Audition-styled generic one.
+/// Minimum `values.len()` required by each bespoke effect handler before dispatching away from
+/// [`generic`].
+fn bespoke_min_len(effect_id: &str) -> Option<usize> {
+    Some(match effect_id {
+        "amplify" => 3,
+        "channel_mixer" => 4,
+        "deesser" => 6,
+        "graphic_eq" => GEQ_MASTER + 1,
+        "pitch_shift" => 2,
+        "notch" => notch::FIX_GAIN_DB + 1,
+        "delay" => 6,
+        "speech_leveler" => wavcraft_core::effects::speech_leveler::GATE_OFFSET + 1,
+        "dynamics" => wavcraft_core::effects::dynamics::LIMIT_RELEASE + 1,
+        "echo" => wavcraft_core::effects::echo::BOUNCE + 1,
+        "analog_delay" => wavcraft_core::effects::analog_delay::SPREAD + 1,
+        "chorus" => wavcraft_core::effects::modulation::chorus::WET + 1,
+        "flanger" => wavcraft_core::effects::modulation::flanger::MIX + 1,
+        "phaser" => wavcraft_core::effects::modulation::phaser::GAIN + 1,
+        "guitar_suite" => wavcraft_core::effects::guitar_suite::MIX + 1,
+        "chorus_flanger" => wavcraft_core::effects::chorus_flanger::TRANSIENCE + 1,
+        "hard_limiter" => wavcraft_core::effects::compressors::limiter::LINK + 1,
+        "single_band_compressor" | "tube_compressor" => wavcraft_core::effects::compressors::comp::GAIN + 1,
+        "multiband_compressor" => wavcraft_core::effects::compressors::multiband::LINK_BANDS + 1,
+        "dynamics_processing" => wavcraft_core::effects::compressors::dynproc::HIGH_CUT + 1,
+        "stereo_expander" => wavcraft_core::effects::stereo_expander::EXPAND + 1,
+        "graphic_phase_shifter" => {
+            wavcraft_core::effects::graphic_phase_shifter::POINTS + 2 * wavcraft_core::effects::graphic_phase_shifter::MAX_POINTS
+        }
+        "scientific_filter" => wavcraft_core::effects::scientific_filter::HIGH_WIDTH + 1,
+        _ => return None,
+    })
+}
+
+/// Draw the body for `effect_id`: a custom one where Audition's layout is known and `values`
+/// holds enough parameters for that layout, else the Audition-styled generic one.
 pub fn body(ui: &mut Ui, effect_id: &str, descs: &[ParamDesc], values: &mut [f64], state: &mut BodyState, channels: usize) {
+    if bespoke_min_len(effect_id).is_some_and(|required_len| values.len() < required_len) {
+        generic(ui, descs, values);
+        return;
+    }
     match effect_id {
         "amplify" => amplify(ui, values, channels),
         "channel_mixer" => channel_mixer(ui, values, state),
@@ -353,7 +390,8 @@ fn choice_menu(ui: &mut Ui, id: &str, v: &mut f64, choices: &[&str]) {
 }
 
 /// A response graph: the frequency grid, a dB scale from `top` to `bottom` and the curve
-/// `db_at(hz)`.
+/// `db_at(hz)`. Returns early without dividing by zero or looping when the dB span, step, or
+/// plot width is degenerate.
 fn response_graph(ui: &mut Ui, top: f64, bottom: f64, step: f64, db_at: impl Fn(f64) -> f64) -> (Rect, egui::Response) {
     let pal = theme::pal();
     let m = theme::metrics();
@@ -361,6 +399,9 @@ fn response_graph(ui: &mut Ui, top: f64, bottom: f64, step: f64, db_at: impl Fn(
     let plot = Rect::from_min_max(rect.min + vec2(m.space_s, m.space_s), rect.max - vec2(m.nav_height, m.control_height));
     let painter = ui.painter_at(rect);
     painter.rect_filled(plot, 0.0, pal.black);
+    if !top.is_finite() || !bottom.is_finite() || (top - bottom).abs() < 1e-9 || step <= 0.0 || !step.is_finite() || plot.width() <= 0.0 {
+        return (plot, resp);
+    }
     freq_grid(&painter, plot);
     let y_at = |db: f64| plot.top() + plot.height() * ((top - db) / (top - bottom)).clamp(0.0, 1.0) as f32;
     let mut db = top;
@@ -821,6 +862,9 @@ fn chorus_flanger(ui: &mut Ui, v: &mut [f64]) {
 /// Audition's Normalize dialog (a process effect: no presets, no preview): Normalize To with %
 /// or dB, Normalize All Channels Equally and DC Bias Adjust.
 pub fn normalize(ui: &mut Ui, v: &mut [f64]) {
+    if v.len() < 5 {
+        return;
+    }
     let pal = theme::pal();
     ui.horizontal(|ui| {
         let mut on = true;
@@ -1281,5 +1325,71 @@ mod tests {
     fn titles_follow_audition() {
         assert_eq!(audition_title("graphic_eq", "Graphic EQ", &[1.0]), "Graphic Equalizer (20 Bands)");
         assert_eq!(audition_title("amplify", "Amplify", &[]), "Amplify");
+    }
+
+    #[test]
+    fn short_values_fall_back_to_generic_without_panicking() {
+        const BESPOKE_IDS: [&str; 24] = [
+            "amplify",
+            "channel_mixer",
+            "deesser",
+            "graphic_eq",
+            "pitch_shift",
+            "notch",
+            "delay",
+            "speech_leveler",
+            "dynamics",
+            "echo",
+            "analog_delay",
+            "chorus",
+            "flanger",
+            "phaser",
+            "guitar_suite",
+            "chorus_flanger",
+            "hard_limiter",
+            "single_band_compressor",
+            "tube_compressor",
+            "multiband_compressor",
+            "dynamics_processing",
+            "stereo_expander",
+            "graphic_phase_shifter",
+            "scientific_filter",
+        ];
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for id in BESPOKE_IDS {
+                let required = bespoke_min_len(id).expect("every bespoke effect declares a minimum length");
+                assert!(required > 0, "{id} requires at least one parameter");
+                let mut state = BodyState { mixer_tab: 1, dynproc_tab: 1 };
+                body(ui, id, &[], &mut [], &mut state, 2);
+                let mut short = vec![0.0; required - 1];
+                body(ui, id, &[], &mut short, &mut state, 2);
+            }
+            normalize(ui, &mut []);
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn response_graph_returns_early_on_degenerate_inputs() {
+        let ctx = egui::Context::default();
+        let calls = std::cell::Cell::new(0usize);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for (top, bottom, step) in [
+                (0.0, 0.0, 5.0),
+                (10.0, -10.0, 0.0),
+                (10.0, -10.0, -5.0),
+                (10.0, -10.0, f64::NAN),
+                (10.0, -10.0, f64::INFINITY),
+                (f64::NAN, -10.0, 5.0),
+            ] {
+                response_graph(ui, top, bottom, step, |_| {
+                    calls.set(calls.get() + 1);
+                    0.0
+                });
+            }
+        });
+        output.textures_delta.clear();
+        assert_eq!(calls.get(), 0, "degenerate response_graph inputs must return before sampling the curve");
     }
 }
