@@ -15,10 +15,9 @@ wavcraft-automation = { path = "crates/automation" }
 # Self-logging (SELF-LOGGING.md), the same crates the Craft forks carry, copied from PhotoCraft `ours`.
 craft-log = { path = "crates/craft-log" }
 
-# 2026-11-12 (#1277): the family is now on the backport tag wavcraft-pin/e3c5c67-true-peak, e3c5c67 plus d293336's
-# meter.rs true-peak fix (soundcraft-dsp's true_peak_run dropped a sample at chunk seams); version unchanged.
-# SoundCraft's engine crates, ALL pinned to one commit of our fork since 2026-10-26 (bumped to e3c5c67, soundcraft main,
-# on 2026-11-01 for `Vst3Plugin::reactivate()` and its `cpal` 0.18): first 274f788, the
+# Pinned to 1435fd28 (superseding the earlier 2026-11-12 #1277 true-peak backport of e3c5c67 plus d293336's
+# meter.rs true-peak fix). SoundCraft's engine crates are ALL pinned to one commit of our fork since 2026-10-26
+# (first 274f788, then e3c5c67 on 2026-11-01 for `Vst3Plugin::reactivate()` and its `cpal` 0.18, now 1435fd28): the
 # head of `feat/streamed-readahead` (upstream v0.5.0 plus our merged fixes: long-file handling,
 # parallel WAV/AIFF decode, the session model, the disk-backed `SampleSource` trait, the mix
 # engine's `ReadAheadSource`). Every soundcraft-* line below names the same rev so the family
