@@ -7,52 +7,24 @@
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod fmt;
 #[path = "../wavcraft-bench/memory.rs"]
 mod memory;
+mod random_phase;
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use wavcraft_core::History;
 use wavcraft_core::doc::edit::{self, ChannelMask, Crossfades, PasteAt};
 use wavcraft_core::io::{OpenOptions, open};
 use wavcraft_core::store::StoreOptions;
-use wavcraft_core::{DocState, History};
-use wavcraft_testkit::{DEFAULT_SEED, RandomEdit, Rng, content_hash, random_edit};
+use wavcraft_testkit::content_hash;
 
-fn gb(bytes: Option<u64>) -> String {
-    bytes.map_or_else(|| "n/a".to_string(), |b| format!("{:.3} GB", b as f64 / 1e9))
-}
+use self::fmt::{fail, gain, gb, mb, ms, now_bytes, parse_args};
 
-fn mb(bytes: i128) -> String {
-    format!("{:.1} MB", bytes as f64 / 1e6)
-}
-
-fn ms(d: Duration) -> String {
-    format!("{:.3} ms", d.as_secs_f64() * 1e3)
-}
-
-fn fail(why: &str) -> ExitCode {
-    eprintln!("wavcraft-edit-bench: {why}");
-    ExitCode::FAILURE
-}
-
-fn now_bytes() -> i128 {
-    i128::from(memory::read().now.unwrap_or(0))
-}
-
-fn gain(doc: &DocState, range: std::ops::Range<u64>, g: f32) -> Result<edit::Edit, edit::EditError> {
-    edit::replace_range(doc, range, ChannelMask::ALL, "Amplify", Crossfades::default(), &AtomicBool::new(false), |_, i, o| {
-        for (a, b) in i.iter().zip(o.iter_mut()) {
-            for (x, y) in a.iter().zip(b.iter_mut()) {
-                *y = x * g;
-            }
-        }
-        Ok(())
-    })
-}
-
+/// Binary entry point: runs the benchmark and exits non-zero on error.
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -60,28 +32,19 @@ fn main() -> ExitCode {
     }
 }
 
+/// Run the cut/paste, `replace_range`, random-edit, and undo-all verification phases.
 fn run() -> Result<(), String> {
-    let mut args = std::env::args_os().skip(1);
-    let (mut path, mut cache_mb, mut sessions, mut edits) = (None, 512u64, None, 200usize);
-    while let Some(a) = args.next() {
-        match a.to_str() {
-            Some("--cache-mb") => cache_mb = args.next().and_then(|v| v.to_str().and_then(|v| v.parse().ok())).ok_or("--cache-mb needs a number")?,
-            Some("--edits") => edits = args.next().and_then(|v| v.to_str().and_then(|v| v.parse().ok())).ok_or("--edits needs a number")?,
-            Some("--sessions") => sessions = args.next().map(PathBuf::from),
-            _ => path = Some(PathBuf::from(a)),
-        }
-    }
-    let path = path.ok_or("usage: wavcraft-edit-bench FILE [--cache-mb N] [--sessions DIR] [--edits N]")?;
+    let cfg = parse_args()?;
     let total = Instant::now();
     let rest = memory::read();
-    println!("file: {}; block cache {cache_mb} MB; working set at rest: {}", path.display(), gb(rest.now));
+    println!("file: {}; block cache {} MB; working set at rest: {}", cfg.path.display(), cfg.cache_mb, gb(rest.now));
     let opts = OpenOptions {
-        sessions_root: sessions,
-        store: StoreOptions { cache_bytes: cache_mb << 20, ..StoreOptions::default() },
+        sessions_root: cfg.sessions,
+        store: StoreOptions { cache_bytes: cfg.cache_mb << 20, ..StoreOptions::default() },
         ..OpenOptions::default()
     };
     let t = Instant::now();
-    let doc = open(&path, &opts, &mut |_| {}, &AtomicBool::new(false)).map_err(|e| e.to_string())?;
+    let doc = open(&cfg.path, &opts, &mut |_| {}, &AtomicBool::new(false)).map_err(|e| e.to_string())?;
     let store = doc.store().clone();
     store.flush().map_err(|e| e.to_string())?;
     let (len, rate) = (doc.len_frames(), u64::from(doc.sample_rate()));
@@ -149,81 +112,5 @@ fn run() -> Result<(), String> {
         h.undo().ok_or("undo")?;
     }
 
-    // Random edits, as test 10.
-    let mut rng = Rng::new(DEFAULT_SEED, "task-04-long");
-    let mut clipboard = None;
-    let mut done: Vec<RandomEdit> = Vec::new();
-    let t = Instant::now();
-    for _ in 0..edits {
-        done.push(random_edit(&mut h, &mut rng, Crossfades::default(), 60 * rate, &mut clipboard).map_err(|e| e.to_string())?);
-    }
-    println!("{edits} random edits: {:.2} s", t.elapsed().as_secs_f64());
-    if !done.is_empty() {
-        let mut by: std::collections::BTreeMap<&str, Vec<Duration>> = std::collections::BTreeMap::new();
-        for e in &done {
-            by.entry(e.label.as_str()).or_default().push(e.edit);
-        }
-        for (label, mut times) in by {
-            times.sort();
-            println!(
-                "  {label:>14}: {:3}, median {}, slowest {}",
-                times.len(),
-                ms(times[times.len() / 2]),
-                ms(*times.last().unwrap_or(&Duration::ZERO))
-            );
-        }
-        let mut push: Vec<Duration> = done.iter().map(|e| e.push).collect();
-        push.sort();
-        let last = done.last().map(|e| (e.behind, e.push));
-        println!(
-            "  push: median {}, slowest {}; last push ({:?} steps behind): {:?}",
-            ms(push[push.len() / 2]),
-            ms(*push.last().unwrap_or(&Duration::ZERO)),
-            last.map(|l| l.0),
-            last.map(|l| ms(l.1))
-        );
-        if let Some((i, e)) = done.iter().enumerate().max_by_key(|(_, e)| e.push) {
-            println!("  slowest push: edit {i} ({}, {} steps behind)", e.label, e.behind);
-        }
-    } else {
-        println!("  no edits run");
-    }
-    // One more push, timed on its own, with every step behind it.
-    let behind = h.cursor();
-    let now_len = h.current().len_frames();
-    println!("  document now {now_len} frames, {} pieces per channel", h.current().piece_count(0));
-    let ed = edit::delete(h.current(), now_len / 3..now_len / 3 + rate, ChannelMask::ALL, Crossfades::default()).map_err(|e| e.to_string())?;
-    let t = Instant::now();
-    let dropped = h.push_edit(ed);
-    println!("  push of a 1 s Delete with {behind} steps behind it: {} ({dropped} dropped)", ms(t.elapsed()));
-    h.undo().ok_or("undo")?;
-    store.flush().map_err(|e| e.to_string())?;
-    let m = memory::read();
-    println!(
-        "after {edits} edits, history kept ({} steps, {} dropped): working set {}, peak {}; store on disk {}, live {}, history holds {} beyond the current state",
-        h.steps().len(),
-        h.dropped_total(),
-        gb(m.now),
-        gb(m.peak),
-        gb(Some(store.bytes_on_disk())),
-        gb(Some(store.bytes_live())),
-        gb(Some(h.held_bytes()))
-    );
-    let t = Instant::now();
-    let mut slowest = Duration::ZERO;
-    loop {
-        let u = Instant::now();
-        if h.undo().is_none() {
-            break;
-        }
-        slowest = slowest.max(u.elapsed());
-    }
-    println!("undo all: {}, slowest {}", ms(t.elapsed()), ms(slowest));
-    let got = content_hash(h.current()).map_err(|e| e.to_string())?;
-    println!("bit-identical to the opened file after undo all: {}", got == want);
-    println!("total: {:.1} s", total.elapsed().as_secs_f64());
-    if got != want {
-        return Err("undo all is not bit-identical".into());
-    }
-    Ok(())
+    random_phase::run_random_phase(&mut h, &store, rate, cfg.edits, want, total)
 }
