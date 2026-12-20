@@ -6,32 +6,36 @@
 //! These run on the headless window with the silent output: each test re-runs itself in a child
 //! process with `WAVCRAFT_NO_AUDIO=1`, as b2_1_spectral_toggle_tests.rs does, so nothing plays
 //! through a real device and `playing=` is reliable.
+
+#[path = "k3_4_check_nav_tests/cases.rs"]
+mod cases;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use super::*;
+pub(super) use super::*;
 
 const RATE: u32 = 48_000;
 /// 12 s at 48 kHz.
 const FRAMES: u32 = 12 * RATE;
 /// The four rows `CHECK list` gives for the test file: a Clipping and a True peak row per clip.
 const ROWS: &str = "OK rows=4 0,Clipping,144000,153600;1,True peak,144000,153600;2,Clipping,432000,441600;3,True peak,432000,441600";
-const CLIP_1: &str = "144000-153600";
-const CLIP_2: &str = "432000-441600";
+pub(super) const CLIP_1: &str = "144000-153600";
+pub(super) const CLIP_2: &str = "432000-441600";
 
-/// True when this is the parent run: it ran `name` in a child with the silent output, and the
-/// caller returns.
-fn ran_in_silent_child(name: &str) -> bool {
+/// True when this is the parent run: it ran `child_mod::name` in a child with the silent output,
+/// and the caller returns.
+pub(super) fn ran_in_silent_child(child_mod: &str, name: &str) -> bool {
     if std::env::var_os("WAVCRAFT_NO_AUDIO").as_deref() == Some(std::ffi::OsStr::new("1")) {
         return false;
     }
     let status = Command::new(std::env::current_exe().expect("the test executable"))
-        .args(["--exact", &format!("app::k3_4_check_nav_tests::{name}"), "--nocapture"])
+        .args(["--exact", &format!("app::k3_4_check_nav_tests::{child_mod}::{name}"), "--nocapture"])
         .env("WAVCRAFT_NO_AUDIO", "1")
         .status()
         .expect("run the test with silent output");
-    assert!(status.success(), "{name} failed with silent output");
+    assert!(status.success(), "{child_mod}::{name} failed with silent output");
     true
 }
 
@@ -57,7 +61,8 @@ fn write_wav(path: &Path) {
     std::fs::write(path, out).expect("write the test WAV");
 }
 
-fn scratch(name: &str) -> PathBuf {
+/// A fresh scratch folder for one test.
+pub(super) fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("wavcraft-k3-4-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch folder");
@@ -83,13 +88,14 @@ fn frames_until(app: &mut WaveApp, done: impl Fn(&mut WaveApp) -> bool) {
     }
 }
 
-fn ask(app: &mut WaveApp, line: &str) -> String {
+/// Send one control request line to the headless window.
+pub(super) fn ask(app: &mut WaveApp, line: &str) -> String {
     let ctx = app.ctx.clone();
     app.control_request(line, &ctx)
 }
 
 /// The test file open in the silent window, not yet checked.
-fn opened(dir: &Path) -> WaveApp {
+pub(super) fn opened(dir: &Path) -> WaveApp {
     let wav = dir.join("clips.wav");
     write_wav(&wav);
     let cc = eframe::CreationContext::_new_kittest(egui::Context::default());
@@ -102,7 +108,7 @@ fn opened(dir: &Path) -> WaveApp {
 }
 
 /// The test file open and checked, with the four rows of `ROWS`.
-fn checked(dir: &Path) -> WaveApp {
+pub(super) fn checked(dir: &Path) -> WaveApp {
     let mut app = opened(dir);
     assert_eq!(ask(&mut app, "CHECK run"), "OK");
     frames_until(&mut app, |a| ask(a, "CHECK state").starts_with("OK running=0 progress=100 "));
@@ -111,7 +117,7 @@ fn checked(dir: &Path) -> WaveApp {
 }
 
 /// After `KEY key`: (the current row from `CHECK state`, `selection=` and `playing=` from STATE).
-fn press(app: &mut WaveApp, key: &str) -> (String, String, String) {
+pub(super) fn press(app: &mut WaveApp, key: &str) -> (String, String, String) {
     let answer = ask(app, &format!("KEY {key}"));
     assert!(answer.starts_with("OK command=check."), "KEY {key}: {answer}");
     let field = |line: &str, name: &str| line.split(' ').find_map(|f| f.strip_prefix(name)).unwrap_or("?").to_string();
@@ -120,88 +126,7 @@ fn press(app: &mut WaveApp, key: &str) -> (String, String, String) {
     (field(&check, "row="), field(&state, "selection="), field(&state, "playing="))
 }
 
-fn at(row: &str, selection: &str) -> (String, String, String) {
+/// Expected `(row, selection, playing)` tuple for a finding currently playing.
+pub(super) fn at(row: &str, selection: &str) -> (String, String, String) {
     (row.to_string(), selection.to_string(), "1".to_string())
-}
-
-#[test]
-fn next_walks_every_row_in_order_and_wraps() {
-    // Catches: a step by frame only (from row 0 it would skip row 1, whose range is the same), no
-    // selection or no play, and no wrap from the last row to row 0.
-    if ran_in_silent_child("next_walks_every_row_in_order_and_wraps") {
-        return;
-    }
-    let mut app = checked(&scratch("next"));
-    assert_eq!(press(&mut app, "F6"), at("0", CLIP_1));
-    assert_eq!(press(&mut app, "F6"), at("1", CLIP_1));
-    assert_eq!(press(&mut app, "F6"), at("2", CLIP_2));
-    assert_eq!(press(&mut app, "F6"), at("3", CLIP_2));
-    assert_eq!(press(&mut app, "F6"), at("0", CLIP_1));
-}
-
-#[test]
-fn the_roadmap_case_next_next_prev_prev() {
-    // Catches: prev not stepping back one row from the current row, and prev from row 0 not
-    // wrapping to the last row (the K3.4 Verify: rows 0, 1, 0, then 3).
-    if ran_in_silent_child("the_roadmap_case_next_next_prev_prev") {
-        return;
-    }
-    let mut app = checked(&scratch("roadmap"));
-    assert_eq!(press(&mut app, "F6"), at("0", CLIP_1));
-    assert_eq!(press(&mut app, "F6"), at("1", CLIP_1));
-    assert_eq!(press(&mut app, "Shift+F6"), at("0", CLIP_1));
-    assert_eq!(press(&mut app, "Shift+F6"), at("3", CLIP_2));
-}
-
-#[test]
-fn prev_from_the_start_goes_to_the_last_row() {
-    // Catches: prev from the cursor at frame 0 not using list::prev_before (which wraps to row 3).
-    if ran_in_silent_child("prev_from_the_start_goes_to_the_last_row") {
-        return;
-    }
-    let mut app = checked(&scratch("prev"));
-    assert_eq!(press(&mut app, "Shift+F6"), at("3", CLIP_2));
-    assert_eq!(press(&mut app, "Shift+F6"), at("2", CLIP_2));
-    assert_eq!(press(&mut app, "Shift+F6"), at("1", CLIP_1));
-}
-
-#[test]
-fn a_moved_cursor_wins_over_the_last_row() {
-    // Catches: the stored row used after the selection moved off its range (from row 0 it would go
-    // to row 1); from the cursor at 200000, next is row 2 and prev is row 1.
-    if ran_in_silent_child("a_moved_cursor_wins_over_the_last_row") {
-        return;
-    }
-    let mut app = checked(&scratch("cursor"));
-    assert_eq!(press(&mut app, "F6"), at("0", CLIP_1));
-    assert_eq!(ask(&mut app, "SELECT 200000 200000"), "OK selection=200000-200000");
-    assert_eq!(press(&mut app, "F6"), at("2", CLIP_2));
-    assert_eq!(ask(&mut app, "SELECT 200000 200000"), "OK selection=200000-200000");
-    assert_eq!(press(&mut app, "Shift+F6"), at("1", CLIP_1));
-}
-
-#[test]
-fn check_click_sets_the_current_row() {
-    // Catches: CHECK click not storing its row, so next from a clicked row 2 would go by frame to
-    // row 0 (wrap) or stay in place; it must go to row 3.
-    if ran_in_silent_child("check_click_sets_the_current_row") {
-        return;
-    }
-    let mut app = checked(&scratch("click"));
-    assert!(ask(&mut app, "CHECK click 2").starts_with("OK selection=432000-441600 "));
-    assert!(ask(&mut app, "CHECK state").ends_with(" row=2"));
-    assert_eq!(press(&mut app, "F6"), at("3", CLIP_2));
-}
-
-#[test]
-fn before_a_check_there_is_no_row_and_the_keys_refuse() {
-    // Catches: a panic or a silent OK with no finished check, and `row=` missing from CHECK state.
-    if ran_in_silent_child("before_a_check_there_is_no_row_and_the_keys_refuse") {
-        return;
-    }
-    let mut app = opened(&scratch("none"));
-    assert_eq!(ask(&mut app, "CHECK state"), "OK running=0 progress=0 findings=0 stale=0 row=-");
-    assert_eq!(ask(&mut app, "KEY F6"), "ERR no findings to go to");
-    assert_eq!(ask(&mut app, "KEY Shift+F6"), "ERR no findings to go to");
-    assert!(ask(&mut app, "STATE").contains(" selection=0-0 "));
 }
