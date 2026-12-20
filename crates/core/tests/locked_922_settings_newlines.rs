@@ -3,13 +3,13 @@
 
 use wavcraft_core::settings::Settings;
 
-const SETTINGS_SOURCE: &str = include_str!("../src/settings/io.rs");
+const SETTINGS_SOURCE: &str = include_str!("../src/settings/io/serialize.rs");
 
-/// The source text of `to_text` (from its `fn` line up to the next function, `save`).
+/// The source text of `to_text` (from its `fn` line up to the next function or file end).
 fn to_text_source() -> &'static str {
-    let start = SETTINGS_SOURCE.find("pub fn to_text").expect("to_text is in settings/io.rs");
+    let start = SETTINGS_SOURCE.find("pub fn to_text").expect("to_text is in settings/io/serialize.rs");
     let rest = &SETTINGS_SOURCE[start..];
-    let end = rest.find("pub fn save(").expect("save follows to_text");
+    let end = rest.find("pub fn save(").unwrap_or(rest.len());
     &rest[..end]
 }
 
