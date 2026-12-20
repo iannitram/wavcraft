@@ -3,7 +3,7 @@
 #
 #   bash tools/macos/bundle.sh
 #
-# Builds `cargo build --release -p wavcraft` (into $CARGO_TARGET_DIR, default `target`), then writes
+# Builds `cargo build --release -p wavcraft --features whisper` (into $CARGO_TARGET_DIR, default `target`), then writes
 # <target>/release/WavCraft.app: the binary as Contents/MacOS/WavCraft, Info.plist from
 # tools/macos/Info.plist with the workspace version filled in, and Contents/Resources/AppIcon.icns
 # built from assets/icon-1024.png. An existing bundle is replaced. The last line printed on stdout is the .app path.
@@ -57,7 +57,7 @@ if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
     exit 1
 fi
 
-cargo build --release -p wavcraft
+cargo build --release -p wavcraft --features whisper
 
 binary="$target/release/$binary_name"
 if [ ! -x "$binary" ]; then
