@@ -1,4 +1,8 @@
-use super::types::{CLIP_LEVEL, ChannelStats, MAX_CLIP_RUNS_KEPT, MIN_CLIP_RUN, to_db};
+//! Streaming per-channel amplitude statistics accumulator.
+
+use super::types::{CLIP_LEVEL, ChannelStats};
+
+mod finish;
 
 /// The streaming accumulator for one channel.
 #[derive(Debug, Clone)]
@@ -76,38 +80,6 @@ impl ChannelScan {
         self
     }
 
-    fn close_run(&mut self) {
-        if self.run_len >= MIN_CLIP_RUN {
-            self.runs += 1;
-            self.clipped += self.run_len;
-            if self.starts.len() < MAX_CLIP_RUNS_KEPT {
-                self.starts.push(self.run_start);
-            }
-        }
-        self.run_len = 0;
-    }
-
-    fn close_window(&mut self) {
-        let n = self.win_n as f64;
-        let mean_sq = self.win_sq / n;
-        let rms = if self.account_dc {
-            let mean = self.win_sum / n;
-            (mean_sq - mean * mean).max(0.0).sqrt()
-        } else {
-            mean_sq.sqrt()
-        };
-        self.windows += 1;
-        self.rms_sum += rms;
-        self.rms_min = self.rms_min.min(rms);
-        if rms > 0.0 {
-            self.rms_min_quiet = self.rms_min_quiet.min(rms);
-        }
-        self.rms_max = self.rms_max.max(rms);
-        self.win_sq = 0.0;
-        self.win_sum = 0.0;
-        self.win_n = 0;
-    }
-
     /// Take the next samples, in order. Non-finite values count as 0.
     pub fn add(&mut self, chunk: &[f32]) {
         for &raw in chunk {
@@ -133,12 +105,12 @@ impl ChannelScan {
             self.win_sum += v;
             self.win_n += 1;
             if self.win_n == self.window {
-                self.close_window();
+                finish::close_window(self);
             }
             if x.abs() >= CLIP_LEVEL {
                 let negative = x < 0.0;
                 if self.run_len > 0 && self.run_negative != negative {
-                    self.close_run();
+                    finish::close_run(self);
                 }
                 if self.run_len == 0 {
                     self.run_start = frame;
@@ -146,7 +118,7 @@ impl ChannelScan {
                 }
                 self.run_len += 1;
             } else if self.run_len > 0 {
-                self.close_run();
+                finish::close_run(self);
             }
             let scaled = f64::from(x) * 8_388_608.0;
             if scaled.fract() == 0.0 {
@@ -163,53 +135,12 @@ impl ChannelScan {
     }
 
     /// The numbers for what was added.
-    pub fn finish(mut self) -> ChannelStats {
-        self.close_run();
-        let n = self.frames();
-        // A trailing part-window counts only when it is all there is.
-        if self.windows == 0 && self.win_n > 0 {
-            self.close_window();
-        }
-        let have = n > 0;
-        let bit_depth = if self.fractional {
-            32
-        } else if self.bits_or == 0 {
-            0
-        } else {
-            24 - self.bits_or.trailing_zeros()
-        };
-        ChannelStats {
-            frames: n,
-            peak: self.peak,
-            peak_frame: self.peak_frame,
-            min: if have { self.min } else { 0.0 },
-            min_frame: self.min_frame,
-            max: if have { self.max } else { 0.0 },
-            max_frame: self.max_frame,
-            dc_offset: if have { self.sum / n as f64 } else { 0.0 },
-            rms_min: if self.windows > 0 { self.rms_min } else { 0.0 },
-            rms_max: self.rms_max,
-            rms_avg: if self.windows > 0 { self.rms_sum / self.windows as f64 } else { 0.0 },
-            rms_total: if have {
-                if self.account_dc {
-                    let nf = n as f64;
-                    let mean = self.sum / nf;
-                    (self.sum_sq / nf - mean * mean).max(0.0).sqrt()
-                } else {
-                    (self.sum_sq / n as f64).sqrt()
-                }
-            } else {
-                0.0
-            },
-            windows: self.windows,
-            clipped_runs: self.runs,
-            clipped_samples: self.clipped,
-            clip_starts: self.starts,
-            bit_depth,
-        }
+    pub fn finish(self) -> ChannelStats {
+        finish::finish_scan(self)
     }
 
+    /// Dynamic range in dB between the loudest and quietest non-silent RMS window.
     pub(super) fn dynamic_range_db(&self) -> Option<f64> {
-        (self.rms_min_quiet.is_finite() && self.rms_max > 0.0).then(|| to_db(self.rms_max) - to_db(self.rms_min_quiet))
+        finish::dynamic_range_db(self)
     }
 }
