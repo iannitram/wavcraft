@@ -42,7 +42,7 @@ impl CheckRun {
         }
         cancel_refresh(&mut self.refresh);
         let (tx, rx) = channel();
-        let cancel = Arc::new(AtomicBool::new(false);
+        let cancel = Arc::new(AtomicBool::new(false));
         let (s, c, ctx) = (current.clone(), cancel.clone(), ctx.clone());
         let _ = std::thread::Builder::new().name("check-summary".into()).spawn(move || {
             if let Ok(l) = loudness::measure(&s, 0..s.len_frames(), &c, &mut |_| {}) {
