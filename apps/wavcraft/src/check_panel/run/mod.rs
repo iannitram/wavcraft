@@ -1,20 +1,18 @@
+//! Background runner state for Effects › Run Episode Check.
+
+mod refresh;
+mod worker;
+
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::TryRecvError;
 
 use wavcraft_core::DocState;
-use wavcraft_core::check::{self, Report};
-use wavcraft_core::loudness::{self, Loudness};
+use wavcraft_core::check::Report;
+use wavcraft_core::loudness::Loudness;
 
-/// Progress is kept in thousandths.
-const STEPS: u32 = 1000;
-
-struct Job {
-    result: Receiver<Result<Option<(Report, Loudness)>, String>>,
-    progress: Arc<AtomicU32>,
-    cancel: Arc<AtomicBool>,
-    state: Arc<DocState>,
-}
+use self::refresh::Refresh;
+use self::worker::{Job, STEPS};
 
 /// A finished check, with the document step it scanned and its measured loudness.
 pub struct Checked {
@@ -34,14 +32,6 @@ pub struct CheckRun {
     adopted: Option<Arc<DocState>>,
 }
 
-/// The summary's loudness re-measured on a worker for a step after the checked one (K5.3).
-struct Refresh {
-    state: Arc<DocState>,
-    rx: Receiver<Loudness>,
-    cancel: Arc<AtomicBool>,
-    shown: Loudness,
-}
-
 impl CheckRun {
     /// Start a scan of the whole of `state` on a worker thread. A running scan is cancelled and
     /// the last report is dropped: the new run replaces it.
@@ -49,35 +39,12 @@ impl CheckRun {
         self.cancel();
         self.checked = None;
         self.adopted = None;
-        let (tx, rx) = channel();
-        let progress = Arc::new(AtomicU32::new(0));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (s, p, c, ctx) = (state.clone(), progress.clone(), cancel.clone(), ctx.clone());
-        let spawned = std::thread::Builder::new().name("episode check".into()).spawn(move || {
-            let mut report = |f: f64| {
-                let step = (f.clamp(0.0, 1.0) * f64::from(STEPS)) as u32;
-                // The passes report once per short window: repaint only when the bar would move.
-                if p.swap(step, Ordering::Relaxed) != step {
-                    ctx.request_repaint();
-                }
-            };
-            let out = check::scan_doc(&s, &c, &mut report).map_err(|e| e.to_string()).and_then(|opt| match opt {
-                None => Ok(None),
-                Some(rep) => match loudness::measure(&s, 0..s.len_frames(), &c, &mut |_| {}) {
-                    Ok(loud) => Ok(Some((rep, loud))),
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted || c.load(Ordering::Relaxed) => Ok(None),
-                    Err(e) => Err(e.to_string()),
-                },
-            });
-            let _ = tx.send(out);
-            ctx.request_repaint();
-        });
-        match spawned {
-            Ok(_) => {
+        match worker::spawn_scan(state, ctx) {
+            Ok(job) => {
                 self.error = None;
-                self.job = Some(Job { result: rx, progress, cancel, state });
+                self.job = Some(job);
             }
-            Err(e) => self.error = Some(format!("could not start Episode Check: {e}")),
+            Err(e) => self.error = Some(e),
         }
     }
 
@@ -91,9 +58,7 @@ impl CheckRun {
     /// Drop any running scan and any finished report (when a document closes).
     pub fn forget(&mut self) {
         self.cancel();
-        if let Some(r) = self.refresh.take() {
-            r.cancel.store(true, Ordering::Relaxed);
-        }
+        refresh::cancel_refresh(&mut self.refresh);
         self.checked = None;
         self.adopted = None;
         self.error = None;
@@ -113,6 +78,7 @@ impl CheckRun {
         }
     }
 
+    /// True while a background scan is active.
     pub fn running(&self) -> bool {
         self.job.is_some()
     }
@@ -151,37 +117,6 @@ impl CheckRun {
     /// The last finished check.
     pub fn checked(&self) -> Option<&Checked> {
         self.checked.as_ref()
-    }
-
-    /// The summary's loudness for `current` (K5.3: it refreshes after each fix): the check's own
-    /// measurement on the step it scanned, otherwise one re-measured on a worker, the last value
-    /// shown until it lands.
-    pub fn summary_loudness(&mut self, current: &Arc<DocState>, ctx: &egui::Context) -> Option<Loudness> {
-        let checked = self.checked.as_ref()?;
-        if Arc::ptr_eq(current, &checked.state) {
-            return Some(checked.loudness);
-        }
-        let last = self.refresh.as_ref().map_or(checked.loudness, |r| r.shown);
-        if let Some(r) = self.refresh.as_mut().filter(|r| Arc::ptr_eq(&r.state, current)) {
-            if let Ok(l) = r.rx.try_recv() {
-                r.shown = l;
-            }
-            return Some(r.shown);
-        }
-        if let Some(old) = self.refresh.take() {
-            old.cancel.store(true, Ordering::Relaxed);
-        }
-        let (tx, rx) = channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let (s, c, ctx) = (current.clone(), cancel.clone(), ctx.clone());
-        let _ = std::thread::Builder::new().name("check-summary".into()).spawn(move || {
-            if let Ok(l) = loudness::measure(&s, 0..s.len_frames(), &c, &mut |_| {}) {
-                let _ = tx.send(l);
-                ctx.request_repaint();
-            }
-        });
-        self.refresh = Some(Refresh { state: current.clone(), rx, cancel, shown: last });
-        Some(last)
     }
 
     /// The last finished check's report.
