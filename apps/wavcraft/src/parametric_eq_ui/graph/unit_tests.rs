@@ -1,0 +1,35 @@
+//! Unit tests for Parametric EQ graph coordinate transforms.
+
+use egui::{Rect, pos2, vec2};
+
+use super::coords::{db_to_y, hz_to_x, x_to_hz, y_to_db};
+use crate::parametric_eq_ui::{MAX_HZ, MIN_HZ};
+
+/// Verify `hz_to_x` and `x_to_hz` round-trip accurately and clamp out-of-range inputs.
+#[test]
+fn freq_coord_round_trip_and_clamp() {
+    let plot = Rect::from_min_size(pos2(10.0, 20.0), vec2(500.0, 200.0));
+    assert!((hz_to_x(1.0, plot) - plot.left()).abs() < 1e-4);
+    assert!((hz_to_x(50_000.0, plot) - plot.right()).abs() < 1e-4);
+    for hz in [MIN_HZ, 100.0, 1_000.0, 6_324.5, MAX_HZ] {
+        let round_trip = x_to_hz(hz_to_x(hz, plot), plot);
+        assert!((round_trip - hz).abs() / hz < 1e-4, "expected {hz}, got {round_trip}");
+    }
+    assert!((x_to_hz(plot.left() - 50.0, plot) - MIN_HZ).abs() < 1e-4);
+    assert!((x_to_hz(plot.right() + 50.0, plot) - MAX_HZ).abs() < 1e-4);
+}
+
+/// Verify `db_to_y` and `y_to_db` map positive dB upward, round-trip, and clamp to -48..+48 dB.
+#[test]
+fn db_coord_round_trip_and_clamp() {
+    let plot = Rect::from_min_size(pos2(0.0, 0.0), vec2(500.0, 200.0));
+    assert!((db_to_y(15.0, 15.0, plot) - plot.top()).abs() < 1e-4);
+    assert!((db_to_y(-15.0, 15.0, plot) - plot.bottom()).abs() < 1e-4);
+    assert!((db_to_y(0.0, 15.0, plot) - plot.center().y).abs() < 1e-4);
+    for db in [-15.0, -6.5, 0.0, 7.25, 15.0] {
+        let round_trip = y_to_db(db_to_y(db, 15.0, plot), 15.0, plot);
+        assert!((round_trip - db).abs() < 1e-4, "expected {db}, got {round_trip}");
+    }
+    assert!((y_to_db(plot.top() - 10.0, 48.0, plot) - 48.0).abs() < 1e-4);
+    assert!((y_to_db(plot.bottom() + 10.0, 48.0, plot) + 48.0).abs() < 1e-4);
+}

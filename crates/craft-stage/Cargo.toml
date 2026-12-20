@@ -1,10 +1,11 @@
 [package]
 name = "craft-stage"
 description = "Named scopes and stages for long operations (ours, not upstream): free when nothing listens"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish.workspace = true
 
 [lints]
 workspace = true

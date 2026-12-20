@@ -3,7 +3,7 @@
 //!
 //! The shape (a `Backend` trait with a `Headless` and a `Remote` implementation) follows
 //! SoundCraft's `crates/automation` (MIT OR Apache-2.0, our fork); the code here is written for
-//! WavCraft's own request names, which are the ones `apps/wavcraft/src/control.rs` answers:
+//! WavCraft's own request names, which are the ones `apps/wavcraft/src/control/mod.rs` answers:
 //!
 //! - [`Request`] is one parsed request line (`OPEN`, `SELECT`, `ACTION`, `EFFECT`, `SAVE`, `STATE`),
 //!   with [`Request::parse`] and [`Request::line`] as the one spelling both sides use.
