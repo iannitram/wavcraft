@@ -1,48 +1,49 @@
-# `docs/code-map.md` & `ROADMAP.md` 2026-12-20 Wave 1–85 Audit Delta (`main` at `bf6e3e65`)
+# `docs/code-map.md` & `ROADMAP.md` 2026-12-20 Wave 1–90 Audit Delta (`main` at `9131d8bc`)
 
-This companion audit record captures the exact `docs/code-map.md` and `ROADMAP.md` updates for `main` at `bf6e3e656bc014a55399aa19995edc931b81772d` (after merging **74** green Stage-R PRs — **Waves 1–80** `#2091`–`#2096`, `#2099`–`#2121`, plus all 17 standalone splits `#2008`–`#2086` including `#2085`) plus the pushed **Waves 81–85** stacked module-decomposition train (`#2122`–`#2126`: `R1.129`–`R1.138`, `R2.185`–`R2.194`):
+This companion audit record captures the exact `docs/code-map.md` and `ROADMAP.md` updates for `main` at `9131d8bc62332135a4b882a6f7f563844cb61909` (after merging **80** green Stage-R PRs — **Waves 1–85** `#2091`–`#2096`, `#2099`–`#2127`, plus all 17 standalone splits `#2008`–`#2086` including `#2085`) plus the pushed **Waves 86–90** stacked module-decomposition train (`#2128`–`#2132`: `R1.139`–`R1.148` including `R1.15` `effect_bodies.rs`, `R2.195`–`R2.204`):
 
-1. **Workspace & Codemap Totals (at tip of `main` + Wave 85, `train/2026-12-20-w85`)**:
-   - `630` top-level codemap rows (`378` in `Files by area` + `252` in `Tests`), covering **`1,648 / 1,648`** `.rs` files in `crates/` and `apps/` (`187,457` lines across 6 workspace crates; **`1,428 / 1,648` = 86.7%** at `<= 160` lines, `220` remaining `> 160` lines), `0` missing paths, `0` ghost rows.
-   - Per-crate footprint: `crates/core` (`1,017` `.rs` files / `113,434` lines / `828` `<= 160L`), `apps/wavcraft` (`552` `.rs` files / `63,819` lines / `542` `<= 160L` = **`98.2%`**), `crates/testkit` (`31` `.rs` files / `3,730` lines / `22` `<= 160L`), `crates/craft-log` (`26` `.rs` files / `3,369` lines / `20` `<= 160L`), `crates/automation` (`20` `.rs` files / `2,846` lines / `14` `<= 160L`), `crates/craft-stage` (`2` `.rs` files / `259` lines / `2` `<= 160L` = **`100%`**).
+1. **Workspace & Codemap Totals (at tip of `main` + Wave 90, `train/2026-12-20-w90`)**:
+   - `630` top-level codemap rows (`378` in `Files by area` + `252` in `Tests`), covering **`1,687 / 1,687`** `.rs` files in `crates/` and `apps/` (`187,806` lines across 6 workspace crates; **`1,487 / 1,687` = 88.1%** at `<= 160` lines, `200` remaining `> 160` lines), `0` missing paths, `0` ghost rows.
+   - Per-crate footprint: `crates/core` (`1,027` `.rs` files / `113,631` lines / `848` `<= 160L` = `82.6%`), `apps/wavcraft` (`577` `.rs` files / `63,947` lines / `574` `<= 160L` = **`99.5%`**, leaving only `app.rs` `17,841`L, `main.rs` `405`L, and Windows-only `win_acl.rs` `177`L), `crates/testkit` (`31` `.rs` files / `3,730` lines / `22` `<= 160L`), `crates/craft-log` (`28` `.rs` files / `3,378` lines / `24` `<= 160L` = `85.7%`), `crates/automation` (`22` `.rs` files / `2,861` lines / `17` `<= 160L` = `77.3%`), `crates/craft-stage` (`2` `.rs` files / `259` lines / `2` `<= 160L` = **`100%`**).
    - File-table status counts: `225` `present, wired`, `118` `present, core only`, `30` `present, out of v1`, `0` `stub`, `0` `dead code` (`apps/wavcraft/src/reveal.rs` deleted in `R0.5`), and `5` `present`.
 
-2. **74 Merged Green PRs Reflected on `main` (`bf6e3e65`)**:
+2. **80 Merged Green PRs Reflected on `main` (`9131d8bc`)**:
+   - **Waves 81–85 Merged (`17/17` Green, Cycle 5)**: `#2122` (`Wave 81`), `#2123` (`Wave 82`), `#2124` (`Wave 83`), `#2125` (`Wave 84`), `#2126` (`Wave 85`), and `#2127` (Wave 85 codemap/roadmap refresh).
    - **19 Merged `17/17` Green PRs (2026-12-20 Cycle 4)**:
      - **Standalone Split**: `#2085` (`R2.133` `effects/compressors/hard_limiter/`).
-     - **Waves 65–80 Stacked Train**: `#2103` (`Wave 65`), `#2105` (`Wave 66`), `#2106` (`Wave 67`), `#2107` (`Wave 68`), `#2108` (`Wave 69`), `#2109` (`Wave 70`), `#2110` (`Wave 71`), `#2111` (`Wave 72`), `#2112` (`Wave 73`), `#2113` (`Wave 74`), `#2114` (`Wave 75`), `#2116` (`Wave 76`), `#2117` (`Wave 77`), `#2118` (`Wave 78`), `#2119` (`Wave 79`), `#2120` (`Wave 80`).
+     - **Waves 65–80 Stacked Train**: `#2103` (`Wave 65`), `#2105`–`#2114` (`Waves 66–75`), `#2116`–`#2120` (`Waves 76–80`).
      - **Docs & Theme Scanner Sync**: `#2115` (Wave 80 codemap/roadmap refresh) and `#2121` (`theme/tests.rs` `ui_sources` split-test directory skip).
    - **55 Previously Merged Green PRs (2026-12-19..20 Cycles 1–3)**:
-     - `#2102` (`Wave 64`), `#2099`–`#2101` (`Waves 61–63`), `#2104` (Wave 70 docs), `#2090` (hosted `macos-latest`), `#2098` (`R0.2` UI slice/math guards), `#2097` (`R2.84` `cut_edges/`), `#2096` (Wave 60 docs), `#2091`–`#2095` (Waves 56–60), and 16 standalone splits (`#2008`–`#2010`, `#2017`–`#2021`, `#2047`–`#2050`, `#2071`, `#2073`, `#2080`, `#2083`, `#2086`, plus `#2051`–`#2053`, `#2062`–`#2070`, `#2072`, `#2074`–`#2079`, `#2081`–`#2082`, `#2084`, `#2087`, `#2088`).
+     - `#2102` (`Wave 64`), `#2099`–`#2101` (`Waves 61–63`), `#2104` (Wave 70 docs), `#2090` (hosted `macos-latest`), `#2098` (`R0.2` UI slice/math guards), `#2097` (`R2.84` `cut_edges/`), `#2096` (Wave 60 docs), `#2091`–`#2095` (Waves 56–60), and 16 standalone splits (`#2008`–`#2010`, `#2017`–`#2021`, `#2047`–`#2050`, `#2051`–`#2053`, `#2062`–`#2079`, `#2080`–`#2084`, `#2086`–`#2088`).
 
-3. **Waves 81–85 Stacked Train Decompositions (Pushed onto `main`: `#2122`–`#2126`, 20 modules → 45 files, max 144 lines, all `<= 160` lines)**:
+3. **Waves 86–90 Stacked Train Decompositions (Pushed onto `main`: `#2128`–`#2132`, 20 modules → 59 files, max 136 lines, all `<= 160` lines)**:
 
 | Wave / PR | Step | Module Root | Extracted Submodules (`<= 160` lines each) |
 |---|---|---|---|
-| **Wave 81 (`#2122`)** | `R1.129` | `apps/wavcraft/src/l4_4_fillers_tests.rs` | `l4_4_fillers_tests.rs` (91L), `l4_4_fillers_tests/{fixture,cases}.rs` (72L, 62L) |
-| **Wave 81 (`#2122`)** | `R1.130` | `apps/wavcraft/src/transcript_panel/finder_tests.rs` | `finder_tests.rs` (123L), `finder_tests/cases.rs` (96L) |
-| **Wave 81 (`#2122`)** | `R2.185` | `crates/core/src/check/list.rs` | `list.rs` (112L), `list/tests.rs` (92L) |
-| **Wave 81 (`#2122`)** | `R2.186` | `crates/core/src/effects/delay.rs` | `delay.rs` (122L), `delay/stream.rs` (89L) |
-| **Wave 82 (`#2123`)** | `R1.131` | `apps/wavcraft/src/k3_4_check_nav_tests.rs` | `k3_4_check_nav_tests.rs` (123L), `k3_4_check_nav_tests/cases.rs` (81L) |
-| **Wave 82 (`#2123`)** | `R1.132` | `apps/wavcraft/src/files/tests.rs` | `tests.rs` (109L), `tests/expand.rs` (100L) |
-| **Wave 82 (`#2123`)** | `R2.187` | `crates/core/src/mix/band_plan.rs` | `band_plan.rs` (86L), `band_plan/tests.rs` (132L) |
-| **Wave 82 (`#2123`)** | `R2.188` | `crates/core/src/effects/eq/common.rs` | `common.rs` (70L), `common/{biquad64,parametric_run}.rs` (49L, 103L) |
-| **Wave 83 (`#2124`)** | `R1.133` | `apps/wavcraft/src/l2_6_lane_tests.rs` | `l2_6_lane_tests.rs` (136L), `l2_6_lane_tests/cases.rs` (61L) |
-| **Wave 83 (`#2124`)** | `R1.134` | `apps/wavcraft/src/issue1594_tests.rs` | `issue1594_tests.rs` (86L), `issue1594_tests/{dock_bounds,dock_variants}.rs` (53L, 62L) |
-| **Wave 83 (`#2124`)** | `R2.189` | `crates/core/src/actions/editor_edit.rs` | `editor_edit.rs` (47L), `editor_edit/{insert,markers}.rs` (101L, 76L) |
-| **Wave 83 (`#2124`)** | `R2.190` | `crates/core/src/convert/settings.rs` | `settings.rs` (103L), `settings/config.rs` (108L) |
-| **Wave 84 (`#2125`)** | `R1.135` | `apps/wavcraft/src/h2_8_typed_cell_tests.rs` | `h2_8_typed_cell_tests.rs` (123L), `h2_8_typed_cell_tests/start_cell.rs` (78L) |
-| **Wave 84 (`#2125`)** | `R1.136` | `apps/wavcraft/src/l4_4_fix_tests.rs` | `l4_4_fix_tests.rs` (97L), `l4_4_fix_tests/{fixture,cases}.rs` (61L, 31L) |
-| **Wave 84 (`#2125`)** | `R2.191` | `crates/core/src/meters/phase.rs` | `phase.rs` (53L), `phase/tests.rs` (144L) |
-| **Wave 84 (`#2125`)** | `R2.192` | `crates/core/src/save/mp3.rs` | `mp3.rs` (117L), `mp3/resample.rs` (89L) |
-| **Wave 85 (`#2126`)** | `R1.137` | `apps/wavcraft/src/video/tests.rs` | `tests.rs` (92L), `tests/decode_tests.rs` (91L) |
-| **Wave 85 (`#2126`)** | `R1.138` | `apps/wavcraft/src/markers_panel/tests.rs` | `tests.rs` (67L), `tests/interaction_tests.rs` (105L) |
-| **Wave 85 (`#2126`)** | `R2.193` | `crates/core/src/effects/pitch_saturate.rs` | `pitch_saturate.rs` (98L), `pitch_saturate/saturator.rs` (103L) |
-| **Wave 85 (`#2126`)** | `R2.194` | `crates/core/src/effects/phase_correction.rs` | `phase_correction.rs` (141L), `phase_correction/correlation.rs` (64L) |
+| **Wave 86 (`#2128`)** | `R1.139` (`R1.15`) | `apps/wavcraft/src/effect_bodies.rs` | `effect_bodies.rs` (136L), `effect_bodies/{amplify_norm,compressors,deesser_leveler,delay_echo,dynamics,dynamics_proc,eq_notch,generic,guitar_pitch,modulation,stereo_phase_sci,tests,widgets}.rs` (max 131L) |
+| **Wave 86 (`#2128`)** | `R1.140` | `apps/wavcraft/src/c5_space_return_tests.rs` | `c5_space_return_tests.rs` (126L), `c5_space_return_tests/return_on_off.rs` (63L) |
+| **Wave 86 (`#2128`)** | `R2.195` | `crates/core/src/effects/noise_reduction.rs` | `noise_reduction.rs` (100L), `noise_reduction/run.rs` (87L) |
+| **Wave 86 (`#2128`)** | `R2.196` | `crates/core/src/effects/factory_presets/modulation.rs` | `modulation.rs` (98L), `modulation/suites.rs` (81L) |
+| **Wave 87 (`#2129`)** | `R1.141` | `apps/wavcraft/src/n1_parity_tests.rs` | `n1_parity_tests.rs` (120L), `n1_parity_tests/parity.rs` (85L) |
+| **Wave 87 (`#2129`)** | `R1.142` | `apps/wavcraft/src/e6_effect_preview_tests.rs` | `e6_effect_preview_tests.rs` (104L), `e6_effect_preview_tests/{lifecycle,switching}.rs` (71L, 60L) |
+| **Wave 87 (`#2129`)** | `R2.197` | `crates/core/src/record/recorder.rs` | `recorder.rs` (125L), `recorder/writer_loop.rs` (57L) |
+| **Wave 87 (`#2129`)** | `R2.198` | `crates/core/src/document/level.rs` | `level.rs` (84L), `level/builder.rs` (102L) |
+| **Wave 88 (`#2130`)** | `R1.143` | `apps/wavcraft/src/issue366_tests.rs` | `issue366_tests.rs` (91L), `issue366_tests/{control_port,control_port_helpers}.rs` (66L, 110L) |
+| **Wave 88 (`#2130`)** | `R1.144` | `apps/wavcraft/src/s5_4_wgpu_fallback_tests.rs` | `s5_4_wgpu_fallback_tests.rs` (56L), `s5_4_wgpu_fallback_tests/{selection,logging_and_wiring}.rs` (78L, 128L) |
+| **Wave 88 (`#2130`)** | `R2.199` | `crates/core/src/effects/modulation/flanger_effect.rs` | `flanger_effect.rs` (64L), `flanger_effect/run.rs` (111L) |
+| **Wave 88 (`#2130`)** | `R2.200` | `crates/core/src/io/wav/open.rs` | `open.rs` (99L), `open/chunks.rs` (87L) |
+| **Wave 89 (`#2131`)** | `R1.145` | `apps/wavcraft/src/m1_face_tests.rs` | `m1_face_tests.rs` (94L), `m1_face_tests/{draw,step_bar,record_and_clean,check_and_publish}.rs` (100L, 117L, 111L, 69L) |
+| **Wave 89 (`#2131`)** | `R1.146` | `crates/craft-log/src/line.rs` | `line.rs` (127L), `line/tests.rs` (45L) |
+| **Wave 89 (`#2131`)** | `R2.201` | `crates/core/src/workspaces/store.rs` | `store.rs` (103L), `store/ops.rs` (78L) |
+| **Wave 89 (`#2131`)** | `R2.202` | `crates/core/src/effects/speech_leveler.rs` | `speech_leveler.rs` (78L), `speech_leveler/run.rs` (113L) |
+| **Wave 90 (`#2132`)** | `R1.147` | `crates/craft-log/src/report/helpers.rs` | `helpers.rs` (84L), `helpers/run.rs` (96L) |
+| **Wave 90 (`#2132`)** | `R1.148` | `crates/automation/tests/mcp_tasks.rs` | `mcp_tasks.rs` (78L), `mcp_tasks/{tasks,checker}.rs` (129L, 25L) |
+| **Wave 90 (`#2132`)** | `R2.203` | `crates/core/src/effects/modulation/phaser_effect.rs` | `phaser_effect.rs` (68L), `phaser_effect/run.rs` (111L) |
+| **Wave 90 (`#2132`)** | `R2.204` | `crates/core/src/actions/catalog/table.rs` | `table.rs` (102L), `table/view_transport.rs` (100L) |
 
-4. **Active Waves 86–90 Swarm (`train/2026-12-20-w86` .. `train/2026-12-20-w90`, 20 modules incl. `R1.15` `effect_bodies.rs`)**:
-   - **Wave 86**: `R1.139` (`R1.15` `apps/wavcraft/src/effect_bodies.rs`), `R1.140` (`c5_space_return_tests`), `R2.195` (`effects/noise_reduction`), `R2.196` (`effects/factory_presets/modulation`)
-   - **Wave 87**: `R1.141` (`n1_parity_tests`), `R1.142` (`e6_effect_preview_tests`), `R2.197` (`record/recorder`), `R2.198` (`document/level`)
-   - **Wave 88**: `R1.143` (`issue366_tests`), `R1.144` (`s5_4_wgpu_fallback_tests`), `R2.199` (`effects/modulation/flanger_effect`), `R2.200` (`io/wav/open`)
-   - **Wave 89**: `R1.145` (`m1_face_tests`), `R1.146` (`crates/craft-log/src/line`), `R2.201` (`workspaces/store`), `R2.202` (`effects/speech_leveler`)
-   - **Wave 90**: `R1.147` (`crates/craft-log/src/report/helpers`), `R1.148` (`crates/automation/tests/mcp_tasks`), `R2.203` (`effects/modulation/phaser_effect`), `R2.204` (`actions/catalog/table`)
+4. **Active Waves 91–95 Swarm (`train/2026-12-20-w91` .. `train/2026-12-20-w95`, 20 modules completing 100% `<= 160`L across `craft-log` & `wavcraft-automation`)**:
+   - **Wave 91**: `R1.149` (`crates/craft-log/src/report/mod.rs`), `R1.150` (`crates/craft-log/src/cli/tests.rs`), `R2.205` (`markers/mod.rs`), `R2.206` (`mtrecord/takes.rs`)
+   - **Wave 92**: `R1.151` (`crates/craft-log/tests/process.rs`), `R1.152` (`crates/craft-log/src/report/tests.rs`), `R2.207` (`save/headers/wav.rs`), `R2.208` (`effects/oneshot.rs`)
+   - **Wave 93**: `R1.153` (`crates/testkit/src/wav.rs`), `R1.154` (`crates/automation/tests/mcp.rs`), `R2.209` (`transcript/run.rs`), `R2.210` (`effects/factory_presets/eq/geq_30.rs`)
+   - **Wave 94**: `R1.155` (`crates/automation/examples/headless_window_parity.rs`), `R1.156` (`crates/automation/tests/script.rs`), `R2.211` (`settings/video.rs`), `R2.212` (`doc/rec_edit.rs`)
+   - **Wave 95**: `R1.157` (`crates/automation/examples/ten_tasks.rs`), `R1.158` (`crates/automation/tests/headless.rs`), `R2.213` (`freq_axis/axis.rs`), `R2.214` (`effects/amplify.rs`)
