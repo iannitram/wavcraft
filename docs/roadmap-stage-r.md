@@ -1,6 +1,6 @@
 # WavCraft Stage R, Tracker Reconciliation & Post-1.0 Roadmap (2026-12-17 Audit)
 
-Updated 2026-12-20 across Waves 1–90 (originally audited at `main` `75e5d6d`, 2026-12-17). Through `main` at `9131d8bc` (**80** merged green Stage-R PRs — **Waves 1–85** `#2091`–`#2096` & `#2099`–`#2127`, CI timeout `#1842`/`#1847`, hosted `macos-latest` `#2089`/`#2090`, `R0.2` UI slice/math guards `#2098`, `R2.84` `cut_edges` `#2097`, and all 17 standalone splits `#2008`–`#2086` including `#2085`) plus the pushed **Waves 86–90** stacked PR train (`#2128`–`#2132`: `R1.139`–`R1.148` including `R1.15` `effect_bodies.rs`, `R2.195`–`R2.204`), 139 UI/tooling module splits (`R1.10`–`R1.148`) and 204 Core/Workspace module splits (`R2.1`–`R2.204`) are decomposed into focused `<= 160`-line submodules (**`1,687` `.rs` files / `187,806` lines** across `crates/` and `apps/`, **`88.1%` `<= 160` lines** and **`99.5%` `<= 160` lines in `apps/wavcraft`**), with **Waves 91–95** (`R1.149`–`R1.158`, `R2.205`–`R2.214`) active next. This companion document holds the full Stage R and post-1.0 additions for `ROADMAP.md` alongside `docs/code-map-2026-12-19-delta.md` and `handoff.md`.
+Updated 2026-12-20 across Waves 1–95 (originally audited at `main` `75e5d6d`, 2026-12-17). Through `main` at `9131d8bc` (**80** merged green Stage-R PRs — **Waves 1–85** `#2091`–`#2096` & `#2099`–`#2127`, CI timeout `#1842`/`#1847`, hosted `macos-latest` `#2089`/`#2090`, `R0.2` UI slice/math guards `#2098`, `R2.84` `cut_edges` `#2097`, and all 17 standalone splits `#2008`–`#2086` including `#2085`) plus the pushed **Waves 86–95** 10-wave stacked PR train (`#2128`–`#2132` & `#2134`–`#2138`: `R1.139`–`R1.158` including `R1.15` `effect_bodies.rs`, `R2.195`–`R2.214`), 149 UI/tooling module splits (`R1.10`–`R1.158`) and 214 Core/Workspace module splits (`R2.1`–`R2.214`) are decomposed into focused `<= 160`-line submodules (**`1,719` `.rs` files / `188,093` lines** across `crates/` and `apps/`, **`89.5%` `<= 160` lines**, **`99.5%` in `apps/wavcraft`**, and **`100.0%` across `craft-stage`, `craft-log`, and `wavcraft-automation`**). This companion document holds the full Stage R and post-1.0 additions for `ROADMAP.md` alongside `docs/code-map-2026-12-19-delta.md` and `handoff.md`.
 
 Inline edits also applied in the 2026-12-17 roadmap pass:
 - Back-linked 9 newly filed `1.0` issues (`#1726`–`#1732`, `#1735`, `#1736`) onto their matching roadmap items.
@@ -22,7 +22,7 @@ Inline edits also applied in the 2026-12-17 roadmap pass:
 | Stage 5: Platform checks | 2 | 1 | 4 | the app is built, launched and checked by hand on Windows, Linux and the 8 GB Mac, and every hand step in the earlier stages that names a machine is recorded. |
 | Stage 5b: Ship and release readiness | - | partial (S5.1, S5.3, S5.4, S5.5, S5.8 done; S5.2 merged on `main`, `--features whisper` build fix left) | 3 (S5.2 build fix, S5.6, S5.7) | release bundles build in CI on all three systems with `--features whisper`, `notices.py --check` and CLI/MCP smoke checks green, and the 3-hour soak passes. |
 | Stage 6: Design pass | - | not started | 9 (S6.1 to S6.9), plus the `design-pass` issues the audits file | every panel, menu, dialog, face and state is audited for beauty and function, every `design-pass` issue is closed or moved after 1.0, and I sign off on S6.9 |
-| Stage R: Codebase hardening, hotspot refactor & annotations | - | in progress (80 green PRs merged on `main` incl. Waves 1–85 `#2122`–`#2127`, `R0.2` `#2098`, `R0.3`, `R0.5`, `#2085`; Waves 86–90 incl. `R1.15` `effect_bodies.rs` pushed in `#2128`–`#2132`; Waves 91–95 active) | `R0.4`, `R0.6`–`R0.8`, `R1.1`–`R1.9` (`app.rs`), `R1.149`–`R1.158`, `R2.6` (`multitrack.rs`), `R2.205`–`R2.214`, `R3.1`–`R3.5` | zero CI timeout/whisper build gaps, zero RT/slice/NaN/I7 bugs, all >800L UI and >1,000L core hotspots decomposed, and instructional `///` annotations + `docs/code-map.md` current |
+| Stage R: Codebase hardening, hotspot refactor & annotations | - | in progress (80 green PRs merged on `main` incl. Waves 1–85 `#2122`–`#2127`, `R0.2` `#2098`, `R0.3`, `R0.5`, `#2085`; Waves 86–95 incl. `R1.15` `effect_bodies.rs` pushed in `#2128`–`#2132` & `#2134`–`#2138`) | `R0.4`, `R0.6`–`R0.8`, `R1.1`–`R1.9` (`app.rs`), `R2.6` (`multitrack.rs`), remaining `168` `crates/core` + `8` `crates/testkit` modules `> 160`L, `R3.1`–`R3.5` | zero CI timeout/whisper build gaps, zero RT/slice/NaN/I7 bugs, all >800L UI and >1,000L core hotspots decomposed, and instructional `///` annotations + `docs/code-map.md` current |
 
 ### Critical-path risks & blind spots (found 2026-11-26, status on 2026-12-09)
 
@@ -32,7 +32,7 @@ Inline edits also applied in the 2026-12-17 roadmap pass:
 
 ## Stage R: Codebase Hardening, Hotspot Refactor & Instructional Annotations (`R0`–`R3`)
 
-Added 2026-12-17 from the full codebase audit of `main` at `75e5d6d` (`561` `.rs` files, `176,953` lines). Through Wave 90 (`2026-12-20`), the workspace stands at **`1,687` `.rs` files / `187,806` lines (`88.1%` `<= 160` lines; `99.5%` in `apps/wavcraft`)**.
+Added 2026-12-17 from the full codebase audit of `main` at `75e5d6d` (`561` `.rs` files, `176,953` lines). Through Wave 95 (`2026-12-20`), the workspace stands at **`1,719` `.rs` files / `188,093` lines (`89.5%` `<= 160` lines; `99.5%` in `apps/wavcraft`; `100.0%` across `craft-stage`, `craft-log`, and `wavcraft-automation`)**.
 
 ### R0: Build, CI, Real-Time Safety & Bug Fixes (`R0.1`–`R0.8`)
 
@@ -65,7 +65,7 @@ Added 2026-12-17 from the full codebase audit of `main` at `75e5d6d` (`561` `.rs
 
 #### R2: Core Engine Hotspot Decomposition (`R2.1`–`R2.8`, plus Wave Sub-Splits `R2.9`–`R2.214`)
 
-- **`R2.1`–`R2.5`, `R2.7`, `R2.8` (`view`, `sesx`, `settings`, `actions`, `save`, `io`, `factory_presets`, `panels`, `record`, `document`, `effects/compressors`, `store`, `multitrack/clip_ops`, `spectrogram`, `doc/edit`, `xmp`):** **100% Merged on `main` (`9131d8bc`)** (including `#2085` `compressors/hard_limiter` and Waves 1–85 `#2091`–`#2126`; leaf refinements through `R2.204` pushed in Waves 86–90 `#2128`–`#2132`).
+- **`R2.1`–`R2.5`, `R2.7`, `R2.8` (`view`, `sesx`, `settings`, `actions`, `save`, `io`, `factory_presets`, `panels`, `record`, `document`, `effects/compressors`, `store`, `multitrack/clip_ops`, `spectrogram`, `doc/edit`, `xmp`):** **100% Merged on `main` (`9131d8bc`)** (including `#2085` `compressors/hard_limiter` and Waves 1–85 `#2091`–`#2126`; leaf refinements through `R2.214` pushed in Waves 86–95 `#2128`–`#2132` & `#2134`–`#2138`).
 - **`R2.6` (`crates/core/src/multitrack.rs`, 1,251L remaining):** `multitrack/{media,automation,split,clip_ops,marker_export}` extracted and merged; remaining `multitrack.rs` session/track/bus/mix methods queued for `<= 160`-line submodule extraction.
 
 #### R3: Instructional Code Annotation Sweep (`R3.1`–`R3.5`)
@@ -82,7 +82,11 @@ Goal: bring every production function to clear instructional `///` doc comments 
 | **Wave 88 (`#2130`)** | `R1.143` (`issue366_tests/`), `R1.144` (`s5_4_wgpu_fallback_tests/`) | `R2.199` (`modulation/flanger_effect/`), `R2.200` (`io/wav/open/`) | Carbon-audited PASS & pushed (`train/2026-12-20-w88` → `w87`) |
 | **Wave 89 (`#2131`)** | `R1.145` (`m1_face_tests/`), `R1.146` (`craft-log/line/`) | `R2.201` (`workspaces/store/`), `R2.202` (`effects/speech_leveler/`) | Carbon-audited PASS & pushed (`train/2026-12-20-w89` → `w88`) |
 | **Wave 90 (`#2132`)** | `R1.147` (`craft-log/report/helpers/`), `R1.148` (`automation/tests/mcp_tasks/`) | `R2.203` (`modulation/phaser_effect/`), `R2.204` (`actions/catalog/table/`) | Carbon-audited PASS & pushed (`train/2026-12-20-w90` → `w89`) |
-| **Active (`Waves 91–95`)** | `R1.149`–`R1.158` (`craft-log/report/mod`, `craft-log/cli/tests`, `craft-log/tests/process`, `craft-log/report/tests`, `testkit/wav`, `automation/tests/mcp`, `automation/examples/headless_window_parity`, `automation/tests/script`, `automation/examples/ten_tasks`, `automation/tests/headless`) | `R2.205`–`R2.214` (`markers/mod`, `mtrecord/takes`, `save/headers/wav`, `effects/oneshot`, `transcript/run`, `factory_presets/eq/geq_30`, `settings/video`, `doc/rec_edit`, `freq_axis/axis`, `effects/amplify`) | Active 5-wave Neon + Helium + Carbon swarm |
+| **Wave 91 (`#2134`)** | `R1.149` (`craft-log/report/mod`), `R1.150` (`craft-log/cli/tests/`) | `R2.205` (`markers/mod`), `R2.206` (`mtrecord/takes/`) | Carbon-audited PASS & pushed (`train/2026-12-20-w91` → `w90`) |
+| **Wave 92 (`#2135`)** | `R1.151` (`craft-log/tests/process/`), `R1.152` (`craft-log/report/tests/`) | `R2.207` (`save/headers/wav/`), `R2.208` (`effects/oneshot/`) | Carbon-audited PASS & pushed (`train/2026-12-20-w92` → `w91`) |
+| **Wave 93 (`#2136`)** | `R1.153` (`testkit/wav/`), `R1.154` (`automation/tests/mcp/`) | `R2.209` (`transcript/run/`), `R2.210` (`factory_presets/eq/geq_30/`) | Carbon-audited PASS & pushed (`train/2026-12-20-w93` → `w92`) |
+| **Wave 94 (`#2137`)** | `R1.155` (`automation/examples/headless_window_parity/`), `R1.156` (`automation/tests/script/`) | `R2.211` (`settings/video/`), `R2.212` (`doc/rec_edit/`) | Carbon-audited PASS & pushed (`train/2026-12-20-w94` → `w93`) |
+| **Wave 95 (`#2138`)** | `R1.157` (`automation/examples/ten_tasks/`), `R1.158` (`automation/tests/headless/`) | `R2.213` (`freq_axis/axis/`), `R2.214` (`effects/amplify/`) | Carbon-audited PASS & pushed (`train/2026-12-20-w95` → `w94`) |
 
 ## Stage 7: Horizon Features (`P1`–`P6`, pending Q13)
 
