@@ -10,6 +10,7 @@
 
 #[path = "../wavcraft-bench/memory.rs"]
 mod memory;
+mod reads;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,16 +19,13 @@ use std::time::Instant;
 
 use wavcraft_core::io::{OpenOptions, open};
 use wavcraft_core::store::StoreOptions;
-use wavcraft_testkit::{HUGE_FRAMES, Rng, huge_counter};
 
-const CHUNK: usize = 65_536;
-const RANDOM_READS: usize = 10_000;
-const RANDOM_LEN: usize = 4_096;
-
-fn gb(bytes: Option<u64>) -> String {
+/// Formats an optional byte count in decimal gigabytes.
+pub(crate) fn gb(bytes: Option<u64>) -> String {
     bytes.map_or_else(|| "n/a".to_string(), |b| format!("{:.3} GB", b as f64 / 1e9))
 }
 
+/// Formats a byte count in decimal megabytes.
 fn mb(bytes: u64) -> String {
     format!("{:.1} MB", bytes as f64 / 1e6)
 }
@@ -45,11 +43,13 @@ fn encodings(doc: &wavcraft_core::DocState) -> Vec<(wavcraft_core::store::Encodi
     out
 }
 
-fn fail(why: &str) -> ExitCode {
+/// Prints a benchmark error message to stderr and returns a failure exit code.
+pub(crate) fn fail(why: &str) -> ExitCode {
     eprintln!("wavcraft-store-bench: {why}");
     ExitCode::FAILURE
 }
 
+/// Runs the session-store open, sequential-read, and random-read benchmarks.
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let (mut path, mut cache_mb, mut sessions, mut huge) = (None, 512u64, None, false);
@@ -111,72 +111,14 @@ fn main() -> ExitCode {
     );
     println!("cache after open: {:?}", store.cache_stats());
 
-    // 2. Sequential read of everything, 64 K frames at a time, block cache cleared first.
-    let mut buf = vec![0.0f32; CHUNK];
-    for run in ["first (block cache cleared)", "second (block cache cleared again)"] {
-        store.clear_cache();
-        let t = Instant::now();
-        let mut sum = 0.0f64;
-        for ch in 0..channels {
-            let mut at = 0u64;
-            while at < frames {
-                let n = match doc.read(ch, at, &mut buf) {
-                    Ok(n) => n,
-                    Err(e) => return fail(&format!("read: {e}")),
-                };
-                sum += buf.iter().take(n).map(|v| f64::from(*v)).sum::<f64>();
-                at += n as u64;
-            }
-        }
-        let s = t.elapsed().as_secs_f64();
-        println!(
-            "sequential read, {run}: {:.0} ms ({:.2} GB/s of f32; checksum {:.3}); working set {}",
-            s * 1000.0,
-            (frames * channels as u64 * 4) as f64 / 1e9 / s.max(1e-9),
-            std::hint::black_box(sum),
-            gb(memory::read().now)
-        );
+    if let Err(code) = reads::run_sequential(&doc) {
+        return code;
     }
-
-    // 3. Random reads.
-    let mut rng = Rng::new(3, "store-bench");
-    let mut out = vec![0.0f32; RANDOM_LEN];
-    let mut times = Vec::with_capacity(RANDOM_READS);
-    let before = store.cache_stats();
-    for _ in 0..RANDOM_READS {
-        let ch = rng.below(channels as u64) as usize;
-        let start = rng.below(frames.saturating_sub(RANDOM_LEN as u64).max(1));
-        let t = Instant::now();
-        if let Err(e) = doc.read(ch, start, &mut out) {
-            return fail(&format!("random read: {e}"));
-        }
-        times.push(t.elapsed().as_secs_f64() * 1e6);
-        std::hint::black_box(&out);
+    if let Err(code) = reads::run_random(&doc, cache_mb) {
+        return code;
     }
-    times.sort_by(f64::total_cmp);
-    let pick = |q: f64| times.get(((times.len() - 1) as f64 * q) as usize).copied().unwrap_or(0.0);
-    let st = store.cache_stats();
-    println!(
-        "{RANDOM_READS} random {RANDOM_LEN}-frame reads, cache {cache_mb} MB: median {:.1} us, p90 {:.1} us, p99 {:.1} us, worst {:.1} us; hits {} misses {}",
-        pick(0.5),
-        pick(0.9),
-        pick(0.99),
-        pick(1.0),
-        st.hits - before.hits,
-        st.misses - before.misses
-    );
-    println!("cache: {st:?}");
-
-    // 4. The huge file: length and the counter at its far end.
     if huge {
-        println!("expected {HUGE_FRAMES} frames: {}", if frames == HUGE_FRAMES { "right" } else { "WRONG" });
-        let mut bad = 0;
-        for at in [0, 1 << 24, frames / 2, frames - 1_000] {
-            let mut v = vec![0.0f32; 1_000];
-            let n = doc.read(1, at, &mut v).unwrap_or(0);
-            bad += v.iter().take(n).enumerate().filter(|(i, x)| **x * 8_388_608.0 != huge_counter(at + *i as u64) as f32).count();
-        }
-        println!("counter check at four places incl. the last 1,000 frames: {} wrong samples", bad);
+        reads::verify_huge(&doc);
     }
     println!("peak working set, whole run: {}", gb(memory::read().peak));
     let t = Instant::now();
