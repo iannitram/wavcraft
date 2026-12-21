@@ -63,6 +63,7 @@ fn scale(gains: &[f64], input: &[&[f32]], output: &mut [&mut [f32]]) {
 struct Gains(Vec<f64>);
 
 impl Run for Gains {
+    /// Apply fixed per-channel gains to an offline block.
     fn process(&mut self, _first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         scale(&self.0, input, output);
         Ok(())
@@ -70,10 +71,12 @@ impl Run for Gains {
 }
 
 impl EffectStream for Gains {
+    /// Apply fixed per-channel gains to a streaming block.
     fn process_block(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         scale(&self.0, input, output);
     }
 
+    /// No-op because gains are stateless constants.
     fn reset(&mut self) {
         // The gains are fixed settings, not state from the signal: there is nothing to clear.
     }
@@ -83,14 +86,17 @@ impl EffectStream for Gains {
 pub struct Amplify;
 
 impl Effect for Amplify {
+    /// Return the stable effect identifier.
     fn id(&self) -> &'static str {
         "amplify"
     }
 
+    /// Return the display name.
     fn name(&self) -> &'static str {
         "Amplify"
     }
 
+    /// Return the parameter descriptors for Amplify.
     fn parameters(&self) -> &'static [ParamDesc] {
         const P: &[ParamDesc] = &[
             ParamDesc::db("left_db", "Left", MIN_GAIN_DB, MAX_GAIN_DB, DEFAULT_GAIN_DB),
@@ -100,11 +106,13 @@ impl Effect for Amplify {
         P
     }
 
+    /// Start an offline run with fixed gains.
     fn begin(&self, params: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         let (left, right, link) = settings(params);
         Ok(Some(Box::new(Gains(amplify_gains(left, right, link, &ctx.channels)))))
     }
 
+    /// Process a single offline block with Amplify.
     fn process(&self, params: &[f64], _first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
         let (left, right, link) = settings(params);
         let channels: Vec<usize> = (0..input.len()).collect();
@@ -112,6 +120,7 @@ impl Effect for Amplify {
         Ok(())
     }
 
+    /// Create a real-time effect stream with fixed gains.
     fn stream(&self, params: &[f64], channels: usize, _rate: u32) -> Result<Option<Box<dyn EffectStream>>, String> {
         let (left, right, link) = settings(params);
         let channels: Vec<usize> = (0..channels).collect();
@@ -120,70 +129,4 @@ impl Effect for Amplify {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn db_to_linear_at_zero_and_bounds() {
-        assert!((db_to_linear(0.0) - 1.0).abs() < 1e-12);
-        assert!((db_to_linear(20.0) - 10.0).abs() < 1e-12);
-        assert!((db_to_linear(MAX_GAIN_DB) - 100.0).abs() < 1e-10);
-        assert!((db_to_linear(-20.0) - 0.1).abs() < 1e-12);
-        assert!((db_to_linear(-40.0) - 0.01).abs() < 1e-12);
-        assert!((db_to_linear(MIN_GAIN_DB) - 0.0001).abs() < 1e-15);
-    }
-
-    #[test]
-    fn db_to_linear_matches_formula_within_thousandth_db() {
-        for (db, expected) in [(-6.0, 0.5011872336272722), (6.0, 1.9952623149688795), (-12.0, 0.251188643150958), (12.0, 3.9810717055349722)] {
-            let got = db_to_linear(db);
-            assert!((got - expected).abs() < 1e-12, "db={db}: got {got}, expected {expected}");
-            let round_trip_db = 20.0 * got.log10();
-            assert!((round_trip_db - db).abs() <= 0.001, "db={db}: round_trip_db={round_trip_db}");
-        }
-    }
-
-    #[test]
-    fn gains_linked_apply_shared_db_to_every_channel() {
-        let g = amplify_gains(6.0, 0.0, true, &[0, 1]);
-        assert_eq!(g.len(), 2);
-        assert!((g[0] - 1.9952623149688795).abs() < 1e-12);
-        assert!((g[1] - 1.9952623149688795).abs() < 1e-12);
-
-        let g_right = amplify_gains(0.0, -20.0, true, &[0, 1]);
-        assert_eq!(g_right.len(), 2);
-        assert!((g_right[0] - 0.1).abs() < 1e-12);
-        assert!((g_right[1] - 0.1).abs() < 1e-12);
-
-        let g_both_nonzero = amplify_gains(-20.0, 20.0, true, &[0, 1]);
-        assert_eq!(g_both_nonzero.len(), 2);
-        assert!((g_both_nonzero[0] - 0.1).abs() < 1e-12);
-        assert!((g_both_nonzero[1] - 0.1).abs() < 1e-12);
-
-        let g_single = amplify_gains(20.0, 0.0, true, &[1]);
-        assert_eq!(g_single.len(), 1);
-        assert!((g_single[0] - 10.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn gains_unlinked_use_left_for_channel_zero_and_right_for_others() {
-        let g = amplify_gains(-20.0, 20.0, false, &[0, 1]);
-        assert_eq!(g.len(), 2);
-        assert!((g[0] - 0.1).abs() < 1e-12);
-        assert!((g[1] - 10.0).abs() < 1e-12);
-
-        let g_left_only = amplify_gains(-20.0, 20.0, false, &[0]);
-        assert_eq!(g_left_only.len(), 1);
-        assert!((g_left_only[0] - 0.1).abs() < 1e-12);
-
-        let g_right_only = amplify_gains(-20.0, 20.0, false, &[1]);
-        assert_eq!(g_right_only.len(), 1);
-        assert!((g_right_only[0] - 10.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn gains_for_empty_channel_list() {
-        assert!(amplify_gains(6.0, -6.0, true, &[]).is_empty());
-        assert!(amplify_gains(6.0, -6.0, false, &[]).is_empty());
-    }
-}
+mod tests;
