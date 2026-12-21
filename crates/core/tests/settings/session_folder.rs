@@ -1,0 +1,95 @@
+//! Session-folder precedence, fallback warnings, folder probing, concurrent saves, and time display.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+
+use wavcraft_core::settings::{FolderSource, Settings, check_folder, resolve_session_folder};
+
+use super::{TempDir, ok};
+
+#[test]
+fn the_flag_beats_the_environment_beats_the_settings_file_beats_the_default() {
+    let default = PathBuf::from("/default/sessions");
+    let settings = Settings { session_folder: Some(PathBuf::from("/from/settings")), ..Settings::default() };
+    let abs = |p: &str| std::path::absolute(p).unwrap();
+
+    let r = resolve_session_folder(Some("/from/flag".into()), Some(OsString::from("/from/env")), &settings, default.clone(), ok);
+    assert_eq!((r.path, r.source, r.warning), (abs("/from/flag"), FolderSource::CommandLine, None));
+    let r = resolve_session_folder(None, Some(OsString::from("/from/env")), &settings, default.clone(), ok);
+    assert_eq!((r.path, r.source), (abs("/from/env"), FolderSource::Environment));
+    let r = resolve_session_folder(None, Some(OsString::new()), &settings, default.clone(), ok);
+    assert_eq!((r.path, r.source), (abs("/from/settings"), FolderSource::SettingsFile), "an empty variable is not set");
+    let r = resolve_session_folder(None, None, &Settings::default(), default.clone(), ok);
+    assert_eq!((r.path, r.source, r.warning), (default, FolderSource::Default, None));
+}
+
+#[test]
+fn a_folder_that_cannot_be_used_falls_back_to_the_default_and_says_why() {
+    let dir = TempDir::new("fallback");
+    let default = dir.0.join("default-sessions");
+
+    // A path through a file can't be made into a folder.
+    let file = dir.0.join("a-file");
+    std::fs::write(&file, b"x").unwrap();
+    let bad = file.join("sessions");
+    assert!(check_folder(&bad).is_err());
+    let r = resolve_session_folder(Some(bad.clone()), None, &Settings::default(), default.clone(), check_folder);
+    assert_eq!((&r.path, r.source), (&default, FolderSource::Default));
+    let w = r.warning.unwrap();
+    assert!(w.contains(&bad.display().to_string()) && w.contains(&default.display().to_string()) && w.contains("--session-dir"), "{w}");
+
+    // A folder the check refuses (as a read-only one would be), from the settings file.
+    let settings = Settings { session_folder: Some(dir.0.join("read-only")), ..Settings::default() };
+    let refuse = |p: &Path| if p.ends_with("read-only") { Err("it can't be written to (denied)".to_string()) } else { Ok(()) };
+    let r = resolve_session_folder(None, None, &settings, default.clone(), refuse);
+    assert_eq!(r.path, default);
+    assert!(r.warning.unwrap().contains("can't be written to"));
+}
+
+#[test]
+fn check_folder_makes_a_missing_folder_and_leaves_no_probe_behind() {
+    let dir = TempDir::new("check");
+    let target = dir.0.join("a").join("b");
+    check_folder(&target).unwrap();
+    assert!(target.is_dir());
+    assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+    assert!(check_folder(Path::new("")).is_err());
+}
+
+#[test]
+fn concurrent_saves_do_not_share_temp_files() {
+    let dir = TempDir::new("concurrent-saves");
+    let file = Arc::new(dir.0.join("settings.txt"));
+    let mut threads = Vec::new();
+    for worker in 0..8 {
+        let file = Arc::clone(&file);
+        threads.push(thread::spawn(move || {
+            let settings = Settings { session_folder: Some(PathBuf::from(format!("/w{worker}"))), ..Default::default() };
+            for _ in 0..4 {
+                settings.save(&file).unwrap();
+            }
+            settings
+        }));
+    }
+
+    let writers: Vec<_> = threads.into_iter().map(|thread| thread.join().unwrap()).collect();
+    let text = std::fs::read_to_string(&*file).unwrap();
+    assert!(writers.iter().any(|settings| settings.to_text() == text), "{text}");
+    let entries: Vec<_> = std::fs::read_dir(&dir.0).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+    assert_eq!(entries, vec![std::ffi::OsString::from("settings.txt")]);
+}
+
+#[test]
+fn the_time_display_is_saved_and_read_back() {
+    use wavcraft_core::TimeFormat;
+    let t = TempDir::new("time-display");
+    let file = t.0.join("settings.txt");
+    assert_eq!(Settings::load(&file).time_display, TimeFormat::Decimal, "the default");
+    for f in TimeFormat::ALL {
+        Settings { time_display: f, ..Settings::default() }.save(&file).unwrap();
+        assert_eq!(Settings::load(&file).time_display, f);
+    }
+    assert_eq!(Settings::parse("time_display = nonsense\n").time_display, TimeFormat::Decimal);
+}
