@@ -18,13 +18,14 @@
 //! Audition's controls are a behaviour reference only: no code or presets from any other
 //! program.
 
+mod run;
+
 use std::io;
 
 use super::{Effect, ParamDesc, Run, RunContext};
-use crate::doc::DocState;
 use crate::noise::{self, NoisePrint};
-use crate::stft::{Placement, Stft, read_padded};
-use std::sync::Arc;
+use crate::stft::Stft;
+use run::NrRun;
 
 /// A bin counts as noise up to this multiple of the print's mean magnitude. Noise bins are
 /// Rayleigh-distributed around the mean, so a margin of 3.5 leaves about 0.01 % of them above it.
@@ -48,6 +49,7 @@ const P: &[ParamDesc] = &[
     ParamDesc::choice("noise_only", "Output noise only", &["Off", "On"], 0),
 ];
 
+/// Returns the selected FFT window size from `params`.
 fn size(params: &[f64]) -> usize {
     SIZES[(params.get(5).copied().unwrap_or(2.0) as usize).min(SIZES.len() - 1)]
 }
@@ -65,26 +67,20 @@ pub fn threshold_curve_db(print: &NoisePrint, channel: usize, params: &[f64]) ->
     threshold(print, channel, size(params)).iter().map(|&t| 20.0 * f64::from(t).log10()).collect()
 }
 
-/// One run: a snapshot of the document to read each chunk's context from, and the settings.
-struct NrRun {
-    doc: DocState,
-    print: Arc<NoisePrint>,
-    channels: Vec<usize>,
-    range_start: u64,
-    params: Vec<f64>,
-    stft: Stft,
-}
-
 impl Effect for NoiseReduction {
+    /// Returns the stable identifier `"noise_reduction"`.
     fn id(&self) -> &'static str {
         "noise_reduction"
     }
+    /// Returns the display name `"Noise Reduction"`.
     fn name(&self) -> &'static str {
         "Noise Reduction"
     }
+    /// Returns the parameter descriptors for Noise Reduction.
     fn parameters(&self) -> &'static [ParamDesc] {
         P
     }
+    /// Starts a stateful Noise Reduction run using the currently captured noise print.
     fn begin(&self, params: &[f64], ctx: &RunContext) -> io::Result<Option<Box<dyn Run>>> {
         let bad = |why: String| io::Error::new(io::ErrorKind::InvalidInput, why);
         let Some(print) = noise::current() else {
@@ -94,69 +90,11 @@ impl Effect for NoiseReduction {
             return Err(bad(format!("The noise print is {} Hz but this file is {} Hz", print.sample_rate, ctx.sample_rate)));
         }
         let stft = Stft::new(size(params), 75).map_err(bad)?;
-        let run = NrRun { doc: ctx.doc.clone(), print, channels: ctx.channels.clone(), range_start: ctx.range.start, params: params.to_vec(), stft };
+        let run = NrRun::new(ctx.doc.clone(), print, ctx.channels.clone(), ctx.range.start, params.to_vec(), stft);
         Ok(Some(Box::new(run)))
     }
+    /// Unsupported stateless entry point; Noise Reduction requires `Effect::begin`.
     fn process(&self, _params: &[f64], _first_frame: u64, _input: &[&[f32]], _output: &mut [&mut [f32]]) -> io::Result<()> {
         Err(io::Error::other("Noise Reduction needs a run (Effect::begin)"))
-    }
-}
-
-impl Run for NrRun {
-    fn process(&mut self, first_frame: u64, input: &[&[f32]], output: &mut [&mut [f32]]) -> io::Result<()> {
-        let params = &self.params;
-        let stft = &self.stft;
-        let n = stft.size();
-        let bins = stft.bins();
-        let floor = 10f32.powf(-((params[0] * params[1] / 100.0) as f32 + ALLOWANCE_DB * (params[1] / 100.0) as f32) / 20.0);
-        let width = (params[2] / 100.0 * 16.0).round() as usize;
-        let decay = 0.98 * (params[4] / 100.0) as f32;
-        let blend = 0.8 * (params[3] / 100.0) as f32;
-        let noise_only = params[6] >= 1.0;
-        // `first_frame` is already a document frame: `range_start` is only the grid origin.
-        let context = n + WARMUP * stft.hop();
-        let in_abs = first_frame as i64 - context as i64;
-        let out_abs = first_frame as i64;
-        for ((out, inp), &channel) in output.iter_mut().zip(input).zip(&self.channels) {
-            let audio = read_padded(&self.doc, channel, in_abs, context + out.len() + context)?;
-            let limit = threshold(&self.print, channel, n);
-            let mut raw = vec![0.0f32; bins];
-            let mut held = vec![0.0f32; bins];
-            let mut last = vec![0.0f32; bins];
-            let mut sums = vec![0.0f32; bins + 1];
-            let mut primed = false;
-            let place = Placement { input_abs: in_abs, out_abs, grid: self.range_start as i64, warmup: WARMUP };
-            stft.process(&audio, out, place, |spec| {
-                for k in 0..bins {
-                    let t = (spec[k].norm() / limit[k] - 1.0).clamp(0.0, 1.0);
-                    raw[k] = floor + (1.0 - floor) * t * t * (3.0 - 2.0 * t);
-                }
-                if width > 0 {
-                    for k in 0..bins {
-                        sums[k + 1] = sums[k] + raw[k];
-                    }
-                    for k in 0..bins {
-                        let (a, b) = (k.saturating_sub(width), (k + width + 1).min(bins));
-                        let mean = (sums[b] - sums[a]) / (b - a) as f32;
-                        held[k] = raw[k].max(mean);
-                    }
-                } else {
-                    held.copy_from_slice(&raw);
-                }
-                for k in 0..bins {
-                    let g = if primed { held[k].max(decay * last[k]) } else { held[k] };
-                    let g = if primed { blend * last[k] + (1.0 - blend) * g } else { g };
-                    last[k] = g;
-                    spec[k] *= g;
-                }
-                primed = true;
-            });
-            if noise_only {
-                for (o, i) in out.iter_mut().zip(inp.iter()) {
-                    *o = *i - *o;
-                }
-            }
-        }
-        Ok(())
     }
 }
