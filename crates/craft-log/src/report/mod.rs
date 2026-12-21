@@ -21,6 +21,10 @@ mod system;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+#[allow(unused_imports)]
+use std::path::Path;
+
 use crate::App;
 
 pub use files::{created, last_line_with, modified, newest_file};
