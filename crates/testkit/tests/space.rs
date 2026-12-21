@@ -2,6 +2,9 @@
 //! full (with an injected free-space function, so no real disk is filled), and a disk that fills
 //! up part way through.
 
+#[path = "space/refusal.rs"]
+mod refusal;
+
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -9,25 +12,27 @@ use std::sync::atomic::AtomicBool;
 use soundcraft_audio_io::{AudioBuffer, BitDepth, EncodeOptions, FileFormat};
 use wavcraft_core::io::{OpenError, OpenOptions, open};
 use wavcraft_core::space::{self, MARGIN_BYTES, raw_store_bytes, store_bytes};
-use wavcraft_core::store::StoreOptions;
 
 /// A folder in the system's temp directory, removed when dropped.
-struct TempDir(PathBuf);
+pub(crate) struct TempDir(pub(crate) PathBuf);
 
 impl TempDir {
-    fn new(name: &str) -> TempDir {
+    /// Creates a fresh temporary folder named for this process and `name`.
+    pub(crate) fn new(name: &str) -> TempDir {
         let dir = std::env::temp_dir().join(format!("wavcraft-space-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         TempDir(dir)
     }
 
-    fn is_empty(&self) -> bool {
+    /// Returns whether the temporary folder holds zero entries.
+    pub(crate) fn is_empty(&self) -> bool {
         std::fs::read_dir(&self.0).unwrap().count() == 0
     }
 }
 
 impl Drop for TempDir {
+    /// Removes the temporary folder when dropped.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
@@ -39,17 +44,20 @@ thread_local! {
     static FREE: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
+/// Returns the thread-local injected free-space byte count.
 fn injected_free(_: &Path) -> Option<u64> {
     FREE.with(Cell::get)
 }
 
-fn open_with_free(path: &Path, root: &Path, free: Option<u64>) -> Result<wavcraft_core::DocState, OpenError> {
+/// Opens `path` into `root` using an injected `free` disk-space reading.
+pub(crate) fn open_with_free(path: &Path, root: &Path, free: Option<u64>) -> Result<wavcraft_core::DocState, OpenError> {
     FREE.with(|f| f.set(free));
     let opts = OpenOptions { sessions_root: Some(root.to_path_buf()), free_space: Some(injected_free), ..OpenOptions::default() };
     open(path, &opts, &mut |_| {}, &AtomicBool::new(false))
 }
 
-fn write_file(dir: &Path, name: &str, format: FileFormat, depth: BitDepth, channels: usize, frames: usize) -> PathBuf {
+/// Encodes and writes a deterministic test audio file to `dir/name`.
+pub(crate) fn write_file(dir: &Path, name: &str, format: FileFormat, depth: BitDepth, channels: usize, frames: usize) -> PathBuf {
     let buf = AudioBuffer {
         sample_rate: 48_000,
         channels: (0..channels).map(|c| (0..frames).map(|n| ((n * (c + 3)) % 200) as f32 / 200.0 - 0.5).collect()).collect(),
@@ -108,57 +116,4 @@ fn the_estimate_is_the_stored_bytes_a_sample_plus_a_margin() {
         let doc = open_with_free(&path, &root.0, Some(want)).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(doc.disk_bytes_referenced(), raw_store_bytes(frames as u64, channels as u64, width), "{name}");
     }
-}
-
-#[test]
-fn too_little_room_is_refused_with_a_clear_message_and_unknown_room_is_not() {
-    let dir = TempDir::new("refuse");
-    let root = TempDir::new("refuse-sessions");
-    let path = write_file(&dir.0, "s.wav", FileFormat::Wav, BitDepth::Int16, 2, 50_000);
-    let needed = store_bytes(50_000, 2, 2);
-
-    let err = open_with_free(&path, &root.0, Some(needed - 1)).unwrap_err();
-    assert_eq!(err, OpenError::NoSpace { needed, free: needed - 1, folder: root.0.clone(), estimated: false });
-    let msg = err.to_string();
-    for part in [
-        space::format_bytes(needed).as_str(),
-        &space::format_bytes(needed - 1),
-        &root.0.display().to_string(),
-        "WAVCRAFT_SESSION_DIR",
-        "Session Folder",
-    ] {
-        assert!(msg.contains(part), "the message names {part:?}: {msg}");
-    }
-    assert!(root.is_empty());
-
-    // Exactly enough opens; an unknown free space opens (the check is skipped).
-    assert!(open_with_free(&path, &root.0, Some(needed)).is_ok());
-    assert!(open_with_free(&path, &root.0, None).is_ok());
-    assert!(root.is_empty(), "documents dropped, their session folders gone");
-}
-
-#[test]
-fn a_disk_that_fills_up_part_way_gives_an_error_and_leaves_nothing() {
-    let dir = TempDir::new("full");
-    let root = TempDir::new("full-sessions");
-    // 300,000 stereo frames is 1.2 MB stored as 16-bit; the store may take 1 MB.
-    for (name, format) in [("big.wav", FileFormat::Wav), ("big.flac", FileFormat::Flac)] {
-        let path = write_file(&dir.0, name, format, BitDepth::Int16, 2, 300_000);
-        let opts = OpenOptions {
-            sessions_root: Some(root.0.clone()),
-            store: StoreOptions { max_bytes: Some(1 << 20), ..StoreOptions::default() },
-            free_space: Some(|_| Some(u64::MAX)),
-            ..OpenOptions::default()
-        };
-        let err = open(&path, &opts, &mut |_| {}, &AtomicBool::new(false)).unwrap_err();
-        assert_eq!(err, OpenError::DiskFull { folder: root.0.clone() }, "{name}");
-        assert!(err.to_string().contains("WAVCRAFT_SESSION_DIR"), "{name}: {err}");
-        assert!(root.is_empty(), "{name}: the partial session is gone");
-    }
-}
-
-#[test]
-fn the_real_free_space_is_known_for_the_temp_folder() {
-    let free = space::free_space(&std::env::temp_dir());
-    assert!(free.is_some_and(|f| f > 0), "{free:?}");
 }
