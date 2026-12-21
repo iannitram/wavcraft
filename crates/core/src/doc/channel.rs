@@ -1,60 +1,12 @@
+//! Single-channel piece table ([`Channel`]) mapping timeline frame positions to store [`Piece`]s.
+
 use std::io;
 use std::sync::Arc;
 
-use crate::store::{BlockHandle, Store};
+use crate::store::Store;
 
-/// Part of one block.
-#[derive(Debug, Clone)]
-pub struct Piece {
-    block: Arc<BlockHandle>,
-    offset: u32,
-    len: u32,
-}
-
-impl Piece {
-    /// `len` frames of `block` from `offset`. `None` if that is empty or runs past the block.
-    pub fn new(block: Arc<BlockHandle>, offset: u32, len: u32) -> Option<Piece> {
-        let end = u64::from(offset) + u64::from(len);
-        (len > 0 && end <= u64::from(block.frames())).then_some(Piece { block, offset, len })
-    }
-
-    /// The whole of `block`.
-    pub fn whole(block: Arc<BlockHandle>) -> Option<Piece> {
-        let len = block.frames();
-        Piece::new(block, 0, len)
-    }
-
-    /// `len` frames of silence (the zero block). `None` for 0.
-    pub fn zeros(len: u32) -> Option<Piece> {
-        Piece::new(Store::zero(), 0, len)
-    }
-
-    pub fn block(&self) -> &Arc<BlockHandle> {
-        &self.block
-    }
-
-    pub fn offset(&self) -> u32 {
-        self.offset
-    }
-
-    pub fn len(&self) -> u32 {
-        self.len
-    }
-
-    /// Never true: a piece holds at least one frame.
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    /// The frames `[from, to)` of this piece (relative to its start), as a piece of the same
-    /// block. `None` if empty or out of range.
-    pub fn sub(&self, from: u32, to: u32) -> Option<Piece> {
-        if from >= to || to > self.len {
-            return None;
-        }
-        Piece::new(self.block.clone(), self.offset + from, to - from)
-    }
-}
+mod piece;
+pub use piece::Piece;
 
 /// One channel: pieces in order, and `ends[i]` = frames up to and including piece `i`.
 #[derive(Debug, Clone, Default)]
@@ -64,10 +16,12 @@ pub struct Channel {
 }
 
 impl Channel {
+    /// Construct an empty channel with zero frames.
     pub fn new() -> Channel {
         Channel::default()
     }
 
+    /// Construct a channel by appending each piece in order.
     pub fn from_pieces(pieces: impl IntoIterator<Item = Piece>) -> Channel {
         let mut ch = Channel::new();
         for p in pieces {
@@ -116,14 +70,17 @@ impl Channel {
         self.ends.last().copied().unwrap_or(0)
     }
 
+    /// Whether the channel contains zero frames.
     pub fn is_empty(&self) -> bool {
         self.ends.is_empty()
     }
 
+    /// Ordered slice of pieces comprising this channel.
     pub fn pieces(&self) -> &[Piece] {
         &self.pieces
     }
 
+    /// Number of pieces in this channel.
     pub fn piece_count(&self) -> usize {
         self.pieces.len()
     }

@@ -1,11 +1,15 @@
+//! Types, constants, and summary helpers for audio statistics.
+
+mod rms;
+
 use std::ops::Range;
+
+pub use rms::{DEFAULT_RMS_WINDOW_MS, RmsReference, RmsSettings};
 
 /// Magnitude at or above which a sample counts as at full scale (a 16-bit 32767 is 0.99997).
 pub const CLIP_LEVEL: f32 = 0.9999;
 /// Fewest consecutive full-scale samples that make a possibly clipped run.
 pub const MIN_CLIP_RUN: u64 = 2;
-/// Default RMS window.
-pub const DEFAULT_RMS_WINDOW_MS: u32 = 50;
 /// Run starts kept per channel (the counts go on past it).
 pub const MAX_CLIP_RUNS_KEPT: usize = 100_000;
 /// Frames read from the document at a time.
@@ -14,50 +18,6 @@ pub const SCAN_CHUNK_FRAMES: usize = 65_536;
 /// Linear amplitude to dBFS (`-inf` for 0).
 pub fn to_db(x: f64) -> f64 {
     if x <= 0.0 { f64::NEG_INFINITY } else { 20.0 * x.log10() }
-}
-
-/// Which wave reads 0 dB in the RMS figures (roadmap A315). A full-scale square wave has RMS 1.0;
-/// a full-scale sine has RMS 1/sqrt(2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum RmsReference {
-    /// 0 dB is a full-scale square wave, i.e. plain dBFS of the RMS value (the default).
-    #[default]
-    Square,
-    /// 0 dB is a full-scale sine wave: a full-scale sine reads 0 dB, a full-scale square +3.01 dB.
-    Sine,
-}
-
-impl RmsReference {
-    /// dB to add to a plain dBFS RMS figure so that this reference wave reads 0 dB.
-    pub fn offset_db(self) -> f64 {
-        match self {
-            RmsReference::Square => 0.0,
-            RmsReference::Sine => 20.0 * std::f64::consts::FRAC_1_SQRT_2.recip().log10(),
-        }
-    }
-
-    /// An RMS value (linear, 1.0 = full-scale square) in dB relative to this reference
-    /// (`-inf` for 0).
-    pub fn db(self, rms: f64) -> f64 {
-        to_db(rms) + self.offset_db()
-    }
-}
-
-/// RMS settings (roadmap A315). The window and the DC option change what [`scan_with`](super::scan_with)
-/// measures; the reference only changes how the RMS values are shown ([`RmsReference::db`]).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RmsSettings {
-    pub window_ms: u32,
-    /// Remove the mean (the window's own mean for window RMS, the whole range's for the total)
-    /// before taking the RMS.
-    pub account_for_dc: bool,
-    pub reference: RmsReference,
-}
-
-impl Default for RmsSettings {
-    fn default() -> RmsSettings {
-        RmsSettings { window_ms: DEFAULT_RMS_WINDOW_MS, account_for_dc: false, reference: RmsReference::Square }
-    }
 }
 
 /// The numbers for one channel.
@@ -88,21 +48,27 @@ pub struct ChannelStats {
 }
 
 impl ChannelStats {
+    /// Peak amplitude in dBFS.
     pub fn peak_db(&self) -> f64 {
         to_db(f64::from(self.peak))
     }
+    /// DC offset as a percentage of full scale.
     pub fn dc_percent(&self) -> f64 {
         self.dc_offset * 100.0
     }
+    /// Quietest window RMS in dBFS.
     pub fn rms_min_db(&self) -> f64 {
         to_db(self.rms_min)
     }
+    /// Loudest window RMS in dBFS.
     pub fn rms_max_db(&self) -> f64 {
         to_db(self.rms_max)
     }
+    /// Mean window RMS in dBFS.
     pub fn rms_avg_db(&self) -> f64 {
         to_db(self.rms_avg)
     }
+    /// Overall RMS across the range in dBFS.
     pub fn rms_total_db(&self) -> f64 {
         to_db(self.rms_total)
     }

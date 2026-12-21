@@ -1,5 +1,5 @@
 //! Command line for a headless batch run (roadmap C239, sub-job a): a pure parser from the
-//! argument list to a checked [`BatchCli`], and the [`Job`] it describes. No file is opened and
+//! argument list to a checked [`BatchCli`], and the `Job` it describes. No file is opened and
 //! nothing is printed here; running the job and the exit codes are sub-job b.
 //!
 //! ```text
@@ -20,10 +20,14 @@
 //! - `--` ends the flags: every later argument is an input file, even one starting with `-`.
 //! - Arguments are `&str`: a file name that is not UTF-8 is out of scope.
 
+mod text;
+
 use std::path::{Path, PathBuf};
 
-use crate::batch::{Job, Op, output_name};
+use crate::batch::{Op, output_name};
 use crate::save::SampleType;
+
+pub use text::{parse_bits, to_job, usage};
 
 /// A checked batch command line.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,17 +50,6 @@ fn split_flag(arg: &str) -> (&str, Option<&str>) {
     match arg.split_once('=') {
         Some((flag, value)) => (flag, Some(value)),
         None => (arg, None),
-    }
-}
-
-/// `16`, `24`, `32f` or `same` (the last is `None`), else an error that starts with `--bits`.
-pub fn parse_bits(text: &str) -> Result<Option<SampleType>, String> {
-    match text {
-        "16" => Ok(Some(SampleType::Int16)),
-        "24" => Ok(Some(SampleType::Int24)),
-        "32f" => Ok(Some(SampleType::Float32)),
-        "same" => Ok(None),
-        other => Err(format!("--bits must be 16, 24, 32f or same, not {other:?}")),
     }
 }
 
@@ -144,33 +137,4 @@ pub fn parse_batch_args(args: &[String]) -> Result<BatchCli, String> {
         return Err("no input files".to_string());
     }
     Ok(BatchCli { inputs, out_dir, name_pattern: name_pattern.unwrap_or_else(|| "{name}".to_string()), steps, sample_type })
-}
-
-/// The help text for the batch command line.
-pub fn usage() -> String {
-    [
-        "usage: wavcraft --batch --out DIR [--name PATTERN] [--bits 16|24|32f|same] [--step \"<op words>\"]... [--] FILE...",
-        "  --batch         run without a window (required)",
-        "  --out DIR       output folder (required)",
-        "  --name PATTERN  output name without .wav; {name} is the input's name, {n} its place from 1 (default {name})",
-        "  --bits TYPE     sample type: 16, 24, 32f (float) or same as the source (default same)",
-        "  --step \"WORDS\"  one step: normalize peak=<dBFS>, gain db=<dB> or mono; repeat for a chain, run in order",
-        "  --              end of options: every later argument is an input file",
-    ]
-    .join(
-        "
-",
-    )
-}
-
-/// The job this command line describes (`overwrite` stays off).
-pub fn to_job(cli: &BatchCli) -> Job {
-    Job {
-        inputs: cli.inputs.clone(),
-        ops: cli.steps.clone(),
-        out_dir: cli.out_dir.clone(),
-        pattern: cli.name_pattern.clone(),
-        sample_type: cli.sample_type,
-        overwrite: false,
-    }
 }

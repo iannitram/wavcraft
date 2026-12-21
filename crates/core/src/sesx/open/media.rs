@@ -1,5 +1,7 @@
 //! Media file resolution, decoding, resampling, and offline source tracking for `.sesx` sessions.
 
+mod locate;
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -9,56 +11,9 @@ use soundcraft_model::time::SampleRate;
 use soundcraft_model::{ChannelFormat, Session, Source, SourceAudio, SourceId};
 
 use crate::multitrack::{fit_channels, read_audio_file, resample_model_buffer};
-use crate::session_file::resolve_path;
 use crate::sesx::convert::file_format_for_path;
 use crate::sesx::xml_read::{RawClip, RawFile, RawTrack};
-
-/// Resolve a `.sesx` `<file>` entry on disk using relative path, absolute path, and session subfolders.
-fn locate_sesx_media(sesx_dir: &Path, file: &RawFile) -> PathBuf {
-    let mut candidates = Vec::new();
-    if !file.relative_path.is_empty() {
-        candidates.push(resolve_path(sesx_dir, &file.relative_path));
-    }
-    if !file.absolute_path.is_empty() {
-        candidates.push(PathBuf::from(&file.absolute_path));
-    }
-    let fname = Path::new(&file.relative_path)
-        .file_name()
-        .or_else(|| Path::new(&file.absolute_path).file_name())
-        .and_then(|n| n.to_str())
-        .map(str::to_string)
-        .or_else(|| {
-            file.relative_path
-                .rsplit(['/', '\\'])
-                .next()
-                .filter(|s| !s.is_empty())
-                .or_else(|| file.absolute_path.rsplit(['/', '\\']).next().filter(|s| !s.is_empty()))
-                .map(str::to_string)
-        });
-    if let Some(name) = fname {
-        candidates.push(sesx_dir.join(&name));
-        candidates.push(sesx_dir.join("Imported Files").join(&name));
-        candidates.push(sesx_dir.join("Recorded").join(&name));
-    }
-    for c in &candidates {
-        if c.is_file() {
-            return c.canonicalize().unwrap_or_else(|_| c.clone());
-        }
-    }
-    candidates.into_iter().next().unwrap_or_else(|| sesx_dir.join(format!("file_{}.wav", file.id)))
-}
-
-fn compute_max_clip_src_ends(tracks: &[RawTrack]) -> HashMap<&str, u64> {
-    let mut max_clip_src_end: HashMap<&str, u64> = HashMap::new();
-    for tr in tracks {
-        for cl in &tr.clips {
-            let need = cl.source_out_point.max(cl.end_point.saturating_sub(cl.start_point)).max(1) as u64;
-            let entry = max_clip_src_end.entry(cl.file_id.as_str()).or_insert(0);
-            *entry = (*entry).max(need);
-        }
-    }
-    max_clip_src_end
-}
+use locate::{compute_max_clip_src_ends, locate_sesx_media};
 
 /// Decodes and caches each unique audio file once, resampled to the session sample rate.
 pub(super) struct MediaLoader<'a> {
@@ -73,6 +28,7 @@ pub(super) struct MediaLoader<'a> {
 }
 
 impl<'a> MediaLoader<'a> {
+    /// Construct a new `MediaLoader` for the given `.sesx` directory, sample rate, files, and tracks.
     pub(super) fn new(sesx_dir: &'a Path, rate: SampleRate, files: &'a [RawFile], tracks: &'a [RawTrack]) -> Self {
         let file_map = files.iter().map(|f| (f.id.as_str(), f)).collect();
         let max_clip_src_end = compute_max_clip_src_ends(tracks);
@@ -88,6 +44,7 @@ impl<'a> MediaLoader<'a> {
         }
     }
 
+    /// Resolve, decode, channel-fit, and register a clip's audio source in `session`.
     pub(super) fn resolve_source(&mut self, session: &mut Session, cl: &RawClip, format: ChannelFormat) -> Option<SourceId> {
         let key = (cl.file_id.clone(), format);
         if let Some(&existing) = self.source_cache.get(&key) {
@@ -165,6 +122,7 @@ impl<'a> MediaLoader<'a> {
         Some(sid)
     }
 
+    /// Consume the loader and return any accumulated offline media warning messages.
     pub(super) fn into_messages(self) -> Vec<String> {
         self.messages
     }
