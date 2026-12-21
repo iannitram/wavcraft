@@ -1,16 +1,20 @@
-use std::collections::HashMap;
+//! Durable journal writer and background [`Autosaver`] queue for session crash-recovery snapshots.
+
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Sender, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::codec::encode;
 use super::{JOURNAL_FILE, JOURNAL_TMP, Snapshot};
-use crate::store::{BlockHandle, BlockId, Store};
+use crate::store::Store;
+
+mod worker;
+use worker::{Shared, worker};
 
 /// Write `snap` as the session's journal, durably: sync the store, write the new file beside the
 /// old one, fsync it, rename it over, fsync the folder. Returns the journal's size in bytes. The
@@ -65,15 +69,6 @@ impl AutosaveStats {
     }
 }
 
-#[derive(Default)]
-struct Shared {
-    offered: AtomicU64,
-    handled: AtomicU64,
-    written: AtomicU64,
-    failed: AtomicU64,
-    last_error: Mutex<Option<String>>,
-}
-
 /// Writes journals on a worker thread: [`offer`](Autosaver::offer) is cheap and never blocks on
 /// the disk; of snapshots that pile up only the newest is written. Dropping it waits for the
 /// write in progress and stops the thread (so the store can then close).
@@ -103,6 +98,7 @@ impl Autosaver {
         }
     }
 
+    /// Return atomic counters for offered, handled, written, and failed snapshots.
     pub fn stats(&self) -> AutosaveStats {
         let s = &self.shared;
         AutosaveStats {
@@ -132,55 +128,11 @@ impl Autosaver {
 }
 
 impl Drop for Autosaver {
+    /// Close the snapshot channel and join the background autosave thread.
     fn drop(&mut self) {
         self.tx = None;
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
     }
-}
-
-fn worker(store: &Store, rx: &Receiver<Snapshot>, sh: &Shared) {
-    // The blocks of the journal last made durable: held so the store keeps their packs.
-    let mut pin: Vec<Arc<BlockHandle>> = Vec::new();
-    while let Ok(mut snap) = rx.recv() {
-        let mut taken = 1;
-        while let Ok(newer) = rx.try_recv() {
-            snap = newer;
-            taken += 1;
-        }
-        match write_journal(store, &snap) {
-            Ok(_) => {
-                pin = pinned(&snap);
-                sh.written.fetch_add(1, Ordering::SeqCst);
-                if let Ok(mut e) = sh.last_error.lock() {
-                    *e = None;
-                }
-            }
-            Err(e) => {
-                sh.failed.fetch_add(1, Ordering::SeqCst);
-                log::warn!(target: "wavcraft", "autosave: could not write the journal in {}: {e}", store.dir().display());
-                if let Ok(mut le) = sh.last_error.lock() {
-                    *le = Some(e.to_string());
-                }
-            }
-        }
-        drop(snap);
-        sh.handled.fetch_add(taken, Ordering::SeqCst);
-    }
-    drop(pin);
-}
-
-fn pinned(snap: &Snapshot) -> Vec<Arc<BlockHandle>> {
-    let mut seen: HashMap<BlockId, Arc<BlockHandle>> = HashMap::new();
-    for (_, st) in &snap.steps {
-        for ch in st.channels() {
-            for p in ch.pieces() {
-                if !p.block().is_zero() {
-                    seen.entry(p.block().id()).or_insert_with(|| p.block().clone());
-                }
-            }
-        }
-    }
-    seen.into_values().collect()
 }
