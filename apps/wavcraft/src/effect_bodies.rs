@@ -53,7 +53,7 @@ const SCALE_WORD_W: f32 = SLIDER_W / 3.0;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BodyState {
     /// Channel Mixer: the output channel tab (0 L, 1 R).
-    pub mixer_tab: usize;
+    pub mixer_tab: usize,
     /// Dynamics Processing: the tab (0 Dynamics, 1 Settings).
     pub dynproc_tab: usize,
 }
