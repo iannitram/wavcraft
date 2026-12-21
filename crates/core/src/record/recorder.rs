@@ -1,13 +1,18 @@
+//! Background recording writer thread, take metadata, and live status readout.
+
+mod writer_loop;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::format::RecFormat;
 use super::ring::Ring;
 use super::writer::TakeWriter;
+use writer_loop::write_loop;
 
 /// How often the header's sizes are rewritten and the file synced.
 pub const HEADER_INTERVAL: Duration = Duration::from_secs(1);
@@ -70,14 +75,17 @@ impl Recorder {
         Ok(Recorder { shared, handle: Some(handle), path, fmt })
     }
 
+    /// Returns the filesystem path of the take being recorded.
     pub fn path(&self) -> &Path {
         &self.path
     }
 
+    /// Returns the audio recording format of this take.
     pub fn format(&self) -> RecFormat {
         self.fmt
     }
 
+    /// Returns a snapshot of the current recording progress and any writer error.
     pub fn status(&self) -> RecStatus {
         RecStatus {
             frames: self.shared.frames.load(Ordering::Relaxed),
@@ -93,6 +101,7 @@ impl Recorder {
         self.finish()
     }
 
+    /// Signals the writer thread to stop, joins it, and returns the completed take metadata.
     fn finish(&mut self) -> Take {
         self.shared.stop.store(true, Ordering::Release);
         let mut error = None;
@@ -107,57 +116,10 @@ impl Recorder {
 }
 
 impl Drop for Recorder {
+    /// Ensures the writer thread is stopped and the take finalized on drop.
     fn drop(&mut self) {
         if self.handle.is_some() {
             self.finish();
         }
     }
-}
-
-fn write_loop(mut w: TakeWriter, shared: &Shared, stall: Duration) -> TakeWriter {
-    let mut buf: Vec<f32> = Vec::new();
-    let max_frames = 8_192;
-    let mut last_header = Instant::now();
-    let fail = |why: String| {
-        if let Ok(mut e) = shared.error.lock() {
-            e.get_or_insert(why);
-        }
-    };
-    let began = Instant::now();
-    while began.elapsed() < stall && !shared.stop.load(Ordering::Acquire) {
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    loop {
-        // Read the stop flag first: whatever is queued before it was set is still drained.
-        let stopping = shared.stop.load(Ordering::Acquire);
-        buf.clear();
-        let n = shared.ring.pop(&mut buf, max_frames);
-        if n > 0 {
-            let result = w.write_frames(&buf);
-            shared.frames.store(w.frames(), Ordering::Relaxed);
-            shared.file_bytes.store(w.file_bytes(), Ordering::Relaxed);
-            if let Err(e) = result {
-                fail(format!("writing the take stopped: {e}"));
-                break;
-            }
-        }
-        if last_header.elapsed() >= HEADER_INTERVAL {
-            if let Err(e) = w.update_header() {
-                fail(format!("updating the take's header failed: {e}"));
-                break;
-            }
-            last_header = Instant::now();
-        }
-        if n == 0 {
-            if stopping {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
-    match w.update_header() {
-        Ok(()) => w.finish_clean(),
-        Err(e) => fail(format!("finishing the take's header failed: {e}")),
-    }
-    w
 }
