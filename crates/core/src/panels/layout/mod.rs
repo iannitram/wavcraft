@@ -4,6 +4,7 @@ mod codec;
 mod commands;
 mod dividers;
 mod floating;
+mod maximize;
 #[cfg(test)]
 mod tests;
 
@@ -23,6 +24,7 @@ pub const FLOAT_SIZE_RANGE: (f32, f32) = (120.0, 4000.0);
 const FLOAT_POS_LIMIT: f32 = 20000.0;
 pub(super) const DEFAULT_FLOAT_SIZE: [f32; 2] = [320.0, 260.0];
 
+/// Return the tab-array index (`0..3`) for a docked zone, or `None` for `Center`.
 fn zone_index(zone: DockSide) -> Option<usize> {
     ZONES.iter().position(|z| *z == zone)
 }
@@ -47,6 +49,7 @@ pub struct Layout {
 }
 
 impl Default for Layout {
+    /// Build the default docking layout from the panel registry.
     fn default() -> Self {
         let mut tabs: [Vec<String>; 3] = Default::default();
         for p in REGISTRY {
@@ -130,33 +133,7 @@ impl Layout {
         Ok(())
     }
 
-    /// Maximise a panel, or restore if it already is. Returns whether it is maximised now, or
-    /// `None` for an unknown id (or a floating panel: dock it first).
-    pub fn toggle_maximize(&mut self, id: &str) -> Option<bool> {
-        by_id(id)?;
-        if self.is_floating(id) {
-            return None;
-        }
-        if self.maximized.as_deref() == Some(id) {
-            self.maximized = None;
-            Some(false)
-        } else {
-            self.activate(id);
-            self.maximized = Some(id.to_string());
-            Some(true)
-        }
-    }
-
-    /// The maximised panel, if any, unless it has been hidden since.
-    pub fn maximized<'a>(&'a self, set: &PanelSet) -> Option<&'a str> {
-        self.maximized.as_deref().filter(|id| set.is_shown(id))
-    }
-
-    /// Back to the normal layout.
-    pub fn restore(&mut self) {
-        self.maximized = None;
-    }
-
+    /// Return whether `zone` has at least one shown panel in `set`.
     fn zone_shown(&self, zone: DockSide, set: &PanelSet) -> bool {
         !self.visible(zone, set).is_empty()
     }
