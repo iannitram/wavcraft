@@ -7,9 +7,9 @@ use wavcraft_core::jobs;
 
 use crate::app::{Running, Selection, WaveApp};
 
-use super::PendingFix;
 #[cfg(test)]
 use super::tests_hold;
+use super::{Ab, PendingFix};
 
 impl WaveApp {
     /// Why no fix can start now, or `None`: the one rule `CHECK fix` refuses by and the panel's
@@ -68,12 +68,14 @@ impl WaveApp {
         };
         #[cfg(test)]
         let hold = tests_hold::take();
+        let before = base.clone();
         let job = jobs::Job::spawn_with(base, suggestion.label, Some(wake), move |doc, cancel, progress| {
             #[cfg(test)]
             tests_hold::wait(hold.as_ref());
             fix::apply_with_progress(doc, &suggestion, crossfades, cancel, progress)
         });
-        self.running = Some(Running { job, fix: Some(PendingFix { next, cursor }) });
+        self.running = Some(Running { job, fix: Some(PendingFix { next, cursor, before }) });
+        self.sync_ab();
         self.halt_play();
         self.check_row = None;
         self.error = None;
@@ -84,7 +86,10 @@ impl WaveApp {
     /// The fix's step is now current: the list is the adopted one.
     pub(in crate::app) fn finish_check_fix(&mut self, fix: PendingFix) {
         let Some(editor) = self.editor.as_ref() else { return };
-        self.check_run.adopt(editor.history.current().clone(), fix.next);
+        let after = editor.history.current().clone();
+        self.check_run.adopt(after.clone(), fix.next);
+        let delete_at = fix.cursor.map(|at| at as u64);
+        self.ab = Some(Ab { doc_id: self.doc_id, before: fix.before, after, delete_at, on_before: false });
         if let Some(at) = fix.cursor {
             self.selection = Selection::at(at);
         }

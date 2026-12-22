@@ -802,6 +802,8 @@ pub struct WaveApp {
     check_run: CheckRun,
     /// The findings row check.next / check.prev or CHECK click last selected.
     check_row: Option<usize>,
+    /// The Before/After comparison of the last `CHECK fix` (K4.9).
+    ab: Option<check_fix::Ab>,
     /// Where the open file came from (kept while an edit leaves the document empty).
     doc_path: PathBuf,
     /// Names the current document (the save in flight belongs to one).
@@ -1276,6 +1278,7 @@ impl WaveApp {
             editor: None,
             check_run: CheckRun::default(),
             check_row: None,
+            ab: None,
             doc_path: PathBuf::new(),
             doc_id: 0,
             doc_serial: 0,
@@ -4898,6 +4901,7 @@ impl WaveApp {
             "match" => self.match_panel(ui),
             "files" => self.files_panel(ui),
             "findings" => {
+                self.ab_toggle(ui);
                 let Some(doc) = self.doc.as_ref() else {
                     ui.label("Run Episode Check to see findings.");
                     return;
@@ -6292,6 +6296,7 @@ impl WaveApp {
         match self.rec.start_with(fmt, limit, punch) {
             Ok(path) => {
                 self.rec.set_into(plan, base, self.doc_id, punch.then_some(from), fmt.rate);
+                self.sync_ab();
                 if punch {
                     // The preroll and the selection play from the original audio while the take waits.
                     self.player.play(from as usize, sel.end as usize);
@@ -6593,6 +6598,7 @@ impl WaveApp {
 
     /// Hand the player the document to play (or none); playback ends.
     fn set_audio(&mut self, state: Option<DocState>) {
+        self.ab = None;
         self.transport.mode = Mode::Stopped;
         self.head_scrub = ScrubState::default();
         // A file's speaker mask and channel count say how it folds down to the device (A134).
@@ -7217,6 +7223,7 @@ impl WaveApp {
         if id == ActionId::EpisodeCheck {
             let Some(state) = self.editor.as_ref().map(|e| e.history.current().clone()) else { return Err("no file is open".to_string()) };
             self.check_run.start(state, ctx);
+            self.sync_ab();
             return Ok(false);
         }
         if matches!(id, ActionId::CheckNext | ActionId::CheckPrev) {
@@ -9389,6 +9396,7 @@ impl WaveApp {
     /// Show the current step: build its peaks (reading the store a chunk at a time) on a worker
     /// thread. No samples are copied; the views and the player read the step from the store.
     fn rebuild(&mut self, ctx: &egui::Context) {
+        self.sync_ab();
         self.edit_picture.begin();
         self.matcher.audio_changed();
         let Some(editor) = &self.editor else { return };
@@ -9432,6 +9440,7 @@ impl WaveApp {
         let channels = editor.channels.within(base.channel_count());
         let job = jobs::Job::spawn_replace(base, range, channels, label, editor.crossfades, Some(wake), producer);
         self.running = Some(Running { job, fix: None });
+        self.sync_ab();
         self.halt_play();
         self.error = None;
         self.notice = None;
@@ -9464,6 +9473,7 @@ impl WaveApp {
             convert::convert(doc, &settings, cancel, progress)
         });
         self.running = Some(Running { job, fix: None });
+        self.sync_ab();
         self.halt_play();
         self.error = None;
         self.notice = None;
@@ -10880,6 +10890,7 @@ impl WaveApp {
                     let row_index = command.strip_prefix("fix ").and_then(|value| value.trim().parse::<usize>().ok());
                     self.check_fix(row_index, ctx)
                 }
+                command if command == "ab" || command.starts_with("ab ") => self.check_ab(command.trim_start_matches("ab")),
                 command if command == "pin" || command.starts_with("pin ") => {
                     let row_index = command.strip_prefix("pin ").and_then(|value| value.trim().parse::<usize>().ok());
                     self.select_and_play_finding("pin", row_index)
@@ -10914,7 +10925,7 @@ impl WaveApp {
                         Err(_) => "ERR CHECK verify <mp3>".to_string(),
                     }
                 }
-                _ => "ERR CHECK run|cancel|state|list|summary|click <row>|fix <row>|pin <row>|verify <mp3>".to_string(),
+                _ => "ERR CHECK run|cancel|state|list|summary|click <row>|fix <row>|ab before|after|pin <row>|verify <mp3>".to_string(),
             },
             "FILLERS" => self.control_fillers(rest, ctx),
             "RUN_SCRIPT" => {
@@ -15752,6 +15763,7 @@ impl eframe::App for WaveApp {
         self.recovery.configure(self.settings.autosave_enabled, self.settings.autosave_interval_secs);
         self.recovery.track(self.editor.as_ref(), &self.doc_path, self.kept_type, unsaved, ctx);
         self.batch.poll();
+        self.sync_ab();
         self.playlist_ui.tick(&mut self.player);
         if self.playlist_ui.running() {
             ctx.request_repaint();
