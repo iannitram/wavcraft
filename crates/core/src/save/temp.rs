@@ -5,6 +5,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use super::target;
+
 /// The fixed temporary name saves used before the Codex review (`<name>.wavcraft-tmp`). Saves no
 /// longer write or remove it: a file there may be another program's (CX-W2).
 pub fn temp_path(target: &Path) -> PathBuf {
@@ -90,11 +92,14 @@ pub fn remove_leftover_temps(target: &Path) -> usize {
 /// Write `bytes` to `target` with the same care as a WAV save (f117, the session file): a fresh
 /// exclusive temporary file beside it (owner-only on Unix when `owner_only`), written, synced to
 /// disk, then renamed over the target; the folder is synced after. Any failure removes the
-/// temporary file and leaves the target as it was.
+/// temporary file and leaves the target as it was. A link is written through, and a file that is
+/// there already keeps its permission bits (`target.rs`).
 pub fn write_file_atomic(target: &Path, bytes: &[u8], owner_only: bool) -> io::Result<()> {
+    let target = &target::resolve(target)?;
     remove_leftover_temps(target);
-    let TempFile { path: tmp, mut file } = TempFile::create(target, owner_only)?;
-    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    // Over an existing file, owner-only until it has that file's permission bits.
+    let TempFile { path: tmp, mut file } = TempFile::create(target, owner_only || target.is_file())?;
+    let written = file.write_all(bytes).and_then(|()| target::keep_access(target, &file, owner_only)).and_then(|()| file.sync_all());
     if let Err(e) = written {
         drop(file);
         let _ = std::fs::remove_file(&tmp);

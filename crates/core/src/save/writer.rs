@@ -13,9 +13,11 @@ use self::streams::write_stream;
 use super::api::Hooks;
 use super::formats::{Container, Part, SampleType, SaveError, SaveFormat};
 use super::pcm::cancelled;
+use super::target;
 use super::temp::{TempFile, remove_leftover_temps};
 
-/// Validate `part`/`format`/`ty`, write through an exclusive temp file, and atomically replace `target`.
+/// Validate `part`/`format`/`ty`, write through an exclusive temp file, and atomically replace
+/// `target`, or the file it links to, keeping that file's permission bits.
 pub(super) fn save_inner(
     doc: &DocState,
     target: &Path,
@@ -40,8 +42,11 @@ pub(super) fn save_inner(
         let channels = u16::try_from(part.channels.len()).unwrap_or(u16::MAX);
         mp3_check(doc.sample_rate(), channels, hooks.mp3).map_err(SaveError::Unsupported)?;
     }
-    remove_leftover_temps(target);
-    let tmp = TempFile::create(target, false).map_err(SaveError::Io)?;
+    // A link is followed, so the temporary file and the rename are the real file's.
+    let real = target::resolve(target).map_err(SaveError::Io)?;
+    remove_leftover_temps(&real);
+    // Over an existing file, owner-only until it has that file's permission bits.
+    let tmp = TempFile::create(&real, real.is_file()).map_err(SaveError::Io)?;
     let TempFile { path: tmp, file } = tmp;
     // Written through the handle made by the exclusive create, never reopened by name.
     let (file, written) = match write_stream(doc, file, format, ty, part, progress, hooks) {
@@ -56,7 +61,13 @@ pub(super) fn save_inner(
             return Err(SaveError::Io(e));
         }
     };
-    if let Err(e) = std::fs::rename(&tmp, target) {
+    if let Err(e) = target::keep_access(&real, &file, false).and_then(|()| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(&tmp);
+        log::warn!(target: "wavcraft_core::save", "could not keep the permissions of {}, the file is unchanged: {e}", target.display());
+        return Err(SaveError::Io(io::Error::new(e.kind(), format!("could not keep the file's permissions ({e}); it is unchanged"))));
+    }
+    if let Err(e) = std::fs::rename(&tmp, &real) {
         drop(file);
         // The Windows dev machine's review (2026-10-19): a failed save leaves nothing behind. The target is
         // untouched (the rename did not happen) and this save's temporary file goes too.

@@ -11,6 +11,9 @@ use wavcraft_core::store::{BLOCK_FRAMES, Store, StoreOptions};
 mod aiff_and_flac;
 #[path = "save/atomic_and_temps.rs"]
 mod atomic_and_temps;
+#[cfg(unix)]
+#[path = "save/links_and_modes.rs"]
+mod links_and_modes;
 #[path = "save/markers.rs"]
 mod markers;
 #[path = "save/rf64_and_options.rs"]

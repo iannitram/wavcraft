@@ -32,6 +32,7 @@ mod headers;
 mod mp3;
 mod pcm;
 mod tags;
+mod target;
 mod temp;
 mod vorbis;
 mod writer;
