@@ -12,7 +12,7 @@ use wavcraft_core::store::{Store, StoreOptions};
 use super::super::{Recovery, Report};
 
 /// A document with a journal that names `old.wav`, and a folder that stops any further write.
-fn blocked(name: &str) -> (PathBuf, Editor, PathBuf) {
+pub(super) fn blocked(name: &str) -> (PathBuf, Editor, PathBuf) {
     let dir = std::env::temp_dir().join(format!("wavcraft-refile-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let store = Store::create_session(Some(&dir), StoreOptions::default()).unwrap();
@@ -25,7 +25,7 @@ fn blocked(name: &str) -> (PathBuf, Editor, PathBuf) {
 }
 
 /// Frames until the writer has nothing left, then the frame that sees the outcome.
-fn frames(r: &mut Recovery, history: &History, ctx: &egui::Context) {
+pub(super) fn frames(r: &mut Recovery, history: &History, ctx: &egui::Context) {
     let started = Instant::now();
     while r.refiles.iter().any(|x| x.saver.stats().pending()) {
         assert!(started.elapsed() < Duration::from_secs(30), "the journal writer is stuck");
@@ -34,7 +34,7 @@ fn frames(r: &mut Recovery, history: &History, ctx: &egui::Context) {
     r.tend_refiles(|_| Some(history), ctx);
 }
 
-fn journal(history: &History) -> String {
+pub(super) fn journal(history: &History) -> String {
     std::fs::read_to_string(history.current().store().dir().join(JOURNAL_FILE)).unwrap()
 }
 
@@ -66,6 +66,7 @@ fn a_document_made_current_again_takes_over_its_unwritten_journal() {
     frames(&mut r, &editor.history, &ctx);
     assert!(matches!(r.take_report(), Some(Report::Failed(_))));
     std::fs::remove_dir(&blocker).unwrap();
+    assert_eq!(r.stats().0, 0);
 
     // It is saved, so nothing else would write its journal.
     let started = Instant::now();
@@ -78,6 +79,7 @@ fn a_document_made_current_again_takes_over_its_unwritten_journal() {
         std::thread::sleep(Duration::from_millis(2));
     }
     r.track(Some(&editor), Path::new("new.wav"), None, false, &ctx);
+    assert_eq!(r.stats().0, 2, "the same writer goes on: none was joined and started on this thread");
     assert!(journal(&editor.history).contains("new.wav"));
     assert!(matches!(r.take_report(), Some(Report::Cleared(_))));
     assert!(r.refiles.is_empty());

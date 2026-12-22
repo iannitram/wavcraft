@@ -5,6 +5,7 @@ use wavcraft_core::actions::Editor;
 use wavcraft_core::autosave::{Autosaver, Snapshot};
 use wavcraft_core::save::KeptType;
 
+use super::refile::Refile;
 use super::retry::Retry;
 use super::{Recovery, Report};
 
@@ -19,13 +20,30 @@ impl Recovery {
         self.interval = Duration::from_secs(interval_secs.max(1));
     }
 
-    /// Drop the open document's journal writer (when the document closes or Auto Save is turned off).
+    /// The document whose session folder is `dir` was closed: let its journal writer go now, so
+    /// that its store closes with it. The writer of any other document stays.
+    pub fn close(&mut self, dir: &Path) {
+        if self.saver.as_ref().is_some_and(|(d, _)| d == dir) {
+            self.stop();
+        }
+        if let Some(mut closed) = self.take_refile(dir) {
+            self.reports.extend(closed.retry.give_up());
+        }
+    }
+
+    /// Leave the open document: another took its place, there is none, or Auto Save was turned
+    /// off. Its writer goes to the parked ones ([`Recovery::tend_refiles`]), which finish what is
+    /// unwritten or failing while the document stays open, and let a closed one go. Nothing here
+    /// waits for the disk.
     pub fn stop(&mut self) {
-        self.saver = None;
+        if let Some((dir, saver)) = self.saver.take()
+            && let Some((path, kept)) = self.last_file.take()
+        {
+            let retry = std::mem::take(&mut self.retry);
+            self.refiles.push(Refile { dir, path, kept, saver, retry, sig: self.last_sig });
+        }
         self.last_sig = None;
-        self.last_file = None;
         self.last_offer = None;
-        self.retry = Retry::default();
     }
 
     /// Called every frame: keep the journal of the open document current. `unsaved`: the current
@@ -43,17 +61,21 @@ impl Recovery {
         }
         let dir = editor.history.current().store().dir().to_path_buf();
         if self.saver.as_ref().is_none_or(|(d, _)| *d != dir) {
-            // A new document: the old writer goes first (so its store can close), then the new one.
-            self.saver = None;
-            // Its journal may still be waiting to be brought up to date: this writer does that.
-            let stale = self.take_refile(&dir);
-            let force = unsaved || stale.is_some();
-            self.retry = stale.unwrap_or_default();
-            let saver = Autosaver::start(editor.history.current().store());
+            // Another document: the old writer is parked, not dropped.
+            self.stop();
+            // This one may have a parked writer of its own: it goes on where it was.
+            let parked = self.take_refile(&dir);
+            let force = unsaved || parked.is_some();
+            let (saver, retry) = match parked {
+                Some(r) => (r.saver, r.retry),
+                None => (Autosaver::start(editor.history.current().store()), Retry::default()),
+            };
+            self.retry = retry;
             // A recovered document is unsaved from the start: its journal is written at once, so
             // the blocks it names are held from now on.
             if force {
                 saver.offer(Snapshot::of(&editor.history).with_file(path, kept));
+                self.retry.due = None;
                 self.last_offer = Some(Instant::now());
                 ctx.request_repaint_after(PENDING_POLL);
             } else {
@@ -101,7 +123,17 @@ impl Recovery {
 
     /// What the status line should now say about Auto Save; each thing is returned once.
     pub fn take_report(&mut self) -> Option<Report> {
-        self.retry.report.take().or_else(|| self.reports.pop())
+        loop {
+            let queued = || (!self.reports.is_empty()).then(|| self.reports.remove(0));
+            let report = self.retry.report.take().or_else(queued)?;
+            // Two journals can fail with the same words: they stay up while either still does.
+            if let Report::Cleared(message) = &report
+                && std::iter::once(&self.retry).chain(self.refiles.iter().map(|r| &r.retry)).any(|r| r.shows(message))
+            {
+                continue;
+            }
+            return Some(report);
+        }
     }
 
     /// Make a waiting retry due now.

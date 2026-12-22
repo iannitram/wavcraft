@@ -33,9 +33,15 @@ pub(super) struct Retry {
 }
 
 impl Retry {
-    /// For a new writer of the same journal: the wait and the message go on, the counts start over.
-    pub(super) fn carried(self) -> Retry {
-        Retry { wait: self.wait, shown: self.shown, ..Retry::default() }
+    /// No more tries for now: take down the message that promised them.
+    pub(super) fn give_up(&mut self) -> Option<Report> {
+        self.report = None;
+        self.shown.take().map(Report::Cleared)
+    }
+
+    /// Whether `message` is up for this journal.
+    pub(super) fn shows(&self, message: &str) -> bool {
+        self.shown.as_deref() == Some(message)
     }
 
     /// Take in the counts of a writer with nothing pending; `error` is its last attempt's.

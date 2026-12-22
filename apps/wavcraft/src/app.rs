@@ -3632,8 +3632,11 @@ impl WaveApp {
         self.halt_play();
         // The clipboard outlives the document it was copied from.
         let clips = self.editor.as_mut().map(|e| (std::mem::take(&mut e.clipboards), e.current_clipboard));
-        drop(self.take_slot());
-        self.recovery.stop();
+        if let Some(e) = self.take_slot().editor {
+            let dir = e.history.current().store().dir().to_path_buf();
+            drop(e);
+            self.recovery.close(&dir);
+        }
         self.check_run.forget();
         self.stats.forget();
         self.diag.forget();
