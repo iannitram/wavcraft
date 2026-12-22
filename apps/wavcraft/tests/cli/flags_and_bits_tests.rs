@@ -1,5 +1,8 @@
 //! CLI integration tests for window-only flag guards, `--help`, and `--bits`.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::Path;
 use std::process::Command;
 

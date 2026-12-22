@@ -12,6 +12,9 @@
 //! A second cursor (460000) in case A makes a stub that returns one fixed length or one fixed
 //! channel fail. Crossfades are off so every kept and pasted sample is exact.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::doc::edit::{self, Change, ChannelMask, Clip, Crossfades, PasteAt};

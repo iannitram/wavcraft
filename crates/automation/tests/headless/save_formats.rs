@@ -1,5 +1,8 @@
 //! Headless `SAVE` format and in-place save tests.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::Path;
 
 use wavcraft_automation::Backend;

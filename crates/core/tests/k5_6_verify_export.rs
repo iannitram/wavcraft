@@ -8,6 +8,9 @@
 //! file is also decoded independently through `io::open` and measured with `loudness::measure`,
 //! so the verify numbers are checked against the same meter on the same decoded samples.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

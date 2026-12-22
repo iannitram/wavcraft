@@ -1,6 +1,9 @@
 //! Speech Volume Leveler (B038): even out loud and quiet talkers in one pass. A stateful effect
 //! on the Run seam; the level detector and the gain carry across 64 K-frame chunks.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 

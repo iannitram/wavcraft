@@ -1,5 +1,8 @@
 //! Headless `SAVE` metadata, container fallback, and MP3 option tests.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::Path;
 
 use wavcraft_automation::Backend;

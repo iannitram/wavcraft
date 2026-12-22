@@ -1,5 +1,8 @@
 //! Invert phase per track (C110): the per-track flag on `Multitrack` and the sample flip.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::multitrack::Multitrack;
 use wavcraft_core::multitrack::invert::apply_invert;
 use wavcraft_core::multitrack::soundcraft_model::{BitDepthSetting, Session, TrackId};

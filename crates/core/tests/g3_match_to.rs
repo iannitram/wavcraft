@@ -1,5 +1,8 @@
 //! G3.1: the Match To choice (BS.1770-3, EBU R128, True Peak) in Match Loudness.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

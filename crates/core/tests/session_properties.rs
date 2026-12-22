@@ -1,6 +1,9 @@
 //! C078: change a multitrack session's name, tempo, time signature, rate and bit depth later
 //! (`wavcraft_core::multitrack::properties`).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use soundcraft_audio_io::AudioBuffer;
 use soundcraft_model::{BitDepthSetting, TrackId};
 use wavcraft_core::multitrack::Multitrack;

@@ -1,5 +1,8 @@
 //! Atomic replacement, rename failures, symlink safety (CX-W2), and leftover temp cleanup (CX-W6).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::save::{LEFTOVER_AGE, SampleType, remove_leftover_temps, save_wav, save_wav_failing_after, temp_files, temp_path};

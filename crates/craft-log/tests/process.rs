@@ -3,6 +3,9 @@
 //! its own `main` (`harness = false`): run as a test it starts copies of itself as the "program"
 //! (`CRAFT_LOG_TEST_CHILD=<role>`), each with what the case needs, and checks how they end.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "process/cases.rs"]
 mod cases;
 #[path = "process/secrets.rs"]

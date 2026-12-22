@@ -4,6 +4,9 @@
 //! The three states share a store: block A holds 4 frames (16 bytes on disk), block B 3 frames
 //! (12 bytes). "Open" is A whole, "Delete Audio" is A's first 2 frames, "Insert Silence" is B.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 

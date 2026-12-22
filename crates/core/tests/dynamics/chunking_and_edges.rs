@@ -1,5 +1,8 @@
 //! Chunking invariance, undo history, parameter validation, and edge-case tests for Dynamics.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::sync::atomic::AtomicBool;
 
 use wavcraft_core::actions::{ActionId, Editor, by_name};

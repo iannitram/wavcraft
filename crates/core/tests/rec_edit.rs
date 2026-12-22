@@ -1,6 +1,9 @@
 //! Recording into an open document (roadmap C026, C027, C030): the edit a finished take makes.
 //! Synthetic data only; the take lives in its own store, as it does when opened from its file.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::doc::edit::Crossfades;

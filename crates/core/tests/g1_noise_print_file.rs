@@ -1,6 +1,9 @@
 //! Noise print files (G1.1): a print saved with NoisePrint::save and read back with
 //! NoisePrint::load is bit-equal, and a file with a bad magic, version or length is refused.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::Editor;

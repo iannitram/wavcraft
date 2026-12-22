@@ -1,5 +1,8 @@
 //! Shortcut sets (A293) and the visual keyboard's logic (A292).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::actions::ActionId;
 use wavcraft_core::keyboard::{ANSI_ROWS, Mods};
 use wavcraft_core::shortcut_sets::{SetStore, valid_name};

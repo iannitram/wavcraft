@@ -1,5 +1,8 @@
 //! The Effects Rack reset on seek and restart (#931): a new play starts from clean effect state.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::TAU;
 
 use wavcraft_core::effects;

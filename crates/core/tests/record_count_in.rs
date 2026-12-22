@@ -1,6 +1,9 @@
 //! Roadmap C202 (core only): the count-in before a Record. The pre-roll length, the frame the
 //! recording really begins at, and the clicks to sound, all from the click grid's own maths.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::metronome::record_count_in::{
     CountInError, MAX_COUNT_IN_BARS, RecordCountIn, RecordPlan, check_track, plan_record_count_in, pre_roll_frames,
 };

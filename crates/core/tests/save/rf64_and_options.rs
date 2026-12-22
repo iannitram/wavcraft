@@ -1,5 +1,8 @@
 //! RF64 large-WAV header switching, metadata chunk inclusion (A262), and cancellation (A263).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::sync::atomic::AtomicBool;
 
 use wavcraft_core::save::{ExtraChunk, SampleType, SaveError, SaveOptions, save_wav, save_wav_rf64_over, save_wav_with, temp_files};

@@ -1,5 +1,8 @@
 //! FFT Filter (B054): a drawn frequency response applied on the STFT engine.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::Editor;

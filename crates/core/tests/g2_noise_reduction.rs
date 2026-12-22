@@ -2,6 +2,9 @@
 //! the FFT size list runs from 512 to 16384. The noise print is session-wide, so the tests that
 //! touch it hold `LOCK`.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 

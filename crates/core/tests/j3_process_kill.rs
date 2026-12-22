@@ -1,5 +1,8 @@
 //! J3.3: exercise take recovery after the recording process itself is killed.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};

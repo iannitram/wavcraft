@@ -1,5 +1,8 @@
 //! a287: the Video preferences (timecode overlay, spot frame) kept in the settings file's text.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::settings::video::{COMMENT, VideoPrefs};
 
 #[path = "video_prefs/constants_and_corners.rs"]

@@ -3,6 +3,9 @@
 //! folder as a killed run does). The rules fixed in #8 hold: the sweep never removes a session
 //! that can be recovered, never a live one, and a failed recovery leaves every file as found.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "autosave/autosaver.rs"]
 mod autosaver;
 #[path = "autosave/rates_and_extras.rs"]

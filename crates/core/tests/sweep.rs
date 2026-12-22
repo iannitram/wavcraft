@@ -2,6 +2,9 @@
 //! session store behind (measured: 3 runs, 3 folders, 66 MB for a 1-minute file), and nothing
 //! removed it. `sweep_stale_sessions` removes those, and only those.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::autosave::{JOURNAL_FILE, JOURNAL_TMP};

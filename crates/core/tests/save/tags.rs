@@ -1,5 +1,8 @@
 //! A FLAC or AIFF saved in its own format keeps its tags, unless metadata is switched off.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::Path;
 
 use wavcraft_core::DocState;

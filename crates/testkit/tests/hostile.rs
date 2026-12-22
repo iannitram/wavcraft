@@ -2,6 +2,9 @@
 //! can't be written is named as such (not as an unreadable file), and hostile WAV headers are
 //! refused or opened with a warning, never a panic.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "hostile/headers.rs"]
 mod headers;
 #[path = "hostile/session_folder.rs"]

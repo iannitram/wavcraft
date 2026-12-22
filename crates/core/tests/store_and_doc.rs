@@ -1,6 +1,9 @@
 //! Task 03 acceptance tests 1-7 and 12: the store, its cache and live counts, and the piece table.
 //! (Tests 8-11, streamed open of the kit files, are in `crates/testkit/tests/open.rs`.)
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "store_and_doc/blocks_and_concurrency.rs"]
 mod blocks_and_concurrency;
 #[path = "store_and_doc/cache.rs"]

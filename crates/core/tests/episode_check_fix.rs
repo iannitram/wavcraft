@@ -1,6 +1,9 @@
 //! K4.4: applying a suggested fix runs it on the finding's range and channels as one undoable
 //! History step. A rescan no longer reports that kind, and undo restores every sample bit for bit.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "episode_check_fix/apply_all.rs"]
 mod apply_all;
 #[path = "episode_check_fix/clipping_chain.rs"]

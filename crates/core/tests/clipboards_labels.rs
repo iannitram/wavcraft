@@ -1,6 +1,9 @@
 //! Roadmap A152/A153, the parts the first suite leaves out: menu labels, Repeat Last Command,
 //! single-channel clips, and refusing an empty clip.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 
 use wavcraft_core::actions::{ActionId, Editor};

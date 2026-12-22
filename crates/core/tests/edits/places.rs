@@ -1,5 +1,8 @@
 //! Deterministic boundary, block-edge, empty-range, and out-of-range edit tests against [`Model`].
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::io;
 use std::ops::Range;
 use std::sync::atomic::AtomicBool;

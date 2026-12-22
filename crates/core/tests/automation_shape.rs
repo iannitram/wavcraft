@@ -1,5 +1,8 @@
 //! Roadmap C179: segment shapes (linear, step, hold) for automation points.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::multitrack::automation_shape::{SegmentShape, SegmentShapes, set_segment_shape, shape_value};
 use wavcraft_core::multitrack::soundcraft_model::{AutoParam, AutomationLane};
 

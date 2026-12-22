@@ -1,10 +1,14 @@
 //! MCP `tools/call` tests executed against a headless backend.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use wavcraft_automation::headless::Headless;
 use wavcraft_automation::mcp::handle;
+use wavcraft_automation::{Backend, Request};
 
 const RATE: u32 = 48_000;
 const FRAMES: u32 = 20_000;
@@ -94,4 +98,40 @@ fn an_unknown_tool_is_error_minus_32602() {
     let res = call(&mut head, 8, "nope", json!({}));
     assert_eq!(res["error"]["code"], -32602, "{res}");
     assert!(res.get("result").is_none(), "{res}");
+}
+
+/// A backend that records the requests it is sent and answers `ok`.
+struct Recording(Vec<Request>);
+
+impl Backend for Recording {
+    /// Keep the request; answer with an empty reply.
+    fn execute(&mut self, req: &Request) -> Result<String, String> {
+        self.0.push(req.clone());
+        Ok(String::new())
+    }
+}
+
+#[test]
+fn save_passes_the_mp3_bitrate_on() {
+    let mut rec = Recording(Vec::new());
+    let line = json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": {"name": "save", "arguments": {"path": "out.mp3", "bitrate": 320}}})
+    .to_string();
+    let res: Value = serde_json::from_str(&handle(&line, &mut rec).expect("a reply")).expect("JSON");
+    assert_eq!(res["result"]["isError"], false, "{res}");
+    match rec.0.as_slice() {
+        [Request::Save { args, .. }] => assert_eq!(args.bitrate, Some(320)),
+        other => panic!("one save request expected, got {other:?}"),
+    }
+}
+
+#[test]
+fn save_rejects_a_bitrate_that_is_not_a_number() {
+    let mut rec = Recording(Vec::new());
+    let line = json!({"jsonrpc": "2.0", "id": 10, "method": "tools/call",
+        "params": {"name": "save", "arguments": {"path": "out.mp3", "bitrate": "fast"}}})
+    .to_string();
+    let res: Value = serde_json::from_str(&handle(&line, &mut rec).expect("a reply")).expect("JSON");
+    assert_eq!(res["result"]["isError"], true, "{res}");
+    assert!(rec.0.is_empty(), "a bad bitrate must not reach the backend");
 }

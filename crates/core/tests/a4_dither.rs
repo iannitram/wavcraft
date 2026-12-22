@@ -3,6 +3,9 @@
 //! Every expected value is hard-coded; it was computed outside the code under test.
 //! The dither is the document's `Ditherer` (crates/core/src/dither.rs), the one the app uses.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
