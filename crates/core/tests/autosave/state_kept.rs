@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use wavcraft_core::autosave::{JOURNAL_FILE, Snapshot, recover, seal, unseal, write_journal};
+use wavcraft_core::autosave::{JOURNAL_FILE, Recovered, Snapshot, recover, seal, unseal, write_journal};
 use wavcraft_core::store::Store;
 use wavcraft_core::transcript::{Transcript, Word};
 use wavcraft_core::{History, Markers};
@@ -66,6 +66,7 @@ fn metadata_marker_style_and_transcript_come_back_on_every_step() {
     }
     assert_eq!(rec.steps.len(), want.len());
     assert!(rec.extras.iter().all(Vec::is_empty), "the journal's own records are not handed to the app");
+    assert!(rec.incomplete.is_empty(), "{:?}", rec.incomplete);
     // What was recovered journals and recovers the same again.
     let store = rec.store.clone();
     let history = rec.into_history(u64::MAX).unwrap();
@@ -118,4 +119,69 @@ fn a_bad_state_record_is_skipped_not_fatal() {
     let rec = recover(&dir, opts(1 << 20)).unwrap();
     assert!(rec.steps.iter().all(|(_, st)| st.transcript().is_none()));
     assert_eq!(rec.steps[rec.cursor].1.markers().len(), 2);
+    assert_eq!(rec.incomplete, ["some metadata", "the transcript"]);
+}
+
+/// Write `h`'s journal, change its lines with `edit`, and recover it.
+fn recover_edited(t: &TempDir, s: Store, h: History, edit: impl FnOnce(Vec<String>) -> Vec<String>) -> Recovered {
+    write_journal(&s, &Snapshot::of(&h)).unwrap();
+    let dir = s.dir().to_path_buf();
+    drop(h);
+    drop(s);
+    let j = dir.join(JOURNAL_FILE);
+    assert!(j.starts_with(&t.0));
+    let text = std::fs::read_to_string(&j).unwrap();
+    let lines = edit(unseal(&text).unwrap().lines().map(str::to_string).collect());
+    std::fs::write(&j, seal(&format!("{}\n", lines.join("\n")))).unwrap();
+    recover(&dir, opts(1 << 20)).unwrap()
+}
+
+#[test]
+fn a_bad_record_never_leaves_an_earlier_value_in_force() {
+    let t = TempDir::new("stalestate");
+    let s = Store::create_session(Some(&t.0), opts(1 << 20)).unwrap();
+    let mut h = History::new(doc(&s, 20_000, 3_000), u64::MAX);
+    let marked = Markers::new().with_added(100..100, Some("a")).unwrap();
+    for (title, color) in [("first", 1), ("second", 2)] {
+        let mut meta = h.current().source().meta.clone();
+        meta.set("description", title).unwrap();
+        let state = h.current().with_metadata(meta);
+        h.push_metadata("Edit Metadata", state);
+        let mut list = marked.as_slice().to_vec();
+        list[0].color = color;
+        h.push_markers("Marker Colour", Arc::new(Markers::from_raw(list, marked.next_id())));
+    }
+    // The second record of each kind cannot be read.
+    let rec = recover_edited(&t, s, h, |mut lines| {
+        for key in ["doc-meta", "marker-style"] {
+            let line = lines.iter_mut().filter(|l| l.starts_with("extra ") && l.split(' ').nth(2) == Some(key)).nth(1).unwrap();
+            let step = line.split(' ').nth(1).unwrap().to_string();
+            *line = format!("extra {step} {key} 1 nonsense");
+        }
+        lines
+    });
+    assert_eq!(rec.incomplete, ["some metadata", "some marker colours and descriptions"]);
+    let last = &rec.steps[rec.cursor].1;
+    assert_eq!(last.source().meta, Default::default(), "not the first title");
+    assert_eq!(last.markers().as_slice()[0].color, 0, "not the first colour");
+    assert_eq!(rec.steps[2].1.markers().as_slice()[0].color, 1, "the steps before are right");
+}
+
+#[test]
+fn many_changes_to_a_large_transcript_do_not_lose_the_current_one() {
+    let t = TempDir::new("manychanges");
+    let s = Store::create_session(Some(&t.0), opts(1 << 20)).unwrap();
+    let mut h = History::new(doc(&s, 20_000, 3_000), u64::MAX);
+    let big = Word { text: "a".repeat(1 << 20), start: 0, end: 10 };
+    h.push_transcript("Transcribe", Arc::new(Transcript::new(48_000, vec![big.clone()])));
+    // 1100 more records that each copy the 1 MiB word: over 1 GiB of copying in all.
+    let rec = recover_edited(&t, s, h, |mut lines| {
+        let at = lines.iter().position(|l| l.starts_with("cursor ")).unwrap();
+        for _ in 0..1100 {
+            lines.insert(at, "extra 1 doc-transcript 1 48000%201%200%200%0A".to_string());
+        }
+        lines
+    });
+    assert_eq!(rec.steps[rec.cursor].1.transcript().unwrap().words, [big]);
+    assert!(rec.incomplete.is_empty(), "{:?}", rec.incomplete);
 }

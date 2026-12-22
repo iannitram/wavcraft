@@ -4,6 +4,7 @@
 
 mod marks;
 mod meta;
+mod rebuild;
 mod transcript;
 
 use std::collections::HashMap;
@@ -39,19 +40,27 @@ pub(super) fn records(snap: &Snapshot) -> Vec<(usize, Extra)> {
 }
 
 /// Put the records back onto the rebuilt `steps`, taking them out of `extras` (parallel to
-/// `steps`). A record that cannot be read is skipped with a warning: the audio still comes back.
-pub(in super::super) fn apply(steps: &mut [(String, DocState)], extras: &mut [Vec<Extra>]) {
+/// `steps`). A record that cannot be read leaves nothing in force (never an earlier value) and
+/// the audio still comes back. Returns what could not be restored, for the user to be told.
+pub(in super::super) fn apply(steps: &mut [(String, DocState)], extras: &mut [Vec<Extra>], cursor: usize) -> Vec<&'static str> {
     let mut meta = meta::Restore::default();
     let mut styles = HashMap::new();
-    let mut words = transcript::Restore::default();
-    for ((_, state), list) in steps.iter_mut().zip(extras) {
-        list.retain(|x| {
+    let mut words = Vec::new();
+    let (mut bad_meta, mut bad_style) = (false, false);
+    for (i, ((_, state), list)) in steps.iter_mut().zip(extras).enumerate() {
+        list.retain_mut(|x| {
             let ours = x.version == VERSION && [META, STYLE, TRANSCRIPT].contains(&x.key.as_str());
             if ours {
                 let read = match x.key.as_str() {
-                    META => meta.read(&x.data),
-                    STYLE => marks::read(&x.data).map(|s| styles = s),
-                    _ => words.read(&x.data),
+                    META => meta.read(&x.data).inspect_err(|_| bad_meta = true),
+                    STYLE => marks::read(&x.data).map(|s| styles = s).inspect_err(|_| {
+                        styles.clear();
+                        bad_style = true;
+                    }),
+                    _ => {
+                        words.push((i, std::mem::take(&mut x.data)));
+                        Ok(())
+                    }
                 };
                 if let Err(why) = read {
                     log::warn!(target: "wavcraft", "recovery: a {} record was skipped: {why}", x.key);
@@ -61,6 +70,14 @@ pub(in super::super) fn apply(steps: &mut [(String, DocState)], extras: &mut [Ve
         });
         meta.put(state);
         marks::put(&styles, state);
-        words.put(state);
     }
+    let mut lost = Vec::new();
+    if bad_meta {
+        lost.push("some metadata");
+    }
+    if bad_style {
+        lost.push("some marker colours and descriptions");
+    }
+    lost.extend(rebuild::apply(steps, &words, cursor, rebuild::MAX_REBUILT_BYTES));
+    lost
 }

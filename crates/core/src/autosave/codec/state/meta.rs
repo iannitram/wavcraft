@@ -109,8 +109,9 @@ pub(super) struct Restore {
 }
 
 impl Restore {
-    /// Take a record as the metadata from here on.
+    /// Take a record as the metadata from here on. On an error there is none from here on.
     pub(super) fn read(&mut self, data: &str) -> Result<(), String> {
+        self.now = None;
         if data.len() > MAX_BYTES {
             return Err("it is too long".to_string());
         }
