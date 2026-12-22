@@ -44,9 +44,14 @@ fn flac_comment_and_picture_lengths_are_checked() {
     assert!(passes(&flac(6, &picture(0, 0, 0))));
 }
 
-/// An Ogg page with its checksum: `flags`, page number `seq`, lacing values and body.
+/// An Ogg page of stream 7: `flags`, page number `seq`, lacing values and body.
 fn page(flags: u8, seq: u32, lacing: &[u8], body: &[u8]) -> Vec<u8> {
-    let head = [&b"OggS\0"[..], &[flags], &[0; 8], &7u32.to_le_bytes(), &seq.to_le_bytes(), &[0; 4], &[lacing.len() as u8]].concat();
+    page_of(7, flags, seq, lacing, body)
+}
+
+/// An Ogg page of stream `serial` with its checksum.
+fn page_of(serial: u32, flags: u8, seq: u32, lacing: &[u8], body: &[u8]) -> Vec<u8> {
+    let head = [&b"OggS\0"[..], &[flags], &[0; 8], &serial.to_le_bytes(), &seq.to_le_bytes(), &[0; 4], &[lacing.len() as u8]].concat();
     let mut out = [&head[..], lacing, body].concat();
     let mut crc = Crc32::new(0);
     crc.process_buf_bytes(&out);
@@ -89,6 +94,30 @@ fn an_ogg_comment_split_over_pages_is_put_together_as_symphonia_does() {
     damaged[22] ^= 1;
     let around = [one(2, 0, b"\x01vorbis"), page(0, 1, &[255], head), damaged, one(1, 2, tail)].concat();
     assert!(!passes(&around));
+}
+
+#[test]
+fn a_first_page_among_the_headers_hides_no_later_comment() {
+    let tags = [&b"\x03vorbis"[..], &comment(HUGE, b"")].concat();
+    // Symphonia still reads headers after data of an unknown or Opus stream, so another
+    // stream's first page there starts nothing anew.
+    for other in [&b"unknown!"[..], b"OpusHead"] {
+        let file = [
+            one(2, 0, b"\x01vorbis"),
+            page_of(8, 2, 0, &[8], other),
+            page_of(8, 0, 1, &[5], b"noise"),
+            page_of(9, 2, 0, &[8], b"unknown!"),
+            one(0, 1, &tags),
+        ]
+        .concat();
+        assert!(!passes(&file), "{other:?}");
+    }
+}
+
+#[test]
+fn a_long_chain_of_ogg_streams_is_not_refused() {
+    let chain: Vec<u8> = (0..500).flat_map(|n| [page_of(n, 2, 0, &[8], b"unknown!"), page_of(n, 4, 1, &[5], b"noise")].concat()).collect();
+    assert!(passes(&chain));
 }
 
 /// A WAV of the given chunks.

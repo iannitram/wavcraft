@@ -26,19 +26,23 @@ fn wav() -> Vec<u8> {
     [&b"RIFF"[..], &u32::MAX.to_le_bytes(), b"WAVE", &chunks].concat()
 }
 
+/// One Ogg page of stream `serial` holding one whole packet.
+fn page(serial: u32, flags: u8, seq: u32, packet: &[u8]) -> Vec<u8> {
+    let start = [&b"OggS\0"[..], &[flags], &[0; 8], &serial.to_le_bytes(), &seq.to_le_bytes(), &[0; 4], &[1, packet.len() as u8]].concat();
+    let mut out = [&start[..], packet].concat();
+    let mut crc = Crc32::new(0);
+    crc.process_buf_bytes(&out);
+    out[22..26].copy_from_slice(&crc.crc().to_le_bytes());
+    out
+}
+
 /// An Ogg Opus whose comment claims 4 GiB; symphonia reads it though nothing decodes Opus.
-fn ogg() -> Vec<u8> {
+/// With `others`, streams of an unknown codec start before the comment.
+fn ogg(others: bool) -> Vec<u8> {
     let head = [&b"OpusHead"[..], &[1, 1, 0, 0, 0x80, 0xbb, 0, 0, 0, 0, 0]].concat();
     let tags = [&b"OpusTags"[..], &[0; 4], &1u32.to_le_bytes(), &0xffff_fff0u32.to_le_bytes()].concat();
-    let page = |flags: u8, seq: u32, packet: &[u8]| {
-        let start = [&b"OggS\0"[..], &[flags], &[0; 8], &7u32.to_le_bytes(), &seq.to_le_bytes(), &[0; 4], &[1, packet.len() as u8]].concat();
-        let mut out = [&start[..], packet].concat();
-        let mut crc = Crc32::new(0);
-        crc.process_buf_bytes(&out);
-        out[22..26].copy_from_slice(&crc.crc().to_le_bytes());
-        out
-    };
-    [page(2, 0, &head), page(0, 1, &tags)].concat()
+    let extra = [page(8, 2, 0, b"unknown!"), page(8, 0, 1, b"noise"), page(9, 2, 0, b"unknown!")].concat();
+    [page(7, 2, 0, &head), if others { extra } else { Vec::new() }, page(7, 0, 1, &tags)].concat()
 }
 
 #[test]
@@ -46,7 +50,7 @@ fn open_and_probe_refuse_a_tag_longer_than_any_file() {
     let dir = std::env::temp_dir().join(format!("wavcraft-hostile-tags-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let opts = OpenOptions { sessions_root: Some(dir.join("sessions")), ..OpenOptions::default() };
-    for (name, bytes) in [("tags.flac", flac()), ("tags.opus", ogg()), ("tags.wav", wav())] {
+    for (name, bytes) in [("tags.flac", flac()), ("tags.opus", ogg(false)), ("mixed.opus", ogg(true)), ("tags.wav", wav())] {
         let path = dir.join(name);
         std::fs::write(&path, bytes).unwrap();
         let err = open(&path, &opts, &mut |_| {}, &AtomicBool::new(false)).map(|_| ()).unwrap_err().to_string();
