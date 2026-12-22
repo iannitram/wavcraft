@@ -3,13 +3,18 @@ use std::path::Path;
 use soundcraft_model::{ChannelFormat, Session};
 
 use super::{MAX_SESSION_FILE_BYTES, err, resolve_path};
-use crate::multitrack::{MtError, Multitrack, fit_channels, read_audio_file};
+use crate::multitrack::{MAX_SESSION_MEDIA_SAMPLES, MediaBudget, MtError, Multitrack};
 
 impl Multitrack {
     /// Open a session file (`.wcsession` or `.sesx`). Returns the session and one message per source left offline.
     pub fn open_from(path: &Path) -> Result<(Multitrack, Vec<String>), MtError> {
+        Multitrack::open_within(path, MAX_SESSION_MEDIA_SAMPLES)
+    }
+
+    /// [`Multitrack::open_from`] with room for `limit` samples of media; what does not fit opens offline.
+    pub(crate) fn open_within(path: &Path, limit: u64) -> Result<(Multitrack, Vec<String>), MtError> {
         if crate::sesx::is_sesx_path(path) {
-            return crate::sesx::open_sesx(path);
+            return crate::sesx::open_sesx_within(path, limit);
         }
         let path = std::path::absolute(path).map_err(|e| MtError(format!("bad path {}: {e}", path.display())))?;
         let meta = std::fs::metadata(&path).map_err(|e| MtError(format!("cannot read {}: {e}", path.display())))?;
@@ -23,6 +28,7 @@ impl Multitrack {
         let dir = dir.canonicalize().unwrap_or(dir);
         let mut messages = Vec::new();
         let rate = session.sample_rate.hz();
+        let mut budget = MediaBudget::new(limit);
         let mut loaded = Vec::new();
         for src in &mut session.sources {
             let real = resolve_path(&dir, &src.path);
@@ -35,17 +41,13 @@ impl Multitrack {
                 2 => Some(ChannelFormat::Stereo),
                 _ => None,
             };
-            let problem = match read_audio_file(&real)
-                .and_then(|a| if a.sample_rate != rate { crate::multitrack::resample_model_buffer(a, rate) } else { Ok(a) })
-                .and_then(|a| match want {
-                    Some(f) if a.num_channels() != usize::from(src.channels) => fit_channels(a, f),
-                    _ => Ok(a),
-                }) {
+            let problem = match budget.read(&real, rate, want) {
                 Err(e) => Some(e.0),
                 Ok(a) if a.num_channels() != usize::from(src.channels) || a.frames() as u64 != src.frames => {
                     Some("it has changed since the session was saved".to_string())
                 }
                 Ok(a) => {
+                    budget.keep(&a);
                     loaded.push((src.id, a));
                     None
                 }

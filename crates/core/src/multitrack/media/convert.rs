@@ -5,6 +5,7 @@ use std::path::Path;
 use soundcraft_model::ChannelFormat;
 
 use super::{MAX_IMPORT_FILE_BYTES, MAX_IMPORT_SAMPLES};
+use crate::io::MAX_SAMPLE_RATE_HZ;
 use crate::multitrack::{ModelBuffer, MtError, err};
 
 /// How a clip's audio is fitted to a track of `track` channels, or why it cannot be.
@@ -66,6 +67,14 @@ pub(crate) fn resample_model_buffer(audio: ModelBuffer, target_rate: u32) -> Res
 
 /// Decode an audio file whole for a clip, under the size caps.
 pub(crate) fn read_audio_file(path: &Path) -> Result<ModelBuffer, MtError> {
+    read_audio_file_checked(path, |_| Ok(()))
+}
+
+/// [`read_audio_file`], asking `fits` about the file's header before decoding it.
+pub(super) fn read_audio_file_checked(
+    path: &Path,
+    fits: impl FnOnce(&soundcraft_audio_io::AudioInfo) -> Result<(), MtError>,
+) -> Result<ModelBuffer, MtError> {
     let meta = std::fs::metadata(path).map_err(|e| MtError(format!("cannot read {}: {e}", path.display())))?;
     if meta.len() > MAX_IMPORT_FILE_BYTES {
         return err(format!(
@@ -80,6 +89,11 @@ pub(crate) fn read_audio_file(path: &Path) -> Result<ModelBuffer, MtError> {
     if info.frames.saturating_mul(u64::from(info.channels)) > MAX_IMPORT_SAMPLES {
         return err(format!("{} is too long to hold in memory as a clip; long files wait for the disk-backed sources (issue #302)", path.display()));
     }
+    if info.sample_rate == 0 || info.sample_rate > MAX_SAMPLE_RATE_HZ {
+        let (name, hz) = (path.display(), info.sample_rate);
+        return err(format!("{name} declares a sample rate of {hz} Hz; WavCraft opens 1 to {MAX_SAMPLE_RATE_HZ} Hz"));
+    }
+    fits(&info)?;
     let (_, audio) = soundcraft_audio_io::decode(&bytes, ext).map_err(|e| MtError(format!("cannot decode {}: {e}", path.display())))?;
     drop(bytes);
     Ok(audio)
