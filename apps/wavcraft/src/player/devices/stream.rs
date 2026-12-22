@@ -103,13 +103,42 @@ where
         .build_output_stream(
             *config,
             move |out: &mut [T], _: &cpal::OutputCallbackInfo| device_callback(&shared, out, channels, device_rate, &mut rack),
-            move |_err| {
-                // The play is kept: `maintain` reopens the output and it goes on (f48).
-                // Never log or allocate on the audio error callback.
-                on_error.stream_errors.fetch_add(1, Ordering::Relaxed);
-                on_error.failed.store(true, Ordering::Relaxed);
-            },
+            move |err: cpal::Error| note_error(&on_error, err.kind()),
             None,
         )
         .map_err(|e| e.to_string())
+}
+
+/// Count a stream error, and mark the output failed when the stream is gone: the play is kept,
+/// `maintain` reopens the output and it goes on (f48). A glitch (xrun), a refused real-time
+/// priority or a followed reroute leaves the stream running. Any other kind counts as gone, since
+/// some backends end their stream thread after it.
+/// Runs on the audio error callback: never logs or allocates.
+fn note_error(shared: &Shared, kind: cpal::ErrorKind) {
+    shared.stream_errors.fetch_add(1, Ordering::Relaxed);
+    if !matches!(kind, cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied | cpal::ErrorKind::DeviceChanged) {
+        shared.failed.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cpal::ErrorKind;
+
+    use super::*;
+
+    #[test]
+    fn only_a_lost_stream_marks_the_output_failed() {
+        let shared = Shared::new();
+        for kind in [ErrorKind::Xrun, ErrorKind::RealtimeDenied, ErrorKind::DeviceChanged] {
+            note_error(&shared, kind);
+            assert!(!shared.failed.load(Ordering::Relaxed), "{kind:?} keeps the stream");
+        }
+        assert_eq!(shared.stream_errors.load(Ordering::Relaxed), 3);
+        for kind in [ErrorKind::DeviceNotAvailable, ErrorKind::StreamInvalidated, ErrorKind::BackendError] {
+            let shared = Shared::new();
+            note_error(&shared, kind);
+            assert!(shared.failed.load(Ordering::Relaxed), "{kind:?} reopens");
+        }
+    }
 }
