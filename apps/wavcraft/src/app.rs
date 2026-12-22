@@ -3006,10 +3006,6 @@ impl WaveApp {
         if let Some(old) = self.opening.take() {
             old.cancel.store(true, Ordering::Relaxed);
         }
-        // A file being inserted belongs to the document that is being replaced.
-        if let Some(old) = self.inserting.take() {
-            old.cancel.store(true, Ordering::Relaxed);
-        }
         let (tx, rx) = channel();
         let (cancel, progress) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)));
         let (ctx, job_path, job_cancel, job_progress) = (ctx.clone(), path.clone(), cancel.clone(), progress.clone());
@@ -3333,6 +3329,12 @@ impl WaveApp {
     fn answer_open_prompt(&mut self, answer: &str, ctx: &egui::Context) -> Result<(), String> {
         if !self.open_prompt {
             return Err("no open prompt is up".to_string());
+        }
+        // "Don't Save" closes the document, which would cancel an effect started under the prompt.
+        if answer != "cancel"
+            && let Some(why) = self.open_blocked()
+        {
+            return Err(why);
         }
         self.open_prompt = false;
         match answer {

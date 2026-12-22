@@ -104,3 +104,36 @@ fn a_file_queued_behind_others_waits_for_the_effect() {
     finish(&mut app, &ctx);
     both_are_there(&mut app);
 }
+
+#[test]
+fn an_open_during_an_insert_is_refused_and_the_insert_lands() {
+    let (_scratch, mut app, ctx, two) = a_window("insert");
+    app.insert_file(two.clone(), &ctx).expect("an insert");
+    app.open(two, &ctx);
+    assert!(app.opening.is_none() && app.inserting.is_some(), "the insert goes on");
+    assert_eq!(app.error.as_deref(), Some("The file was not opened: wait for Insert Audio from File to finish"));
+    let started = Instant::now();
+    while app.inserting.is_some() {
+        app.finish_inserting(&ctx);
+        assert!(started.elapsed() < Duration::from_secs(30), "stuck: {:?}", app.error);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(app.doc_path.ends_with("one.wav") && app.unsaved(), "the inserted audio is in");
+}
+
+#[test]
+fn dont_save_does_not_cancel_an_effect_started_under_the_prompt() {
+    let (_scratch, mut app, ctx, two) = a_window("prompt");
+    app.start_test_job(1, &ctx).expect("a first job");
+    finish(&mut app, &ctx);
+    while app.rebuilding.is_some() {
+        app.finish_rebuild();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    app.request_open(vec![two]);
+    assert!(app.open_prompt, "unsaved edits are asked about");
+    app.start_test_job(200, &ctx).expect("a second job");
+    let why = app.answer_open_prompt("discard", &ctx).expect_err("refused");
+    assert!(why.contains("wait for Test Job"), "{why}");
+    assert!(app.running.is_some() && app.open_prompt && app.editor.is_some(), "nothing changed");
+}
