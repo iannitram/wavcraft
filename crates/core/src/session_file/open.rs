@@ -47,7 +47,6 @@ impl Multitrack {
                     Some("it has changed since the session was saved".to_string())
                 }
                 Ok(a) => {
-                    budget.keep(&a);
                     loaded.push((src.id, a));
                     None
                 }

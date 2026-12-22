@@ -71,7 +71,6 @@ impl<'a> MediaLoader<'a> {
 
         let offline_reason = match loaded {
             Ok(fitted) => {
-                self.budget.keep(&fitted);
                 let frames = fitted.frames() as u64;
                 let channels = u16::try_from(fitted.num_channels()).unwrap_or(2);
                 session.sources.push(Source {

@@ -5,6 +5,7 @@ mod budget;
 mod budget_tests;
 mod convert;
 mod import;
+mod rate;
 mod source;
 
 /// The most samples (frames times channels) one imported clip may hold in RAM: 256 MiB of `f32`.

@@ -5,6 +5,7 @@ use std::path::Path;
 use soundcraft_model::ChannelFormat;
 
 use super::convert::read_audio_file_checked;
+use super::rate::check_upsampling;
 use super::{MAX_IMPORT_SAMPLES, fit_channels, resample_model_buffer};
 use crate::multitrack::{ModelBuffer, MtError, err};
 
@@ -38,27 +39,39 @@ impl MediaBudget {
     }
 
     /// Read `path` for a session at `rate` Hz, fitted to `want` channels when given. Its size is
-    /// worked out from the header and checked before the audio is decoded. Nothing is charged
-    /// until [`MediaBudget::keep`].
-    pub(crate) fn read(&self, path: &Path, rate: u32, want: Option<ChannelFormat>) -> Result<ModelBuffer, MtError> {
+    /// worked out from the header, checked and charged before the audio is decoded. The charge
+    /// stays even when the caller then discards the audio, so the budget bounds the work of an
+    /// open (decoding and resampling) as well as what it keeps.
+    pub(crate) fn read(&mut self, path: &Path, rate: u32, want: Option<ChannelFormat>) -> Result<ModelBuffer, MtError> {
+        let mut charged = 0;
         let audio = read_audio_file_checked(path, |info| {
+            check_upsampling(info.sample_rate, rate).map_err(|e| MtError(format!("{}: {e}", path.display())))?;
             let channels = want.map_or(u64::from(info.channels), |f| f.channels() as u64);
             let frames = (u128::from(info.frames) * u128::from(rate)).div_ceil(u128::from(info.sample_rate.max(1)));
-            self.room(u64::try_from(frames).unwrap_or(u64::MAX).saturating_mul(channels), path)
+            let need = u64::try_from(frames).unwrap_or(u64::MAX).saturating_mul(channels);
+            self.charge(need, path)?;
+            charged = need;
+            Ok(())
         })?;
         let audio = resample_model_buffer(audio, rate)?;
         let audio = match want {
             Some(f) if audio.num_channels() != f.channels() => fit_channels(audio, f)?,
             _ => audio,
         };
-        // A compressed file's header need not give its length, so look again at what came out.
-        self.room(samples(&audio), path)?;
+        // Settle the difference between what the header promised and what came out.
+        let got = samples(&audio);
+        match got.checked_sub(charged) {
+            Some(more) => self.charge(more, path)?,
+            None => self.left = self.left.saturating_add(charged - got),
+        }
         Ok(audio)
     }
 
-    /// Charge audio that stays in memory.
-    pub(crate) fn keep(&mut self, audio: &ModelBuffer) {
-        self.left = self.left.saturating_sub(samples(audio));
+    /// Take `samples` from the room left, or refuse, naming the file.
+    fn charge(&mut self, samples: u64, path: &Path) -> Result<(), MtError> {
+        self.room(samples, path)?;
+        self.left -= samples;
+        Ok(())
     }
 }
 

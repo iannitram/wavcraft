@@ -4,6 +4,7 @@ use std::path::Path;
 
 use soundcraft_model::ChannelFormat;
 
+use super::rate::check_upsampling;
 use super::{MAX_IMPORT_FILE_BYTES, MAX_IMPORT_SAMPLES};
 use crate::io::MAX_SAMPLE_RATE_HZ;
 use crate::multitrack::{ModelBuffer, MtError, err};
@@ -46,6 +47,7 @@ pub(crate) fn resample_model_buffer(audio: ModelBuffer, target_rate: u32) -> Res
     if audio.sample_rate == target_rate {
         return Ok(audio);
     }
+    check_upsampling(audio.sample_rate, target_rate)?;
     let in_frames = audio.frames();
     let resampler = crate::resample::Resampler::new(audio.sample_rate, target_rate, crate::resample::Quality::High);
     let out_frames_u64 = resampler.out_frames(0.0, in_frames as f64);
@@ -85,7 +87,8 @@ pub(super) fn read_audio_file_checked(
     }
     let bytes = std::fs::read(path).map_err(|e| MtError(format!("cannot read {}: {e}", path.display())))?;
     let ext = path.extension().and_then(|e| e.to_str());
-    let info = soundcraft_audio_io::probe(&bytes, ext).map_err(|e| MtError(format!("cannot decode {}: {e}", path.display())))?;
+    let mut info = soundcraft_audio_io::probe(&bytes, ext).map_err(|e| MtError(format!("cannot decode {}: {e}", path.display())))?;
+    info.frames = info.frames.max(crate::io::counted_frames(path, &info, MAX_IMPORT_SAMPLES));
     if info.frames.saturating_mul(u64::from(info.channels)) > MAX_IMPORT_SAMPLES {
         return err(format!("{} is too long to hold in memory as a clip; long files wait for the disk-backed sources (issue #302)", path.display()));
     }

@@ -2,10 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-use soundcraft_audio_io::{AudioBuffer, BitDepth, EncodeOptions};
+use soundcraft_audio_io::{AudioBuffer, BitDepth, EncodeOptions, FileFormat};
 use soundcraft_model::BitDepthSetting;
 
-use crate::multitrack::Multitrack;
+use super::convert::read_audio_file_checked;
+use crate::multitrack::{MtError, Multitrack};
 
 struct Scratch(PathBuf);
 
@@ -89,4 +90,56 @@ fn a_media_file_with_an_absurd_rate_opens_offline_and_is_named() {
         assert_eq!(mt.offline_sources().len(), 1, "{name}: {messages:?}");
         assert!(messages[0].contains("two.wav") && messages[0].contains("10000000 Hz"), "{name}: {messages:?}");
     }
+}
+
+#[test]
+fn media_too_slow_to_upsample_is_refused_before_resampling() {
+    let dir = Scratch::new("upsample");
+    for name in ["d.wcsession", "d.sesx"] {
+        let path = saved(&dir.0, name);
+        wav(&dir.0.join("two.wav"), 1);
+        // Room for the good clip only: the refused file must not be charged for.
+        let (mt, messages) = Multitrack::open_within(&path, 2000).unwrap();
+        assert_eq!(mt.offline_sources().len(), 1, "{name}: {messages:?}");
+        assert!(messages[0].contains("two.wav") && messages[0].contains("at 1 Hz is too slow"), "{name}: {messages:?}");
+    }
+    let mut mt = Multitrack::new("s", 48_000, BitDepthSetting::Float32).unwrap();
+    let track = mt.add_track(None, 1).unwrap();
+    let file = dir.0.join("slow.wav");
+    wav(&file, 249);
+    assert!(mt.add_clip_file(track, &file, 0.0).unwrap_err().0.contains("too slow"));
+    wav(&file, 250);
+    mt.add_clip_file(track, &file, 0.0).unwrap();
+}
+
+#[test]
+fn audio_read_and_then_discarded_still_uses_the_budget() {
+    let dir = Scratch::new("discarded");
+    let path = saved(&dir.0, "e.wcsession");
+    let longer = AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.25; 1500]] };
+    std::fs::write(dir.0.join("one.wav"), soundcraft_audio_io::encode(&longer, &EncodeOptions::default()).unwrap()).unwrap();
+    let (mt, messages) = Multitrack::open_within(&path, 4000).unwrap();
+    assert_eq!(mt.offline_sources().len(), 2, "{messages:?}");
+    assert!(messages[0].contains("has changed") && messages[1].contains("does not fit"), "{messages:?}");
+}
+
+#[test]
+fn a_compressed_file_that_understates_its_length_is_measured_before_decoding() {
+    let dir = Scratch::new("understated");
+    let path = dir.0.join("short.flac");
+    let audio = AudioBuffer { sample_rate: 48_000, channels: vec![vec![0.0; 100_000]] };
+    let opts = EncodeOptions { format: FileFormat::Flac, bit_depth: BitDepth::Int16, ..EncodeOptions::default() };
+    let mut bytes = soundcraft_audio_io::encode(&audio, &opts).unwrap();
+    // STREAMINFO's 36-bit total of samples: the low half of byte 21, then bytes 22 to 25.
+    bytes[21] &= 0xf0;
+    bytes[22..26].copy_from_slice(&1000u32.to_be_bytes());
+    std::fs::write(&path, &bytes).unwrap();
+    assert_eq!(soundcraft_audio_io::probe(&bytes, Some("flac")).unwrap().frames, 1000);
+    let mut seen = 0;
+    let refused = read_audio_file_checked(&path, |info| {
+        seen = info.frames;
+        Err(MtError("no".to_string()))
+    });
+    assert!(refused.is_err());
+    assert_eq!(seen, 100_000);
 }
