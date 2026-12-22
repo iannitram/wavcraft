@@ -13,6 +13,7 @@ use symphonia::core::probe::Hint;
 
 use super::super::{Builder, Job, OpenError, SourceSamples, check_channel_count, check_rate, malformed, store_encoding, unsupported};
 use super::codec::{format_from_codec, sample_format_of, sym_err};
+use super::guard::check_packet_frames;
 use super::source::CountingFile;
 use crate::doc::SourceFormat;
 use crate::space::frames_from_file_size;
@@ -70,6 +71,7 @@ pub(super) fn decode_symphonia(
     src.channels = u16::try_from(channel_count).map_err(|_| unsupported("too many channels"))?;
     src.format = format_from_codec(params.codec, detected);
     src.sample_format = sample_format_of(&params);
+    check_packet_frames(&params)?;
     let decoder = symphonia::default::get_codecs().make(&params, &DecoderOptions::default()).map_err(sym_err)?;
     // The decoder's frame count when the container gives one (FLAC, most MP3s, M4A), else a
     // guess from the file's size. An unknown channel count is taken as stereo.

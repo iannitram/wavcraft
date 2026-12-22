@@ -12,6 +12,7 @@ use super::FlacEncoderConfig;
 use super::api::Hooks;
 use super::formats::{Part, SampleType};
 use super::pcm::{invalid, stream_samples};
+use super::tags;
 
 /// Encode `part` as a FLAC stream into `out`, patching STREAMINFO once finished.
 pub(super) fn write_flac_stream(
@@ -29,7 +30,9 @@ pub(super) fn write_flac_stream(
     let cfg = flac_config(doc.sample_rate(), ch8, bits as u8);
     let block_size = usize::from(cfg.block_size);
     let mut enc = FlacEncoder::new(cfg).map_err(|e| invalid(&e.to_string()))?;
-    out.write_all(&enc.header(&[]))?;
+    let whole = part.frames.start == 0 && part.frames.end == doc.len_frames() && part.channels.iter().copied().eq(0..doc.channel_count());
+    let kept = if whole && hooks.metadata { tags::flac_blocks(doc) } else { None };
+    write_metadata(out, &enc.header(&[]), kept)?;
     let mut dithers: Vec<Ditherer> = (0..channels).map(|ch| Ditherer::new(&hooks.dither.unwrap_or(doc.source().dither), ch)).collect();
     let mut planar = vec![Vec::with_capacity(block_size); channels];
     stream_samples(doc, part, progress, hooks, |bufs, n| {
@@ -50,6 +53,25 @@ pub(super) fn write_flac_stream(
     out.seek(SeekFrom::Start(STREAMINFO_OFFSET))?;
     out.write_all(&enc.streaminfo())?;
     Ok(())
+}
+
+/// The length of `fLaC` and the STREAMINFO block, which `header` starts with.
+const STREAMINFO_END: usize = 42;
+
+/// Write the encoder's `header`, then the source's comment and picture blocks. The encoder's own
+/// (empty) comment block, which ends its header, goes in only when the source has none.
+fn write_metadata(out: &mut BufWriter<File>, header: &[u8], kept: Option<tags::Kept>) -> io::Result<()> {
+    let Some(mut kept) = kept else { return out.write_all(header) };
+    let Some((stream_info, own_comments)) = header.split_at_checked(STREAMINFO_END) else { return Err(invalid("the FLAC header is too short")) };
+    out.write_all(stream_info)?;
+    if !kept.has(tags::FLAC_COMMENTS)
+        && let Some((kind, body)) = own_comments.split_first()
+    {
+        // No longer the last block.
+        out.write_all(&[kind & 0x7f])?;
+        out.write_all(body)?;
+    }
+    kept.copy_to(out)
 }
 
 pub(super) fn flac_config(sample_rate: u32, channels: u8, bits: u8) -> FlacEncoderConfig {

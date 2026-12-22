@@ -141,3 +141,38 @@ fn a_read_only_packet_is_not_edited() {
     let mut x = Xmp::parse(PACKET.replace("end=\"w\"", "end=\"r\"").as_bytes()).unwrap();
     assert!(x.set(NS_DC, "title", "x").is_err());
 }
+
+/// A packet whose Description declares `spaces` namespaces and holds `elements` empty elements.
+fn crowded(spaces: usize, elements: usize) -> String {
+    let declared: String = (0..spaces).map(|i| format!(" xmlns:n{i}=\"http://e/{i}\"")).collect();
+    format!(
+        "<r:RDF xmlns:r=\"{NS_RDF}\" xmlns:dc=\"{NS_DC}\"><r:Description{declared}><dc:title>T</dc:title>{}</r:Description></r:RDF>",
+        "<n1:x/>".repeat(elements)
+    )
+}
+
+#[test]
+fn elements_share_the_namespaces_around_them() {
+    // 5,000 namespaces for each of 19,000 elements was tens of gigabytes when each kept a copy.
+    let text = crowded(5_000, 19_000);
+    let root = xml::parse_document(&text).unwrap();
+    let xml::Kid::El(description) = &root.kids[0] else { panic!("no Description") };
+    let shared = description.kids.iter().filter(|k| matches!(k, xml::Kid::El(e) if Arc::ptr_eq(&e.scope, &description.scope))).count();
+    assert_eq!(shared, 19_001);
+    assert_eq!(Xmp::parse(text.as_bytes()).unwrap().get(NS_DC, "title").as_deref(), Some("T"));
+}
+
+#[test]
+fn an_inner_namespace_declaration_wins_and_ends_with_its_element() {
+    let text = format!(
+        "<r:RDF xmlns:r=\"{NS_RDF}\" xmlns:p=\"http://a/\"><r:Description><p:one xmlns:p=\"http://b/\">1</p:one><p:one>2</p:one></r:Description></r:RDF>"
+    );
+    let x = Xmp::parse(text.as_bytes()).unwrap();
+    assert_eq!((x.get("http://b/", "one").as_deref(), x.get("http://a/", "one").as_deref()), (Some("1"), Some("2")));
+}
+
+#[test]
+fn a_packet_with_too_many_attributes_or_a_huge_namespace_is_refused() {
+    assert!(Xmp::parse(crowded(20_001, 1).as_bytes()).is_err());
+    assert!(Xmp::parse(crowded(1, 1).replace("http://e/0", &"u".repeat(2_000)).as_bytes()).is_err());
+}

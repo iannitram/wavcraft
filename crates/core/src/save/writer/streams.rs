@@ -10,6 +10,7 @@ use crate::save::formats::{AiffKind, Container, Part, SampleType, SaveFormat};
 use crate::save::headers::{write_aiff_header, write_au_header, write_caf_header, write_w64_header};
 use crate::save::mp3::write_mp3_stream;
 use crate::save::pcm::{invalid, write_pcm};
+use crate::save::tags;
 use crate::save::vorbis::write_vorbis_stream;
 
 use super::wav::write_wav_stream;
@@ -49,7 +50,9 @@ pub(super) fn write_stream(
             // save with metadata on (A262 off drops markers with the rest).
             let whole = part.frames.start == 0 && part.frames.end == doc.len_frames() && part.channels.iter().copied().eq(0..doc.channel_count());
             let marks = if whole && hooks.metadata { doc.markers().to_aiff_mark() } else { Vec::new() };
-            let data_len = write_aiff_header(&mut out, ch16, doc.sample_rate(), ty, frames, hooks.aiff, marks.len() as u64)?;
+            let mut kept = if whole && hooks.metadata { tags::aiff_chunks(doc) } else { None };
+            let extra = marks.len() as u64 + kept.as_ref().map_or(0, tags::Kept::len);
+            let data_len = write_aiff_header(&mut out, ch16, doc.sample_rate(), ty, frames, hooks.aiff, extra)?;
             // Big-endian, except little-endian integers (`sowt`); float is always `fl32`.
             let big = !(hooks.aiff == AiffKind::AifcSowt && ty != SampleType::Float32);
             write_pcm(&mut out, doc, ty, part, progress, hooks, big)?;
@@ -57,6 +60,9 @@ pub(super) fn write_stream(
                 out.write_all(&[0])?;
             }
             out.write_all(&marks)?;
+            if let Some(kept) = &mut kept {
+                kept.copy_to(&mut out)?;
+            }
         }
         SaveFormat::Flac => {
             write_flac_stream(&mut out, doc, ty, part, progress, hooks)?;

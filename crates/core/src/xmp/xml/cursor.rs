@@ -1,15 +1,23 @@
 //! Low-level byte cursor, token scanning, and element content loop for XMP XML parsing.
 
-use super::{El, Kid, decode, is_ws};
+use std::sync::Arc;
+
+use super::{El, Kid, Scope, decode, is_ws};
 
 pub(super) const MAX_DEPTH: usize = 48;
 pub(super) const MAX_ELEMENTS: usize = 20_000;
+/// The most attributes (namespace declarations included) in a whole packet.
+pub(super) const MAX_ATTRIBUTES: usize = 20_000;
+/// The longest namespace URI, in bytes: every element and attribute in the namespace keeps a copy.
+pub(super) const MAX_URI: usize = 1024;
 
 pub(super) struct Parser<'a> {
     pub(super) s: &'a str,
     pub(super) b: &'a [u8],
     pub(super) i: usize,
     pub(super) count: usize,
+    /// Attributes read so far.
+    pub(super) attrs: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -72,7 +80,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Parse child elements, text, comments, CDATA, and PIs until the matching closing tag of `el`.
-    pub(super) fn content(&mut self, el: &mut El, depth: usize, scope: &mut Vec<(String, String)>) -> Result<(), String> {
+    pub(super) fn content(&mut self, el: &mut El, depth: usize, scope: &Arc<Scope>) -> Result<(), String> {
         loop {
             if self.i >= self.b.len() {
                 return self.err(&format!("<{}> is not closed", el.qname));

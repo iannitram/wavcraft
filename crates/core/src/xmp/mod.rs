@@ -22,6 +22,7 @@ mod xml;
 mod tests;
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use packet::{kind_for, preferred_prefix};
 
@@ -124,7 +125,7 @@ struct Target {
     open: Range<usize>,
     close: Option<Range<usize>>,
     qname: String,
-    scope: Vec<(String, String)>,
+    scope: Arc<xml::Scope>,
 }
 
 /// An XMP packet: its text and the properties found in it.

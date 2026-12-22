@@ -16,8 +16,12 @@
 //! is removed by the next save of the same file; one whose save is still running stays.
 //!
 //! **WAV keeps the source's chunks** (Roadmap A272, A265, A256): only a whole-document WAV save
-//! copies the source's chunks through and records where they landed. AIFF, FLAC and Ogg Vorbis are
-//! written from the samples alone (Vorbis is lossy: the sample type is ignored there).
+//! copies the source's chunks through and records where they landed.
+//!
+//! **FLAC and AIFF keep the source's tags** when the format stays the same: a FLAC its Vorbis
+//! comments and pictures, an AIFF its text chunks, ID3 tag and XMP packet (`tags`). Blocks that
+//! describe the old audio (seek table, cue sheet, instrument) are left out. Ogg Vorbis and MP3
+//! are written from the samples alone (they are lossy: the sample type is ignored there).
 
 mod api;
 mod chunks;
@@ -27,6 +31,7 @@ mod formats;
 mod headers;
 mod mp3;
 mod pcm;
+mod tags;
 mod temp;
 mod vorbis;
 mod writer;
@@ -39,14 +44,14 @@ use self::flac::{check_flac_params, flac_config};
 use self::pcm::{cancelled, invalid, stream_samples};
 
 pub use self::api::{
-    save, save_aiff_kind, save_as, save_dither_for, save_dithered, save_mp3, save_slice, save_vorbis, save_wav, save_wav_transformed, save_wav_with,
-    write_file,
+    save, save_aiff_kind, save_as, save_dither_for, save_dithered, save_format_with, save_mp3, save_slice, save_vorbis, save_wav,
+    save_wav_transformed, save_wav_with, write_file,
 };
 #[doc(hidden)]
 pub use self::api::{save_failing_after, save_wav_failing_after, save_wav_rf64_over, write_failing_after};
 pub use self::estimate::{SizeEstimate, estimate_mp3_size, estimate_size};
 pub use self::formats::{
-    AiffKind, ApplyFn, Container, ExtraChunk, FileKind, Part, SampleType, SaveError, SaveFormat, SaveOptions, Slice, Transform,
+    AiffKind, ApplyFn, Container, ExtraChunk, FileKind, KeptType, Part, SampleType, SaveError, SaveFormat, SaveOptions, Slice, Transform,
     VORBIS_DEFAULT_QUALITY, VORBIS_QUALITY_RANGE,
 };
 pub(crate) use self::headers::{W64_DATA, W64_FMT, W64_RIFF, W64_WAVE, WavHeaderSpec, write_header};

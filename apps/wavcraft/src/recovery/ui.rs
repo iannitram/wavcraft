@@ -54,7 +54,7 @@ impl Recovery {
                     ui.horizontal_wrapped(|ui| {
                         match &o.info {
                             Ok(info) => {
-                                let name = info.source_path.file_name().map_or_else(|| "Untitled".to_string(), |n| n.to_string_lossy().into_owned());
+                                let name = info.path.file_name().map_or_else(|| "Untitled".to_string(), |n| n.to_string_lossy().into_owned());
                                 ui.label(format!(
                                     "{name}: {} steps, {}, {}",
                                     info.labels.len().saturating_sub(1),

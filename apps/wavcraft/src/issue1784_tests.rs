@@ -85,7 +85,7 @@ fn closing_a_document_releases_its_store_after_autosave_and_episode_check() {
     assert!(session_dir.exists());
 
     // Start Auto Save tracking (which starts an Autosaver holding Store).
-    app.recovery.track(app.editor.as_ref(), false, &ctx);
+    app.recovery.track(app.editor.as_ref(), &app.doc_path, app.kept_type, false, &ctx);
 
     // Run Episode Check to completion (which holds Checked { state: Arc<DocState>, .. }).
     app.check_run.start(state.clone(), &ctx);

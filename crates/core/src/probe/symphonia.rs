@@ -12,7 +12,7 @@ use symphonia::core::meta::{MetadataOptions, MetadataRevision, StandardTagKey};
 use symphonia::core::probe::Hint;
 
 use super::{FileInfo, clean_title};
-use crate::io::{OpenError, check_rate, format_from_codec, malformed, sample_format_of, sym_err};
+use crate::io::{OpenError, check_container, check_rate, format_from_codec, malformed, sample_format_of, sym_err};
 use crate::space::frames_from_file_size;
 
 fn revision_title(rev: &MetadataRevision) -> Option<String> {
@@ -21,6 +21,7 @@ fn revision_title(rev: &MetadataRevision) -> Option<String> {
 
 pub(super) fn probe_symphonia(path: &Path, file_len: u64, ext: Option<&str>, detected: FileFormat) -> Result<FileInfo, OpenError> {
     let file = File::open(path)?;
+    check_container(&file, file_len)?;
     let ext = ext.map(str::to_string);
     let result = catch_unwind(AssertUnwindSafe(move || {
         let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());

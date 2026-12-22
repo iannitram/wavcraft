@@ -38,6 +38,7 @@ impl Recovery {
             confirming_take: None,
             saver: None,
             last_sig: None,
+            last_file: None,
             last_offer: None,
             enabled: true,
             interval: INTERVAL,

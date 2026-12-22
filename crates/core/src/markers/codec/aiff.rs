@@ -1,6 +1,9 @@
 //! AIFF marker chunk codec (`MARK`).
 
+use std::collections::HashMap;
+
 use super::pad_even;
+use crate::markers::names::Namer;
 use crate::markers::{Marker, Markers};
 
 /// AIFF stores markers in one `MARK` chunk: a big-endian count, then per marker an id, a frame
@@ -65,6 +68,13 @@ impl Markers {
             raw.push((u64::from(pos).min(frames), String::from_utf8_lossy(text).trim().to_string()));
             at += 7 + n as usize + ((n as usize + 1) & 1);
         }
+        // The range ends by name, in file order: (index, position).
+        let mut ends: HashMap<&str, Vec<(usize, u64)>> = HashMap::new();
+        for (j, (pos, name)) in raw.iter().enumerate() {
+            if let Some(base) = name.strip_prefix(']') {
+                ends.entry(base).or_default().push((j, *pos));
+            }
+        }
         let mut used = vec![false; raw.len()];
         let mut items: Vec<(String, u64, u64)> = Vec::new();
         for i in 0..raw.len() {
@@ -73,11 +83,13 @@ impl Markers {
             }
             let (start, name) = &raw[i];
             if let Some(base) = name.strip_prefix('[')
-                && let Some(j) = (i + 1..raw.len()).find(|&j| !used[j] && raw[j].0 >= *start && raw[j].1.strip_prefix(']') == Some(base))
+                && let Some(list) = ends.get_mut(base)
+                && let Some(k) = list.iter().position(|&(j, end)| j > i && end >= *start)
             {
+                let (j, end) = list.remove(k);
                 used[i] = true;
                 used[j] = true;
-                items.push((base.to_string(), *start, raw[j].0));
+                items.push((base.to_string(), *start, end));
             }
         }
         for (i, (pos, name)) in raw.iter().enumerate() {
@@ -86,8 +98,9 @@ impl Markers {
             }
         }
         let mut out = Markers::new();
+        let mut namer = Namer::default();
         for (name, start, end) in items {
-            let name = if name.is_empty() { out.default_name() } else { name };
+            let name = namer.name((!name.is_empty()).then_some(name));
             out.list.push(Marker { id: out.next_id, name, start, end, description: String::new(), color: 0 });
             out.next_id += 1;
         }

@@ -51,6 +51,11 @@ impl SaveFormat {
         }
     }
 
+    /// Whether a file in this format holds samples of a chosen type (MP3 and Ogg Vorbis do not).
+    pub fn has_sample_type(self) -> bool {
+        !matches!(self, SaveFormat::Vorbis | SaveFormat::Mp3)
+    }
+
     /// The short name used in presets and the control channel (`wav`, `aiff`, `flac`, `ogg`).
     pub fn key(self) -> &'static str {
         self.extension()

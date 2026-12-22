@@ -2,7 +2,6 @@
 
 use std::ops::Range;
 
-use super::super::xml::lookup;
 use super::super::{ArrKind, Form, Prop, Xmp, kind_for, preferred_prefix};
 use super::escape::{escape_attr, escape_text, li_name, list_items, replace_container};
 
@@ -75,13 +74,13 @@ impl Xmp {
         }
         let t = self.target.as_ref().ok_or("the packet has no rdf:Description to add a property to")?;
         // The prefix: one the packet already binds to this namespace, else a conventional one.
-        let bound = t.scope.iter().rev().find(|(p, u)| !p.is_empty() && u == ns).map(|(p, _)| p.clone());
+        let bound = t.scope.prefix_of(ns).map(str::to_string);
         let (prefix, declare) = match bound {
             Some(p) => (p, false),
             None => {
                 let mut want = preferred_prefix(ns).map_or_else(|| "ns1".to_string(), str::to_string);
                 let mut n = 1;
-                while lookup(&t.scope, &want).is_some_and(|u| u != ns) {
+                while t.scope.lookup(&want).is_some_and(|u| u != ns) {
                     n += 1;
                     want = format!("ns{n}");
                 }

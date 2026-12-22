@@ -217,3 +217,56 @@ fn picking_rows_with_click_ctrl_and_shift() {
     assert_eq!(p.indices(&m).len(), 5, "a row that is not there changes nothing");
     assert!(MarkerPick::default().span(&m).is_none());
 }
+
+/// A `cue ` body of `count` points with ids from 1, at frame `id`.
+fn cue_body(count: u32) -> Vec<u8> {
+    let mut cue = count.to_le_bytes().to_vec();
+    for id in 1..=count {
+        for word in [id, id, u32::from_le_bytes(*b"data"), 0, 0, id] {
+            cue.extend_from_slice(&word.to_le_bytes());
+        }
+    }
+    cue
+}
+
+/// A `labl` sub-chunk.
+fn labl(id: u32, name: &str) -> Vec<u8> {
+    let mut body = id.to_le_bytes().to_vec();
+    body.extend_from_slice(name.as_bytes());
+    body.resize(body.len().next_multiple_of(2) + 2, 0);
+    [&b"labl"[..], &(body.len() as u32).to_le_bytes(), &body].concat()
+}
+
+#[test]
+fn a_file_full_of_unnamed_markers_reads_at_once() {
+    // Naming them one by one against the whole list took hours for this many.
+    let marks = Markers::from_wav_chunks(&cue_body(100_000), &[], u64::MAX);
+    assert_eq!(marks.len(), 100_000);
+    assert_eq!(marks.as_slice()[0].name, "Marker 01");
+    assert_eq!(marks.as_slice()[99_999].name, "Marker 100000");
+}
+
+#[test]
+fn unnamed_markers_skip_the_names_taken_before_them() {
+    let list = [&b"adtl"[..], &labl(1, "Marker 02"), &labl(3, ""), &labl(3, "Verse"), &labl(3, "Later"), &labl(5, "Marker 01")].concat();
+    let marks = Markers::from_wav_chunks(&cue_body(6), &[&list], u64::MAX);
+    let names: Vec<&str> = marks.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, ["Marker 02", "Marker 01", "Verse", "Marker 03", "Marker 01", "Marker 04"]);
+}
+
+#[test]
+fn aiff_ranges_pair_with_the_next_end_of_the_same_name() {
+    let mut body = 7u16.to_be_bytes().to_vec();
+    for (pos, name) in [(10u32, "]a"), (20, "[a"), (5, "]a"), (30, "]b"), (40, "]a"), (50, "[a"), (60, "")] {
+        body.extend_from_slice(&[0, 1]);
+        body.extend_from_slice(&pos.to_be_bytes());
+        body.push(name.len() as u8);
+        body.extend_from_slice(name.as_bytes());
+        if name.len() % 2 == 0 {
+            body.push(0);
+        }
+    }
+    let marks = Markers::from_aiff_mark(&body, u64::MAX);
+    let got: Vec<(&str, u64, u64)> = marks.iter().map(|m| (m.name.as_str(), m.start, m.end)).collect();
+    assert_eq!(got, [("]a", 5, 5), ("]a", 10, 10), ("a", 20, 40), ("]b", 30, 30), ("[a", 50, 50), ("Marker 01", 60, 60)]);
+}

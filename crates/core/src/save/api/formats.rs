@@ -6,7 +6,7 @@ use crate::dither::DitherSettings;
 use crate::doc::DocState;
 use crate::mp3_options::Mp3Options;
 
-use super::super::formats::{AiffKind, Container, FileKind, Part, SampleType, SaveError, SaveFormat, VORBIS_QUALITY_RANGE};
+use super::super::formats::{AiffKind, Container, FileKind, Part, SampleType, SaveError, SaveFormat, SaveOptions, VORBIS_QUALITY_RANGE};
 use super::super::writer::save_inner;
 use super::hooks::{Hooks, no_hooks};
 
@@ -50,20 +50,10 @@ pub fn save_aiff_kind(
     save_inner(doc, target, format, ty, &Part::whole(doc), progress, Hooks { aiff, ..no_hooks() })
 }
 
-/// How many bits of precision a sample type holds, for comparing depths.
-fn depth_rank(ty: SampleType) -> u32 {
-    match ty {
-        SampleType::Int16 => 16,
-        SampleType::Int24 => 24,
-        SampleType::Int32 => 32,
-        SampleType::Float32 | SampleType::Float64 => 64,
-    }
-}
-
 /// The dither a save at `ty` uses (A4.4): the Save As `choice` when `ty` is lower than the file's
 /// own depth, else the document's own, so a save at the file's depth stays bit-identical.
 pub fn save_dither_for(doc: &DocState, ty: SampleType, choice: DitherSettings) -> DitherSettings {
-    if depth_rank(ty) < depth_rank(SampleType::for_source(doc.source())) { choice } else { doc.source().dither }
+    if ty.depth() < SampleType::for_source(doc.source()).depth() { choice } else { doc.source().dither }
 }
 
 /// [`save_aiff_kind`] with the Save As dither choice (A4.4), used when `ty` is below the file's depth.
@@ -77,6 +67,28 @@ pub fn save_dithered(
     progress: &mut dyn FnMut(f64),
 ) -> Result<(), SaveError> {
     let hooks = Hooks { aiff, dither: Some(save_dither_for(doc, ty, dither)), ..no_hooks() };
+    save_inner(doc, target, format, ty, &Part::whole(doc), progress, hooks)
+}
+
+/// [`save_aiff_kind`] with options: metadata on or off (the source's tags and an AIFF's markers),
+/// cancel, the test delay and the Save As dither choice. The extra chunks are for WAV only.
+pub fn save_format_with(
+    doc: &DocState,
+    target: &Path,
+    format: SaveFormat,
+    ty: SampleType,
+    aiff: AiffKind,
+    opts: &SaveOptions,
+    progress: &mut dyn FnMut(f64),
+) -> Result<(), SaveError> {
+    let hooks = Hooks {
+        aiff,
+        metadata: opts.include_metadata,
+        cancel: opts.cancel,
+        block_delay: opts.block_delay,
+        dither: opts.dither.map(|d| save_dither_for(doc, ty, d)),
+        ..no_hooks()
+    };
     save_inner(doc, target, format, ty, &Part::whole(doc), progress, hooks)
 }
 

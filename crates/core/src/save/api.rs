@@ -11,7 +11,7 @@ use crate::doc::DocState;
 use super::formats::{ExtraChunk, Part, SampleType, SaveError, SaveFormat, SaveOptions, Slice, Transform};
 use super::writer::save_inner;
 
-pub use self::formats::{save_aiff_kind, save_as, save_dither_for, save_dithered, save_mp3, save_vorbis, write_file};
+pub use self::formats::{save_aiff_kind, save_as, save_dither_for, save_dithered, save_format_with, save_mp3, save_vorbis, write_file};
 pub(super) use self::hooks::{Hooks, no_hooks};
 #[doc(hidden)]
 pub use self::hooks::{save_failing_after, save_wav_failing_after, save_wav_rf64_over, write_failing_after};
