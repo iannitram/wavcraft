@@ -27,6 +27,9 @@ macro_rules! bar_entries {
         $(pub const $name: BarEntry = BarEntry { text: $text, translated: $translated, gate: $gate };)*
         #[cfg(test)]
         pub(super) const BAR_ENTRIES: &[BarEntry] = &[$(self::$name),*];
+        /// The same rows by constant name, for the surface inventory's source scan (S6.2).
+        #[cfg(test)]
+        pub(crate) const BAR_NAMES: &[(&str, BarEntry)] = &[$((stringify!($name), self::$name)),*];
     };
 }
 

@@ -87,5 +87,7 @@
 //! - `PREF reset` → `OK …` (Restore Preference Defaults; the old settings file stays as `settings.txt.reset-N`, never overwritten; custom shortcuts are kept); `PREF show` → `OK session_folder=… source=… saved_session_folder=…`
 //! - `ABOUT` → `OK notices_bytes=<n> commit=<sha7>` (opens Help › About)
 //! - `HELP shortcuts` → `OK rows=<n>` (opens Help › Keyboard Shortcuts; n is one row per bound chord in the list)
+//! - `UI state|find|click|hover|rclick|click_at|hover_at|rclick_at|key|size|open` → `OK …` (act on the drawn window as a pointer
+//!   would, by the text on screen, for scripted captures; see `app/ui_driver.rs`)
 //!
 //! Anything else, or an action that fails, answers `ERR <why>`.
