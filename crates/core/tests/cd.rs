@@ -169,3 +169,26 @@ fn an_existing_wav_survives_a_failed_export() {
     assert!(l.export(&out, "x", &mut |_| {}, &AtomicBool::new(true)).is_err());
     assert_eq!(std::fs::read(out.join("x.wav")).unwrap(), b"old");
 }
+
+/// The export replaces files as a save does: a link stays a link and the bits are kept.
+#[cfg(unix)]
+#[test]
+fn export_over_old_files_keeps_their_bits_and_links() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let d = TempDir::new("overwrite");
+    let mut l = CdLayout::default();
+    l.add(doc(&d.0.join("a"), 44_100, 2, 44_100, 0.5), "one");
+    let (out, real) = (d.0.join("out"), d.0.join("real.wav"));
+    std::fs::create_dir_all(&out).unwrap();
+    symlink(&real, out.join("disc.wav")).unwrap();
+    for path in [&real, &out.join("disc.cue")] {
+        std::fs::write(path, "old").unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    l.export(&out, "disc", &mut |_| {}, &AtomicBool::new(false)).unwrap();
+    assert!(std::fs::symlink_metadata(out.join("disc.wav")).unwrap().file_type().is_symlink());
+    assert_eq!(&std::fs::read(&real).unwrap()[..4], b"RIFF");
+    for path in [&real, &out.join("disc.cue")] {
+        assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600, "{path:?}");
+    }
+}

@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::save::{SampleType, save_wav, save_wav_failing_after, temp_files, write_file_atomic};
@@ -131,4 +132,17 @@ fn write_file_atomic_keeps_bits_and_follows_links_too() {
     file_with(&open, 0o644);
     write_file_atomic(&open, b"new", true).unwrap();
     assert_eq!(mode(&open), 0o600);
+}
+
+#[test]
+fn a_link_to_something_that_is_not_a_file_is_refused() {
+    let t = TempDir::new("notfile");
+    let doc = doc_from(&t.0.join("store"), &exact(16, BLOCK_FRAMES));
+    let socket = t.0.join("s");
+    let _listener = UnixListener::bind(&socket).unwrap();
+    let link = t.0.join("link.wav");
+    symlink("s", &link).unwrap();
+    let err = save_wav(&doc, &link, SampleType::Int16, &mut |_| {}).unwrap_err().to_string();
+    assert!(err.contains("not a file"), "{err}");
+    assert!(is_link(&link) && !fs::metadata(&socket).unwrap().is_file());
 }

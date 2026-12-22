@@ -57,4 +57,5 @@ pub use self::formats::{
 };
 pub(crate) use self::headers::{W64_DATA, W64_FMT, W64_RIFF, W64_WAVE, WavHeaderSpec, write_header};
 pub use self::pcm::quantize;
+pub(crate) use self::temp::write_file_with;
 pub use self::temp::{LEFTOVER_AGE, remove_leftover_temps, temp_files, temp_path, write_file_atomic};

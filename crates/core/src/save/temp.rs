@@ -95,11 +95,16 @@ pub fn remove_leftover_temps(target: &Path) -> usize {
 /// temporary file and leaves the target as it was. A link is written through, and a file that is
 /// there already keeps its permission bits (`target.rs`).
 pub fn write_file_atomic(target: &Path, bytes: &[u8], owner_only: bool) -> io::Result<()> {
+    write_file_with(target, owner_only, |file| file.write_all(bytes))
+}
+
+/// [`write_file_atomic`] for a file too long to hold in memory: `write` fills the temporary file.
+pub(crate) fn write_file_with(target: &Path, owner_only: bool, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     let target = &target::resolve(target)?;
     remove_leftover_temps(target);
     // Over an existing file, owner-only until it has that file's permission bits.
     let TempFile { path: tmp, mut file } = TempFile::create(target, owner_only || target.is_file())?;
-    let written = file.write_all(bytes).and_then(|()| target::keep_access(target, &file, owner_only)).and_then(|()| file.sync_all());
+    let written = write(&mut file).and_then(|()| target::keep_access(target, &file, owner_only)).and_then(|()| file.sync_all());
     if let Err(e) = written {
         drop(file);
         let _ = std::fs::remove_file(&tmp);
