@@ -33,6 +33,11 @@ pub(super) struct Retry {
 }
 
 impl Retry {
+    /// For a new writer of the same journal: the wait and the message go on, the counts start over.
+    pub(super) fn carried(self) -> Retry {
+        Retry { wait: self.wait, shown: self.shown, ..Retry::default() }
+    }
+
     /// Take in the counts of a writer with nothing pending; `error` is its last attempt's.
     pub(super) fn observe(&mut self, failed: u64, written: u64, error: Option<String>, now: Instant) {
         match error {

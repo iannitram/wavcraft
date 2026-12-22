@@ -36,4 +36,3 @@ pub(super) fn changed(before: Option<&Arc<Transcript>>, now: Option<&Arc<Transcr
     }
     Some(o)
 }
-

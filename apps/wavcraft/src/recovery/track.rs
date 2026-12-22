@@ -2,15 +2,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use wavcraft_core::actions::Editor;
-use wavcraft_core::autosave::{Autosaver, JOURNAL_FILE, Snapshot, write_journal};
-use wavcraft_core::doc::history::History;
+use wavcraft_core::autosave::{Autosaver, Snapshot};
 use wavcraft_core::save::KeptType;
 
 use super::retry::Retry;
 use super::{Recovery, Report};
 
 /// How soon to look again at a journal that is being written.
-const PENDING_POLL: Duration = Duration::from_millis(250);
+pub(super) const PENDING_POLL: Duration = Duration::from_millis(250);
 
 impl Recovery {
     /// Apply the Auto Save preferences (called every frame; cheap). Turning Auto Save off stops
@@ -46,11 +45,14 @@ impl Recovery {
         if self.saver.as_ref().is_none_or(|(d, _)| *d != dir) {
             // A new document: the old writer goes first (so its store can close), then the new one.
             self.saver = None;
-            self.retry = Retry::default();
+            // Its journal may still be waiting to be brought up to date: this writer does that.
+            let stale = self.take_refile(&dir);
+            let force = unsaved || stale.is_some();
+            self.retry = stale.unwrap_or_default();
             let saver = Autosaver::start(editor.history.current().store());
             // A recovered document is unsaved from the start: its journal is written at once, so
             // the blocks it names are held from now on.
-            if unsaved {
+            if force {
                 saver.offer(Snapshot::of(&editor.history).with_file(path, kept));
                 self.last_offer = Some(Instant::now());
                 ctx.request_repaint_after(PENDING_POLL);
@@ -99,13 +101,13 @@ impl Recovery {
 
     /// What the status line should now say about Auto Save; each thing is returned once.
     pub fn take_report(&mut self) -> Option<Report> {
-        self.retry.report.take()
+        self.retry.report.take().or_else(|| self.reports.pop())
     }
 
     /// Make a waiting retry due now.
     #[cfg(test)]
     pub fn retry_now(&mut self) {
-        if let Some(due) = &mut self.retry.due {
+        for due in std::iter::once(&mut self.retry).chain(self.refiles.iter_mut().map(|r| &mut r.retry)).filter_map(|r| r.due.as_mut()) {
             *due = Instant::now();
         }
     }
@@ -117,20 +119,4 @@ impl Recovery {
             (st.offered, st.written, st.failed, st.pending())
         })
     }
-}
-
-/// Bring the journal of a document that is not the current one up to date after it was saved to
-/// `path` (its writer stopped when it was left). Nothing for a document that has no journal.
-pub fn refile(history: &History, path: &Path, kept: Option<KeptType>) {
-    let store = history.current().store().clone();
-    if !store.dir().join(JOURNAL_FILE).exists() {
-        return;
-    }
-    let snap = Snapshot::of(history).with_file(path, kept);
-    // On a thread: it syncs the disk.
-    std::thread::spawn(move || {
-        if let Err(e) = write_journal(&store, &snap) {
-            log::warn!(target: "wavcraft", "autosave: could not write the journal in {}: {e}", store.dir().display());
-        }
-    });
 }

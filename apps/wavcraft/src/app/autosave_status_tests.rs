@@ -21,11 +21,11 @@ fn frames(app: &mut WaveApp, ctx: &egui::Context) {
     let started = Instant::now();
     loop {
         app.recovery.track(app.editor.as_ref(), &app.doc_path, app.kept_type, true, ctx);
-        app.report_autosave();
+        app.report_autosave(ctx);
         if !app.recovery.stats().3 {
             // The frame that sees the outcome.
             app.recovery.track(app.editor.as_ref(), &app.doc_path, app.kept_type, true, ctx);
-            app.report_autosave();
+            app.report_autosave(ctx);
             if !app.recovery.stats().3 {
                 return;
             }
@@ -75,4 +75,40 @@ fn a_failed_auto_save_is_shown_once_and_tried_again() {
     frames(&mut app, &ctx);
     assert!(store.dir().join(JOURNAL_FILE).is_file(), "the retry wrote the journal");
     assert_eq!(app.error, None, "and the message is taken down");
+}
+
+#[test]
+fn a_recovery_that_lost_something_says_so() {
+    use wavcraft_core::autosave::{recoverable_sessions, seal, unseal};
+    let dir = std::env::temp_dir().join(format!("wavcraft-recovered-partly-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = Scratch(dir);
+    let sessions = scratch.0.join("sessions");
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut app = WaveApp::new(&cc, None, Some(sessions.clone()), false);
+    app.settings_path = None;
+    app.recent_path = None;
+    let store = wavcraft_core::store::Store::create_session(Some(&sessions), app.store_options()).unwrap();
+    let source = wavcraft_core::doc::SourceFormat::synthetic(8_000, 1);
+    let state = DocState::new(store.clone(), vec![wavcraft_core::doc::Channel::new()], 8_000, source).unwrap();
+    wavcraft_core::autosave::write_journal(&store, &wavcraft_core::autosave::Snapshot::of(&History::new(state, u64::MAX))).unwrap();
+    let from = store.dir().to_path_buf();
+    // The folder as a killed program leaves it, with a metadata record that cannot be read.
+    let after = scratch.0.join("after");
+    let to = after.join(from.file_name().unwrap());
+    std::fs::create_dir_all(&to).unwrap();
+    for f in std::fs::read_dir(&from).unwrap() {
+        let f = f.unwrap();
+        std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
+    }
+    let journal = to.join(JOURNAL_FILE);
+    let text = std::fs::read_to_string(&journal).unwrap();
+    let bad = unseal(&text).unwrap().replace("\ncursor ", "\nextra 0 doc-meta 1 nonsense\ncursor ");
+    std::fs::write(&journal, seal(&bad)).unwrap();
+
+    app.recovery.offers = recoverable_sessions(&after);
+    app.recover_session(0, &ctx).unwrap();
+    assert!(app.notice.as_deref().is_some_and(|n| n.starts_with("Recovered the unsaved work")), "{:?}", app.notice);
+    assert_eq!(app.error.as_deref(), Some("Recovered, but not everything: some metadata could not be restored."));
 }

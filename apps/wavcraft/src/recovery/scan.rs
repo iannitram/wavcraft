@@ -42,6 +42,8 @@ impl Recovery {
             last_file: None,
             last_offer: None,
             retry: Retry::default(),
+            refiles: Vec::new(),
+            reports: Vec::new(),
             enabled: true,
             interval: INTERVAL,
         }

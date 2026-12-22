@@ -3,6 +3,7 @@
 //! closing its session. The journal, the recovery and the safety rules are in
 //! `wavcraft_core::autosave`; this module only drives them.
 
+mod refile;
 mod retry;
 mod scan;
 mod track;
@@ -18,7 +19,6 @@ use wavcraft_core::take_recovery::UnfinishedTake;
 
 pub use retry::Report;
 pub use scan::roots;
-pub use track::refile;
 
 /// What the owner chose in the recovery window.
 pub enum Choice {
@@ -52,6 +52,10 @@ pub struct Recovery {
     last_offer: Option<Instant>,
     /// Failed writes: what to report and when to try again.
     retry: retry::Retry,
+    /// Journals of documents saved while not current, not yet written.
+    refiles: Vec<refile::Refile>,
+    /// What those have to say in the status line.
+    reports: Vec<Report>,
     /// Auto Save preferences: on or off, and the most often a journal is handed over.
     enabled: bool,
     interval: Duration,

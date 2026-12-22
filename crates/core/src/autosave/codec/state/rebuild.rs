@@ -115,7 +115,9 @@ pub(super) fn apply(steps: &mut [(String, DocState)], records: &[(usize, String)
             // Errors were noted by the first pass.
             let _ = step(&mut now, data, &mut work);
             current = None;
-            if let Some(r) = now.as_ref().filter(|_| keep[next]) {
+            // Not one that another replaces on the same step: making it would only cost time.
+            let replaced = records.get(next + 1).is_some_and(|r| r.0 == i);
+            if let Some(r) = now.as_ref().filter(|_| keep[next] && !replaced) {
                 match made(r) {
                     Ok(t) => current = Some(t),
                     Err(why) => {
@@ -131,11 +133,7 @@ pub(super) fn apply(steps: &mut [(String, DocState)], records: &[(usize, String)
         }
     }
     let missing = |i: usize| bad[i] || (sizes[i] > 0 && !keep[i]);
-    if at.is_some_and(missing) {
-        Some("the transcript")
-    } else {
-        (0..records.len()).any(missing).then_some("the transcript of some undo steps")
-    }
+    if at.is_some_and(missing) { Some("the transcript") } else { (0..records.len()).any(missing).then_some("the transcript of some undo steps") }
 }
 
 #[cfg(test)]
