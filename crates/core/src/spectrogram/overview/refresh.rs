@@ -18,11 +18,18 @@ impl Overview {
         let stride = (BLOCK_HOPS * (self.fft_len / 2).max(1)) as f64;
         let first = (columns.start / stride).floor().max(0.0) as usize;
         let last = (columns.end / stride).ceil().max(0.0) as usize;
-        self.refresh_blocks(samples, p, first..last);
+        // Provisional blocks are good enough to draw; `refine` analyses them later.
+        self.analyse(samples, p, first..last, false);
     }
 
-    /// Refresh a requested range of blocks; work and reads are proportional to stale blocks.
+    /// Refresh a requested range of blocks, provisional ones too; work and reads are proportional
+    /// to the blocks that are not fresh.
     pub fn refresh_blocks<S: Samples + ?Sized>(&mut self, samples: &S, p: &SpectrogramParams, range: Range<usize>) {
+        self.analyse(samples, p, range, true);
+    }
+
+    /// Analyse the stale blocks in `range`, and with `provisional` the provisional ones.
+    fn analyse<S: Samples + ?Sized>(&mut self, samples: &S, p: &SpectrogramParams, range: Range<usize>, provisional: bool) {
         if !self.serves(samples.len(), p) {
             return;
         }
@@ -31,10 +38,10 @@ impl Overview {
         let analysis = Analysis::new(p);
         let hop = analysis.hop() as i64;
         let bins = self.bins;
-        let fresh = &self.fresh;
+        let done: Vec<bool> = self.fresh.iter().zip(&self.near).map(|(fresh, near)| *fresh || (*near && !provisional)).collect();
         for (chunk, levels) in self.levels.iter_mut().enumerate() {
             let (lo, hi) = (chunk * CHUNK_BLOCKS, chunk * CHUNK_BLOCKS + CHUNK_BLOCKS);
-            if lo >= last || hi <= first || (lo..hi.min(last)).all(|b| b < first || fresh.get(b).copied().unwrap_or(true)) {
+            if lo >= last || hi <= first || (lo..hi.min(last)).all(|b| b < first || done.get(b).copied().unwrap_or(true)) {
                 continue;
             }
             // Copy-on-write: a chunk still shared with an earlier step is copied here, once.
@@ -43,7 +50,7 @@ impl Overview {
                 || analysis.analyser(),
                 |analyser, (i, levels)| {
                     let block = lo + i;
-                    if block < first || block >= last || fresh.get(block).copied().unwrap_or(false) {
+                    if block < first || block >= last || done.get(block).copied().unwrap_or(false) {
                         return;
                     }
                     analyser.peaks.fill(0.0);
@@ -57,8 +64,11 @@ impl Overview {
                 },
             );
         }
-        if let Some(fresh) = self.fresh.get_mut(first..last) {
-            fresh.fill(true);
+        for (b, done) in done.iter().enumerate().take(last).skip(first) {
+            if !done {
+                self.fresh[b] = true;
+                self.near[b] = false;
+            }
         }
     }
 }

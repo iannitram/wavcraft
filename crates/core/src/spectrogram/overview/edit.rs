@@ -1,6 +1,5 @@
-use std::sync::Arc;
-
-use super::{BLOCK_HOPS, CHUNK_BLOCKS, Overview, chunk_blocks};
+use super::assemble::Source;
+use super::{BLOCK_HOPS, Overview};
 
 impl Overview {
     /// Carry this overview to another history state without reading samples. Unaligned
@@ -31,35 +30,7 @@ impl Overview {
             };
             old.filter(|old| self.fresh.get(*old).copied().unwrap_or(false))
         };
-        let mut fresh = vec![false; blocks];
-        let mut levels = Vec::with_capacity(blocks.div_ceil(CHUNK_BLOCKS));
-        for chunk in 0..blocks.div_ceil(CHUNK_BLOCKS) {
-            let first = chunk * CHUNK_BLOCKS;
-            let n = chunk_blocks(blocks, chunk);
-            // A chunk whose blocks are all copied, in order, from one whole chunk of the old overview
-            // is that chunk: shared, not copied.
-            let shared = source(first).filter(|old0| old0 % CHUNK_BLOCKS == 0).and_then(|old0| {
-                let old = self.levels.get(old0 / CHUNK_BLOCKS)?;
-                let same = (0..n).all(|i| source(first + i) == Some(old0 + i));
-                (same && old.len() == n * self.bins).then(|| Arc::clone(old))
-            });
-            if let Some(old) = shared {
-                fresh[first..first + n].fill(true);
-                levels.push(old);
-                continue;
-            }
-            let mut out = vec![0u8; n * self.bins];
-            for (i, dst) in out.chunks_mut(self.bins).enumerate() {
-                let b = first + i;
-                if let Some(src) = source(b).and_then(|old| self.block(old)) {
-                    dst.copy_from_slice(src);
-                    fresh[b] = true;
-                }
-            }
-            levels.push(Arc::new(out));
-        }
-        self.levels = levels;
-        self.fresh = fresh;
-        self.frames = frames;
+        let sources: Vec<Source> = (0..blocks).map(|b| source(b).map_or(Source::Stale, Source::Copy)).collect();
+        self.assemble(blocks, frames, |b| sources.get(b).cloned().unwrap_or(Source::Stale));
     }
 }

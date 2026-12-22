@@ -3,6 +3,8 @@
 
 #[path = "incremental_overviews/bounded_reads.rs"]
 mod bounded_reads;
+#[path = "incremental_overviews/follow_reuse.rs"]
+mod follow_reuse;
 #[path = "incremental_overviews/history_and_undo.rs"]
 mod history_and_undo;
 #[path = "incremental_overviews/suffix_and_spans.rs"]
