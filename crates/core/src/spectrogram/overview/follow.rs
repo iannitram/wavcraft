@@ -8,7 +8,8 @@
 //! block (16 hops, a third of a second at 48 kHz and FFT 2048). For any other shift the FFTs sit
 //! up to half a hop from the old ones. [`Overview::refine`] then analyses provisional blocks
 //! again, after which the overview equals a full build. Blocks at a seam, and new audio, are
-//! stale and analysed before they are drawn.
+//! stale and analysed before they are drawn. A further edit before refining has finished can add
+//! another block of smear; refining still ends at a full build.
 
 use super::super::analysis::Samples;
 use super::super::params::SpectrogramParams;
