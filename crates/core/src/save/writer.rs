@@ -66,9 +66,10 @@ pub(super) fn save_inner(
     }
     drop(file);
     // The file on disk now holds the chunks at new places: later saves copy from there. Only a
-    // WAV has a RIFF chunk table to copy from; an AIFF or FLAC file must not be recorded.
-    // A save without metadata holds none of the source's chunks, so it must not be recorded either.
-    if hooks.relocate && hooks.metadata && format == SaveFormat::Wav {
+    // WAV has a chunk table (`written`); an AIFF or FLAC is looked through again for its tags. A
+    // file in another format than the source's holds none of them, and neither does one saved
+    // without metadata, so those are not recorded.
+    if hooks.relocate && hooks.metadata && SaveFormat::from_file_format(doc.source().format) == Some(format) {
         doc.source().relocated.set(target.to_path_buf(), written);
     }
     log::info!(target: "wavcraft_core::save", "saved {} frames as {} {} to {}", frames, ty.describe(), hooks.plain.map_or(format.name(), Container::describe), target.display());

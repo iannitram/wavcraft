@@ -93,3 +93,25 @@ fn save_with_no_path_overwrites_the_source() {
     assert_eq!(current(&reread), source_with(100..200, |v| -v), "the opened file now holds the edit");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_plain_save_keeps_the_type_the_file_was_last_saved_with() {
+    let dir = scratch("save-kept-type");
+    let (src, float, down) = (dir.join("src.wav"), dir.join("float.wav"), dir.join("down.wav"));
+    write_wav(&src, &source_samples());
+    let mut b = Headless::new(&dir);
+    for line in [format!("OPEN {}", src.display()), format!("SAVE {} float=1", float.display()), "SAVE".to_string()] {
+        assert_eq!(b.answer_line(&line), "OK", "{line}");
+    }
+    assert_eq!(reopened_format(&dir, &float), wavcraft_core::SampleFormat::Float32, "a 16-bit document saved as float stays float");
+
+    // The other way: a float file saved as 16-bit stays 16-bit, but a save elsewhere loses nothing.
+    let other = dir.join("other.wav");
+    for line in [format!("OPEN {}", float.display()), format!("SAVE {} bits=16", down.display()), "SAVE".to_string()] {
+        assert_eq!(b.answer_line(&line), "OK", "{line}");
+    }
+    assert_eq!(reopened_format(&dir, &down), wavcraft_core::SampleFormat::Int16);
+    assert_eq!(b.answer_line(&format!("SAVE {}", other.display())), "OK");
+    assert_eq!(reopened_format(&dir, &other), wavcraft_core::SampleFormat::Float32);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use wavcraft_core::History;
-use wavcraft_core::autosave::{Extra, JOURNAL_FILE, RecoverError, Snapshot, recover, write_journal};
+use wavcraft_core::autosave::{DocFile, Extra, JOURNAL_FILE, RecoverError, Snapshot, recover, recoverable_sessions, write_journal};
 use wavcraft_core::doc::edit::{self, ChannelMask};
 use wavcraft_core::doc::{DocState, SourceFormat};
+use wavcraft_core::save::{KeptType, SampleType};
 use wavcraft_core::store::Store;
 
 use super::{NONE, RATE, TempDir, doc, opts};
@@ -106,4 +107,31 @@ fn a_damaged_extra_record_refuses_the_journal() {
     let text = std::fs::read_to_string(&j).unwrap();
     std::fs::write(&j, text.replace("extra 0 markers", "extra 99 markers")).unwrap();
     assert!(matches!(recover(&dir, opts(1 << 20)), Err(RecoverError::Journal(_))), "the checksum catches the edit");
+}
+
+#[test]
+fn the_file_last_saved_to_comes_back_with_the_document() {
+    let t = TempDir::new("docfile");
+    let s = Store::create_session(Some(&t.0), opts(1 << 20)).unwrap();
+    let h = rate_history(&s);
+    let kept = KeptType::new(SampleType::Int24, h.current().source(), None);
+    let snap = Snapshot::of(&h).with_extras(stand_in).with_file(Path::new("/other/song edit.wav"), Some(kept));
+    let dir = crash_with(&t.0, &h, snap);
+    drop(h);
+    drop(s);
+    let offers = recoverable_sessions(&t.0);
+    assert_eq!(offers[0].info.as_ref().unwrap().path, Path::new("/other/song edit.wav"), "the offer names that file too");
+    let rec = recover(&dir, opts(1 << 20)).unwrap();
+    assert_eq!(rec.file(), Some(DocFile { path: PathBuf::from("/other/song edit.wav"), kept: Some(kept) }));
+}
+
+#[test]
+fn a_journal_from_before_the_file_was_recorded_does_not_say_which_it_is() {
+    let t = TempDir::new("nodocfile");
+    let s = Store::create_session(Some(&t.0), opts(1 << 20)).unwrap();
+    let h = rate_history(&s);
+    let dir = crash_with(&t.0, &h, Snapshot::of(&h));
+    drop(h);
+    drop(s);
+    assert_eq!(recover(&dir, opts(1 << 20)).unwrap().file(), None);
 }

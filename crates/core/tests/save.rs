@@ -15,6 +15,8 @@ mod atomic_and_temps;
 mod markers;
 #[path = "save/rf64_and_options.rs"]
 mod rf64_and_options;
+#[path = "save/tags.rs"]
+mod tags;
 #[path = "save/wav_roundtrip.rs"]
 mod wav_roundtrip;
 

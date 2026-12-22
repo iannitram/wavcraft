@@ -1,6 +1,6 @@
 //! The headless backend: `wavcraft-core` in this process, with no window. Each request is
 //! answered by the same core calls the window makes (`io::open`, `Editor::run`,
-//! `Editor::run_effect`, and the window's save calls: `save_wav_with`, `save_aiff_kind`, `save_vorbis`), so a script's edits come out the same either way.
+//! `Editor::run_effect`, and the window's save calls: `save_wav_with`, `save_format_with`, `save_vorbis`), so a script's edits come out the same either way.
 
 mod execute;
 mod io;
@@ -14,7 +14,7 @@ use wavcraft_core::actions::Editor;
 use wavcraft_core::doc::edit::Crossfades;
 use wavcraft_core::doc::history::History;
 use wavcraft_core::mp3_options::MP3_DEFAULT_BITRATE;
-use wavcraft_core::save::VORBIS_DEFAULT_QUALITY;
+use wavcraft_core::save::{KeptType, VORBIS_DEFAULT_QUALITY};
 use wavcraft_core::transcript::Transcript;
 
 use crate::script;
@@ -25,6 +25,8 @@ pub(super) struct Session {
     pub(super) selection: Range<u64>,
     /// The file a `SAVE` with no path writes: the one opened, then the last one saved to.
     pub(super) path: PathBuf,
+    /// The sample type that file was last saved with, for a `SAVE` that names none.
+    pub(super) kept: Option<KeptType>,
     /// "Include markers and other metadata" for this document (`SAVE meta=`, sticky as in the
     /// window; each document starts with it on, the settings' default).
     pub(super) include_meta: bool,

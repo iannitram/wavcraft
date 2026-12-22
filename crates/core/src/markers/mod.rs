@@ -5,6 +5,7 @@
 
 mod codec;
 mod edit;
+mod names;
 mod pick;
 mod query;
 mod shift;
@@ -15,6 +16,11 @@ use std::ops::Range;
 
 pub use pick::MarkerPick;
 pub use shift::Shift;
+
+/// The `n`th default marker name.
+fn numbered(n: u64) -> String {
+    format!("Marker {n:02}")
+}
 
 /// One marker. A point marker has `end == start`; a range marker has `end > start`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +101,7 @@ impl Markers {
 
     /// The default name of the next marker: "Marker 01", "Marker 02", … (the first not taken).
     pub fn default_name(&self) -> String {
-        (1u64..).map(|n| format!("Marker {n:02}")).find(|name| self.list.iter().all(|m| &m.name != name)).unwrap_or_default()
+        (1u64..).map(numbered).find(|name| self.list.iter().all(|m| &m.name != name)).unwrap_or_default()
     }
 
     /// Markers from `(name, start, end)` triples (ids are made here, in order).

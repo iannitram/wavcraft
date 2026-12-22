@@ -2,7 +2,7 @@
 
 use super::edit::{check_name, check_uri};
 use super::model::{collect, find_rdf};
-use super::xml::{lookup, parse_document};
+use super::xml::parse_document;
 use super::{ArrKind, Form, MAX_XMP_BYTES, NS_DC, NS_XMP, NS_XMPDM, Property, Xmp};
 
 /// The namespace a well-known prefix stands for.
@@ -99,7 +99,7 @@ impl Xmp {
     /// The namespace a prefix stands for in this packet, or one of the well-known ones.
     pub fn resolve_prefix(&self, prefix: &str) -> Option<String> {
         if let Some(t) = &self.target
-            && let Some(u) = lookup(&t.scope, prefix)
+            && let Some(u) = t.scope.lookup(prefix)
         {
             return Some(u.to_string());
         }

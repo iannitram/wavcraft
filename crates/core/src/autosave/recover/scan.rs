@@ -3,6 +3,7 @@ use std::time::SystemTime;
 
 use super::super::JOURNAL_FILE;
 use super::super::codec::{Parsed, decode};
+use super::super::file::path_in;
 use crate::store::stale_candidates;
 
 /// What a journal says about its document.
@@ -13,7 +14,8 @@ pub struct JournalInfo {
     pub frames: u64,
     pub channels: usize,
     pub sample_rate: u32,
-    pub source_path: PathBuf,
+    /// The document's file: the one last saved to, or for an older journal the one opened.
+    pub path: PathBuf,
 }
 
 /// A stale session folder that holds a journal.
@@ -35,6 +37,7 @@ pub(super) fn info_of(p: &Parsed) -> JournalInfo {
         .and_then(|s| s.chans.first())
         .and_then(|c| p.chans.get(*c))
         .map_or(0, |c| c.iter().map(|x| u64::from(x.2)).sum::<u64>());
+    let recorded = path_in(p.extras.iter().filter(|(i, _)| *i == p.cursor).map(|(_, x)| x));
     let channels = p.steps.get(p.cursor).map_or(0, |s| s.chans.len());
     JournalInfo {
         labels: p.steps.iter().map(|s| s.label.clone()).collect(),
@@ -42,7 +45,7 @@ pub(super) fn info_of(p: &Parsed) -> JournalInfo {
         frames,
         channels,
         sample_rate: p.steps.get(p.cursor).map_or(0, |s| s.rate),
-        source_path: p.steps.get(p.cursor).and_then(|s| p.sources.get(s.source)).map(|s| s.path.clone()).unwrap_or_default(),
+        path: recorded.or_else(|| p.steps.get(p.cursor).and_then(|s| p.sources.get(s.source)).map(|s| s.path.clone())).unwrap_or_default(),
     }
 }
 

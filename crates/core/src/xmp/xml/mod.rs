@@ -2,10 +2,13 @@
 
 mod cursor;
 mod element;
+mod scope;
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use cursor::Parser;
+pub(super) use scope::Scope;
 
 pub(super) struct Attr {
     pub(super) qname: String,
@@ -25,7 +28,7 @@ pub(super) struct El {
     pub(super) open: Range<usize>,
     pub(super) close: Option<Range<usize>>,
     pub(super) kids: Vec<Kid>,
-    pub(super) scope: Vec<(String, String)>,
+    pub(super) scope: Arc<Scope>,
 }
 
 pub(super) enum Kid {
@@ -70,14 +73,9 @@ pub(super) fn decode(t: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// Resolve a namespace `prefix` in the innermost active XML namespace `scope`.
-pub(super) fn lookup<'s>(scope: &'s [(String, String)], prefix: &str) -> Option<&'s str> {
-    scope.iter().rev().find(|(p, _)| p == prefix).map(|(_, u)| u.as_str())
-}
-
 /// Parse an XMP XML document (stripping any leading UTF-8 BOM) and verify a single root element.
 pub(super) fn parse_document(s: &str) -> Result<El, String> {
-    let mut p = Parser { s, b: s.as_bytes(), i: 0, count: 0 };
+    let mut p = Parser { s, b: s.as_bytes(), i: 0, count: 0, attrs: 0 };
     if s.starts_with('\u{feff}') {
         p.i = '\u{feff}'.len_utf8();
     }
@@ -85,7 +83,7 @@ pub(super) fn parse_document(s: &str) -> Result<El, String> {
     if p.b.get(p.i) != Some(&b'<') {
         return p.err("no XML element found");
     }
-    let root = p.element(0, &mut Vec::new())?;
+    let root = p.element(0, &Arc::default())?;
     p.misc()?;
     if p.i < p.b.len() {
         return p.err("content after the root element");

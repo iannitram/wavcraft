@@ -25,6 +25,16 @@ impl SampleType {
         }
     }
 
+    /// How many bits of precision the type holds, for comparing depths.
+    pub(in crate::save) fn depth(self) -> u32 {
+        match self {
+            SampleType::Int16 => 16,
+            SampleType::Int24 => 24,
+            SampleType::Int32 => 32,
+            SampleType::Float32 | SampleType::Float64 => 64,
+        }
+    }
+
     pub(in crate::save) fn is_float(self) -> bool {
         matches!(self, SampleType::Float32 | SampleType::Float64)
     }

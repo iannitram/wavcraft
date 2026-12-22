@@ -1,6 +1,9 @@
 //! WAV marker chunk codec (`cue ` and `LIST`/`adtl`).
 
+use std::collections::HashMap;
+
 use super::pad_even;
+use crate::markers::names::Namer;
 use crate::markers::{Marker, Markers};
 
 const CUE_ENTRY: usize = 24;
@@ -79,9 +82,10 @@ impl Markers {
             let (Some(id), Some(off)) = (le32(cue, at), le32(cue, at + 20)) else { break };
             points.push((id, u64::from(off).min(frames)));
         }
-        let mut names: Vec<(u32, String)> = Vec::new();
-        let mut lens: Vec<(u32, u64)> = Vec::new();
-        let mut notes: Vec<(u32, String)> = Vec::new();
+        // By cue id; the first record of an id counts (for names, the first that is not empty).
+        let mut names: HashMap<u32, String> = HashMap::new();
+        let mut lens: HashMap<u32, u64> = HashMap::new();
+        let mut notes: HashMap<u32, String> = HashMap::new();
         for list in lists {
             if list.get(..4) != Some(b"adtl") {
                 continue;
@@ -95,18 +99,21 @@ impl Markers {
                         if let Some(id) = le32(chunk, 0) {
                             let text = &chunk[4..];
                             let text = text.split(|&b| b == 0).next().unwrap_or(&[]);
-                            names.push((id, String::from_utf8_lossy(text).trim().to_string()));
+                            let name = String::from_utf8_lossy(text).trim().to_string();
+                            if !name.is_empty() {
+                                names.entry(id).or_insert(name);
+                            }
                         }
                     }
                     b"note" => {
                         if let Some(id) = le32(chunk, 0) {
                             let text = chunk[4..].split(|&b| b == 0).next().unwrap_or(&[]);
-                            notes.push((id, String::from_utf8_lossy(text).to_string()));
+                            notes.entry(id).or_insert_with(|| String::from_utf8_lossy(text).to_string());
                         }
                     }
                     b"ltxt" => {
                         if let (Some(id), Some(len)) = (le32(chunk, 0), le32(chunk, 4)) {
-                            lens.push((id, u64::from(len)));
+                            lens.entry(id).or_insert(u64::from(len));
                         }
                     }
                     _ => {}
@@ -115,15 +122,11 @@ impl Markers {
             }
         }
         let mut out = Markers::new();
-        let mut items = Vec::new();
+        let mut namer = Namer::default();
         for (id, start) in points {
-            let end = lens.iter().find(|(i, _)| *i == id).map_or(start, |&(_, l)| (start + l).min(frames));
-            let name = names.iter().find(|(i, n)| *i == id && !n.is_empty()).map(|(_, n)| n.clone());
-            let desc = notes.iter().find(|(i, _)| *i == id).map(|(_, n)| n.clone()).unwrap_or_default();
-            items.push((name, start, end, desc));
-        }
-        for (name, start, end, description) in items {
-            let name = name.unwrap_or_else(|| out.default_name());
+            let end = lens.get(&id).map_or(start, |l| (start + l).min(frames));
+            let name = namer.name(names.get(&id).cloned());
+            let description = notes.get(&id).cloned().unwrap_or_default();
             out.list.push(Marker { id: out.next_id, name, start, end, description, color: 0 });
             out.next_id += 1;
         }

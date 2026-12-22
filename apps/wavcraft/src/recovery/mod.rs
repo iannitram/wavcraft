@@ -12,9 +12,11 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use wavcraft_core::autosave::{Autosaver, Recoverable};
+use wavcraft_core::save::KeptType;
 use wavcraft_core::take_recovery::UnfinishedTake;
 
 pub use scan::roots;
+pub use track::refile;
 
 /// What the owner chose in the recovery window.
 pub enum Choice {
@@ -43,6 +45,8 @@ pub struct Recovery {
     /// The open document's journal writer, and which session folder it is for.
     saver: Option<(PathBuf, Autosaver)>,
     last_sig: Option<(usize, usize, usize, usize, usize)>,
+    /// The document's file as the journal has it.
+    last_file: Option<(PathBuf, Option<KeptType>)>,
     last_offer: Option<Instant>,
     /// Auto Save preferences: on or off, and the most often a journal is handed over.
     enabled: bool,

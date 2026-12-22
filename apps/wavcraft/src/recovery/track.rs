@@ -1,7 +1,10 @@
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use wavcraft_core::actions::Editor;
-use wavcraft_core::autosave::{Autosaver, Snapshot};
+use wavcraft_core::autosave::{Autosaver, JOURNAL_FILE, Snapshot, write_journal};
+use wavcraft_core::doc::history::History;
+use wavcraft_core::save::KeptType;
 
 use super::Recovery;
 
@@ -17,13 +20,15 @@ impl Recovery {
     pub fn stop(&mut self) {
         self.saver = None;
         self.last_sig = None;
+        self.last_file = None;
         self.last_offer = None;
     }
 
     /// Called every frame: keep the journal of the open document current. `unsaved`: the current
     /// step differs from the file on disk. A document nobody has changed gets no journal (a crash
-    /// then loses nothing); once there is one, it follows every change, undo included.
-    pub fn track(&mut self, editor: Option<&Editor>, unsaved: bool, ctx: &egui::Context) {
+    /// then loses nothing); once there is one, it follows every change, undo included. `path` and
+    /// `kept`: the document's file; a Save As that changes it goes into the journal at once.
+    pub fn track(&mut self, editor: Option<&Editor>, path: &Path, kept: Option<KeptType>, unsaved: bool, ctx: &egui::Context) {
         let Some(editor) = editor else {
             self.stop();
             return;
@@ -40,26 +45,29 @@ impl Recovery {
             // A recovered document is unsaved from the start: its journal is written at once, so
             // the blocks it names are held from now on.
             if unsaved {
-                saver.offer(Snapshot::of(&editor.history));
+                saver.offer(Snapshot::of(&editor.history).with_file(path, kept));
                 self.last_offer = Some(Instant::now());
             } else {
                 self.last_offer = None;
             }
             self.saver = Some((dir, saver));
             self.last_sig = Some(Snapshot::signature(&editor.history));
+            self.last_file = Some((path.to_path_buf(), kept));
             return;
         }
         let Some((_, saver)) = &self.saver else { return };
         let sig = Snapshot::signature(&editor.history);
-        if Some(sig) == self.last_sig || !(unsaved || saver.stats().written > 0 || saver.stats().offered > 0) {
+        let same_file = self.last_file.as_ref().is_some_and(|(p, k)| p == path && *k == kept);
+        if (Some(sig) == self.last_sig && same_file) || !(unsaved || saver.stats().written > 0 || saver.stats().offered > 0) {
             return;
         }
-        if let Some(wait) = self.last_offer.and_then(|t| self.interval.checked_sub(t.elapsed())) {
+        if same_file && let Some(wait) = self.last_offer.and_then(|t| self.interval.checked_sub(t.elapsed())) {
             ctx.request_repaint_after(wait);
             return;
         }
-        saver.offer(Snapshot::of(&editor.history));
+        saver.offer(Snapshot::of(&editor.history).with_file(path, kept));
         self.last_sig = Some(sig);
+        self.last_file = Some((path.to_path_buf(), kept));
         self.last_offer = Some(Instant::now());
     }
 
@@ -70,4 +78,20 @@ impl Recovery {
             (st.offered, st.written, st.failed, st.pending())
         })
     }
+}
+
+/// Bring the journal of a document that is not the current one up to date after it was saved to
+/// `path` (its writer stopped when it was left). Nothing for a document that has no journal.
+pub fn refile(history: &History, path: &Path, kept: Option<KeptType>) {
+    let store = history.current().store().clone();
+    if !store.dir().join(JOURNAL_FILE).exists() {
+        return;
+    }
+    let snap = Snapshot::of(history).with_file(path, kept);
+    // On a thread: it syncs the disk.
+    std::thread::spawn(move || {
+        if let Err(e) = write_journal(&store, &snap) {
+            log::warn!(target: "wavcraft", "autosave: could not write the journal in {}: {e}", store.dir().display());
+        }
+    });
 }

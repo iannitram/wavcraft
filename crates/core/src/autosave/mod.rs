@@ -32,10 +32,12 @@
 //! before its last line, so a damaged one is refused rather than half-read.
 
 mod codec;
+mod file;
 mod recover;
 mod writer;
 
 pub use codec::{fnv1a, seal, unseal};
+pub use file::DocFile;
 pub use recover::{JournalInfo, RecoverError, Recoverable, Recovered, discard, recover, recoverable_sessions};
 pub use writer::{AutosaveStats, Autosaver, write_journal};
 

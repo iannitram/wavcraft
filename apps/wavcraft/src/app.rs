@@ -44,8 +44,8 @@ use wavcraft_core::readout::{self, EditorLayout, Readout};
 use wavcraft_core::recent::{self, Recent};
 use wavcraft_core::resample::Quality;
 use wavcraft_core::save::{
-    AiffKind, Container, ExtraChunk, FileKind, Part, SampleType, SaveError, SaveFormat, SaveOptions, SizeEstimate, VORBIS_DEFAULT_QUALITY,
-    estimate_mp3_size, estimate_size, save_aiff_kind, save_as as save_container, save_dithered, save_mp3, save_vorbis, save_wav_with, write_file,
+    AiffKind, Container, ExtraChunk, FileKind, KeptType, Part, SampleType, SaveError, SaveFormat, SaveOptions, SizeEstimate, VORBIS_DEFAULT_QUALITY,
+    estimate_mp3_size, estimate_size, save_as as save_container, save_format_with, save_mp3, save_vorbis, save_wav_with, write_file,
     write_file_atomic,
 };
 use wavcraft_core::settings::{self, FolderSource, SessionFolder, Settings};
@@ -474,6 +474,8 @@ struct Saving {
     /// The step being saved: it becomes the saved state when the save succeeds.
     state: Arc<DocState>,
     ty: SampleType,
+    /// The Save As dither choice it uses, kept with the type for later saves of the same file.
+    dither: Option<DitherSettings>,
     format: SaveFormat,
     aiff: AiffKind,
     /// Wave64, CAF or AU (f91) when the file is one of those: `format` is then WAV and unused.
@@ -500,6 +502,7 @@ struct DocSlot {
     doc: Option<Document>,
     editor: Option<Editor>,
     doc_path: PathBuf,
+    kept_type: Option<KeptType>,
     doc_id: u64,
     saved: Option<Arc<DocState>>,
     view: Viewport,
@@ -831,6 +834,8 @@ pub struct WaveApp {
     running: Option<Running>,
     /// File › Sample Type on Save: the type every save writes, or `None` to keep the file's own.
     save_type: Option<SampleType>,
+    /// What the open document's file was last saved with, for a save that names no type.
+    kept_type: Option<KeptType>,
     /// Ogg Vorbis VBR quality, -1 to 10 (`SAVE ... quality=`; sticky once given).
     vorbis_quality: f32,
     /// How AIFF files are written (the export dialog, an export preset, or `SAVE … aiff=`).
@@ -1284,6 +1289,7 @@ impl WaveApp {
             batch_write: None,
             running: None,
             save_type: None,
+            kept_type: None,
             vorbis_quality: VORBIS_DEFAULT_QUALITY,
             aiff_kind: AiffKind::Aiff,
             mp3_bitrate: MP3_DEFAULT_BITRATE,
@@ -3111,6 +3117,7 @@ impl WaveApp {
                 self.apply_snap();
                 self.saved = if fresh { None } else { self.editor.as_ref().map(|e| e.history.current().clone()) };
                 self.doc_path = doc.path.clone();
+                self.kept_type = None;
                 self.note_recent(&doc.path);
                 self.imports.retain(|i| !same_file(&i.path, &doc.path));
                 self.tempo = self.settings.tempo_for(&self.doc_path);
@@ -3523,6 +3530,7 @@ impl WaveApp {
             doc: self.doc.take(),
             editor: self.editor.take(),
             doc_path: std::mem::take(&mut self.doc_path),
+            kept_type: self.kept_type.take(),
             doc_id: self.doc_id,
             saved: self.saved.take(),
             view: self.view,
@@ -3577,7 +3585,7 @@ impl WaveApp {
         self.halt_play();
         (self.doc, self.editor, self.doc_path, self.doc_id) = (s.doc, s.editor, s.doc_path, s.doc_id);
         (self.saved, self.view, self.selection, self.rebuilding) = (s.saved, s.view, s.selection, s.rebuilding);
-        (self.tempo, self.include_meta) = (s.tempo, s.include_meta);
+        (self.tempo, self.include_meta, self.kept_type) = (s.tempo, s.include_meta, s.kept_type);
         self.set_audio(self.doc.as_ref().map(|d| d.state.clone()));
         // The per-file panels and pictures of the document left are not carried to this one.
         self.stats.forget();
@@ -4647,8 +4655,12 @@ impl WaveApp {
         let store = self.store_options();
         let rec = wavcraft_core::autosave::recover(&dir, store).map_err(|e| format!("Could not recover: {e}"))?;
         let cap = History::default_cap(&self.sessions.path);
+        // The file last saved to. A journal from before that was recorded names only the file first
+        // opened, which may not be this document's any more: with no path, the first save asks.
+        let file = rec.file();
+        let known = file.is_some();
         let history = rec.into_history(cap).ok_or("Could not recover: the journal holds no steps")?;
-        self.doc_path = history.current().source().path.clone();
+        (self.doc_path, self.kept_type) = file.map_or_else(Default::default, |f| (f.path, f.kept));
         self.editor = Some(Editor::new(history));
         self.apply_snap();
         self.saved = None;
@@ -4660,7 +4672,8 @@ impl WaveApp {
         self.spectrum = None;
         self.fit_on_next_frame = true;
         self.recovery.remove(index);
-        self.notice = Some("Recovered the unsaved work (File › Save keeps it)".to_string());
+        let how = if known { "File › Save keeps it" } else { "File › Save asks where to keep it" };
+        self.notice = Some(format!("Recovered the unsaved work ({how})"));
         log::info!(target: "wavcraft", "recovery: restored the session in {}", dir.display());
         self.rebuild(ctx);
         self.edit_picture = Default::default();
@@ -9364,6 +9377,7 @@ impl WaveApp {
                 self.editor = None;
                 self.saved = None;
                 self.doc_path = PathBuf::new();
+                self.kept_type = None;
                 self.generation += 1;
                 self.spectrum = None;
                 self.edit_picture = Default::default();
@@ -9687,6 +9701,8 @@ impl WaveApp {
         let Some(editor) = &self.editor else { return Err("no file is open".to_string()) };
         let state = editor.history.current().clone();
         let own_format = SaveFormat::from_path(&self.doc_path).filter(|f| SaveFormat::from_file_format(state.source().format) == Some(*f));
+        // `SAVE <path>` with no type writes the source's: only a plain save keeps the file's own.
+        let kept = self.kept_type.filter(|_| to.is_none());
         let path = match to {
             Some(p) => p,
             None if own_format.is_some() && !save_as => self.doc_path.clone(),
@@ -9727,7 +9743,8 @@ impl WaveApp {
         } else {
             return Err(format!("{} is not a format WavCraft saves: use .wav, .w64, .caf, .au, .aiff, .flac, .mp3 or .ogg", path.display()));
         };
-        let wanted = ty.unwrap_or_else(|| SampleType::for_source(state.source()));
+        let in_place = path == self.doc_path;
+        let wanted = ty.unwrap_or_else(|| KeptType::resolve(kept, state.source(), in_place));
         if !format.accepts(wanted) && (explicit || ty.is_some()) {
             return Err(format!("{} cannot hold {} samples: use 16 or 24 bit", format.name(), wanted.describe()));
         }
@@ -9735,10 +9752,11 @@ impl WaveApp {
         let (tx, rx) = channel();
         let progress = Arc::new(AtomicU32::new(0));
         let aiff = self.aiff_kind;
-        let dither = self.save_dither;
+        let again = if in_place { KeptType::dither_for(kept, state.source()) } else { None };
+        let dither = self.save_dither.or(again);
         let quality = self.vorbis_quality;
         let mp3 = Mp3Options { bitrate_kbps: self.mp3_bitrate, mono: self.mp3_mono };
-        // Cancel and the metadata switch (A262, A263) are for a WAV save of the whole file.
+        // Cancel (A263) is for a WAV save of the whole file.
         let cancel = (format == SaveFormat::Wav && container.is_none()).then(|| Arc::new(AtomicBool::new(false)));
         let job_cancel = cancel.clone();
         let (include_metadata, extra_chunks, block_delay) = (self.include_meta, metadata_chunks(), test_block_delay());
@@ -9756,10 +9774,10 @@ impl WaveApp {
                     save_wav_with(&job_state, &job_path, ty, &opts, &mut report)
                 }
                 None if format == SaveFormat::Mp3 => save_mp3(&job_state, &job_path, mp3, &mut report),
-                None => match dither {
-                    Some(d) => save_dithered(&job_state, &job_path, format, ty, aiff, d, &mut report),
-                    None => save_aiff_kind(&job_state, &job_path, format, ty, aiff, &mut report),
-                },
+                None => {
+                    let opts = SaveOptions { include_metadata, dither, ..SaveOptions::default() };
+                    save_format_with(&job_state, &job_path, format, ty, aiff, &opts, &mut report)
+                }
             };
             let _ = tx.send(done);
             ctx.request_repaint();
@@ -9769,6 +9787,7 @@ impl WaveApp {
             path,
             state,
             ty,
+            dither,
             format,
             aiff,
             container,
@@ -9835,6 +9854,7 @@ impl WaveApp {
             path,
             state,
             ty,
+            dither: None,
             format: SaveFormat::Wav,
             aiff: AiffKind::Aiff,
             container: None,
@@ -9865,7 +9885,9 @@ impl WaveApp {
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Err(SaveError::Io(std::io::Error::other("the save stopped unexpectedly"))),
         };
-        let Some(Saving { path, state, ty, format, aiff, container, then_close, doc_id, copy, started, .. }) = self.saving.take() else { return };
+        let Some(Saving { path, state, ty, dither, format, aiff, container, then_close, doc_id, copy, started, .. }) = self.saving.take() else {
+            return;
+        };
         if result.is_ok() {
             self.last_op = Some(("Save".to_string(), started.elapsed()));
         }
@@ -9887,6 +9909,8 @@ impl WaveApp {
         {
             log::warn!(target: "wavcraft", "the transcript beside {} was not written: {e}", path.display());
         }
+        // An MP3 or Ogg Vorbis file has no sample type to keep.
+        let kept = format.has_sample_type().then(|| KeptType::new(ty, state.source(), dither));
         match result {
             // Another file was opened while this one was being saved: the file on disk is
             // written, but the open document is not the one saved, so its path, saved mark and
@@ -9895,6 +9919,10 @@ impl WaveApp {
                 if let Some(slot) = self.docs.parked_mut().iter_mut().find(|s| s.doc_id == doc_id) {
                     slot.saved = Some(state);
                     slot.doc_path = path.clone();
+                    slot.kept_type = kept;
+                    if let Some(e) = &slot.editor {
+                        crate::recovery::refile(&e.history, &path, kept);
+                    }
                     if let Some(doc) = slot.doc.as_mut() {
                         doc.path = path.clone();
                     }
@@ -9910,6 +9938,7 @@ impl WaveApp {
                 let closes = closes_after_save(self.editor.as_ref().map(|e| e.history.current()), &state);
                 self.saved = Some(state);
                 self.doc_path = path.clone();
+                self.kept_type = kept;
                 // The tempo follows the document to its new path; it is written only when there is one to keep.
                 if self.tempo != Tempo::default() || self.settings.tempos.contains_key(path.to_string_lossy().as_ref()) {
                     self.set_tempo(self.tempo);
@@ -9963,7 +9992,10 @@ impl WaveApp {
         if !self.export_open {
             let state = self.editor.as_ref().map(|e| e.history.current().clone());
             let own = state.as_ref().and_then(|st| SaveFormat::from_file_format(st.source().format));
-            let ty = self.save_type.or_else(|| state.as_ref().map(|st| SampleType::for_source(st.source()))).unwrap_or(SampleType::Int24);
+            let ty = self
+                .save_type
+                .or_else(|| state.as_ref().map(|st| KeptType::resolve(self.kept_type, st.source(), false)))
+                .unwrap_or(SampleType::Int24);
             self.export_choice = ExportChoice { format: own.unwrap_or(self.export_choice.format), ty, aiff: self.aiff_kind }.fitted();
         }
         self.export_open = true;
@@ -15718,7 +15750,7 @@ impl eframe::App for WaveApp {
         self.recovery.poll();
         let unsaved = self.unsaved();
         self.recovery.configure(self.settings.autosave_enabled, self.settings.autosave_interval_secs);
-        self.recovery.track(self.editor.as_ref(), unsaved, ctx);
+        self.recovery.track(self.editor.as_ref(), &self.doc_path, self.kept_type, unsaved, ctx);
         self.batch.poll();
         self.playlist_ui.tick(&mut self.player);
         if self.playlist_ui.running() {
@@ -17769,6 +17801,10 @@ mod issue1594_tests;
 #[cfg(test)]
 #[path = "issue1784_tests.rs"]
 mod issue1784_tests;
+
+#[cfg(test)]
+#[path = "save_as_tests.rs"]
+mod save_as_tests;
 
 /// Parse `GESTURE lasso` vertex arguments into at least 3 `(frame, hz)` points clamped to `total`.
 /// Accepts either `frame,hz` tokens or alternating `frame hz` token pairs.

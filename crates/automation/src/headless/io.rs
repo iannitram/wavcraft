@@ -5,7 +5,7 @@ use wavcraft_core::actions::Editor;
 use wavcraft_core::doc::history::History;
 use wavcraft_core::io::{self, OpenOptions};
 use wavcraft_core::mp3_options::Mp3Options;
-use wavcraft_core::save::{self, AiffKind, Container, SampleType, SaveFormat, SaveOptions};
+use wavcraft_core::save::{self, AiffKind, Container, KeptType, SaveFormat, SaveOptions};
 
 use super::{Headless, Session};
 use crate::SaveArgs;
@@ -17,12 +17,12 @@ impl Headless {
         let cap = History::default_cap(&self.sessions_root);
         let mut editor = Editor::new(History::new(doc, cap));
         editor.crossfades = self.crossfades;
-        self.session = Some(Session { editor, selection: 0..0, path: path.to_path_buf(), include_meta: true });
+        self.session = Some(Session { editor, selection: 0..0, path: path.to_path_buf(), kept: None, include_meta: true });
         Ok(())
     }
 
     /// `SAVE`, as the window's `save_with` does it with no dialog: the format from the
-    /// extension (Wave64, CAF and AU too; none is a WAV), the source's sample type unless `bits=`/`float=` name one (a format that cannot
+    /// extension (Wave64, CAF and AU too; none is a WAV), the source's sample type (with no path, the one the file was last saved with) unless `bits=`/`float=` name one (a format that cannot
     /// hold a named type refuses; otherwise the nearest it holds), the AIFF kind for this save
     /// only, the Vorbis quality, the MP3 bit rate and mono choice (`bitrate=`, `channels=`) and
     /// the metadata switch kept for later saves. MP3 is written by `save_mp3`. With no path, the
@@ -66,7 +66,7 @@ impl Headless {
         } else {
             return Err(format!("no save format for {}", path.display()));
         };
-        let wanted = args.ty.unwrap_or_else(|| SampleType::for_source(doc.source()));
+        let wanted = args.ty.unwrap_or_else(|| KeptType::resolve(s.kept.filter(|_| to.is_none()), doc.source(), true));
         if !format.accepts(wanted) && args.ty.is_some() {
             return Err(format!("{} cannot hold {} samples: use 16 or 24 bit", format.name(), wanted.describe()));
         }
@@ -80,10 +80,13 @@ impl Headless {
             }
             (None, SaveFormat::Mp3) => save::save_mp3(&doc, &path, mp3, &mut |_| {}),
             (None, SaveFormat::Aiff | SaveFormat::Flac) => {
-                save::save_aiff_kind(&doc, &path, format, ty, args.aiff.unwrap_or(AiffKind::Aiff), &mut |_| {})
+                let opts = SaveOptions { include_metadata: s.include_meta, ..SaveOptions::default() };
+                save::save_format_with(&doc, &path, format, ty, args.aiff.unwrap_or(AiffKind::Aiff), &opts, &mut |_| {})
             }
         };
         done.map_err(|e| e.to_string())?;
+        // An MP3 or Ogg Vorbis file has no sample type to keep.
+        s.kept = format.has_sample_type().then(|| KeptType::new(ty, doc.source(), None));
         s.path = path;
         Ok(())
     }
