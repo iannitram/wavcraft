@@ -5,6 +5,9 @@ use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[cfg(unix)]
+use super::acl;
+
 /// The file a save of `target` replaces: `target` itself, or for a symbolic link the file at the
 /// end of its chain, so the link stays and the temporary file is made beside the real file. A
 /// link to nothing, a link loop and a link to something that is not a file are errors.
@@ -28,9 +31,10 @@ pub(super) fn resolve(target: &Path) -> io::Result<PathBuf> {
     Ok(real)
 }
 
-/// Give `file`, about to be renamed over `real`, the permission bits `real` has now (only the
-/// owner's when `owner_only`). A `real` that does not exist leaves `file` as it was made. When
-/// `real`'s group cannot be given to `file`, the bits are narrowed ([`without_group`]).
+/// Give `file`, about to be renamed over `real`, the permission bits and access list `real` has
+/// now (only the owner's bits when `owner_only`). A `real` that does not exist leaves `file` as it
+/// was made. When `real`'s group cannot be given to `file`, the bits are narrowed
+/// ([`without_group`]) and a list is not carried over.
 #[cfg(unix)]
 pub(super) fn keep_access(real: &Path, file: &File, owner_only: bool) -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
@@ -41,13 +45,25 @@ pub(super) fn keep_access(real: &Path, file: &File, owner_only: bool) -> io::Res
         Err(e) => return Err(e),
     };
     let mut mode = old.mode() & if owner_only { 0o600 } else { 0o777 };
-    let new = file.metadata()?;
-    if new.gid() != old.gid() && fchown(file, None, Some(old.gid())).is_err() {
-        mode = without_group(mode);
+    let list = acl::read(real)?;
+    // The group first: a list's entry for "the group" means the file's own group.
+    let same_group = file.metadata()?.gid() == old.gid() || fchown(file, None, Some(old.gid())).is_ok();
+    let carried = list.as_deref().filter(|_| same_group && !owner_only);
+    if carried.is_none() {
+        if !same_group {
+            mode = without_group(mode);
+        }
+        if list.is_some() {
+            mode &= 0o700; // the group bits were the list's mask, not what the group could do
+        }
     }
-    if new.mode() & 0o777 != mode {
-        file.set_permissions(fs::Permissions::from_mode(mode))?;
-    }
+    acl::write(file, carried)?;
+    file.set_permissions(fs::Permissions::from_mode(mode))
+}
+
+/// Elsewhere the new file takes its folder's access list, as it always has.
+#[cfg(not(unix))]
+pub(super) fn keep_access(_real: &Path, _file: &File, _owner_only: bool) -> io::Result<()> {
     Ok(())
 }
 
@@ -57,12 +73,6 @@ pub(super) fn keep_access(real: &Path, file: &File, owner_only: bool) -> io::Res
 fn without_group(mode: u32) -> u32 {
     let both = (mode >> 3) & mode & 0o007;
     (mode & 0o700) | (both << 3) | both
-}
-
-/// Elsewhere the new file takes its folder's access list, as it always has.
-#[cfg(not(unix))]
-pub(super) fn keep_access(_real: &Path, _file: &File, _owner_only: bool) -> io::Result<()> {
-    Ok(())
 }
 
 #[cfg(all(test, unix))]

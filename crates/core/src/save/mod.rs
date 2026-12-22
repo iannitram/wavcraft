@@ -23,6 +23,8 @@
 //! describe the old audio (seek table, cue sheet, instrument) are left out. Ogg Vorbis and MP3
 //! are written from the samples alone (they are lossy: the sample type is ignored there).
 
+#[cfg(unix)]
+mod acl;
 mod api;
 mod chunks;
 mod estimate;
