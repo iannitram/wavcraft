@@ -5,7 +5,9 @@
 //! - Loudness drift: Amplify by the opposite of the finding's value, so a stretch 8 LU louder than
 //!   the file goes down 8 dB and one 8 LU quieter goes up 8 dB.
 //! - Dead air: Delete the range.
-//! - Mains hum: Noise Reduction with its default settings (K4.5 captures the noise print first).
+//! - Mains hum: DeHummer at the finding's mains frequency (50 or 60 Hz, `Finding::value`), 5
+//!   harmonics, Q 30, depth -40 dB, on the finding's range and channels. A value outside 40 to 70 Hz
+//!   gives no fix. Noise Reduction is not used: its broadband gate cuts speech (K4.5).
 //! - Plosive: High-Pass Filter at [`PLOSIVE_CUTOFF_HZ`] and 24 dB per octave.
 //! - DC offset: Remove DC Offset.
 //! - Clipping: DeClipper at its default settings (`threshold_db` -0.1, `min_run` 3) on the finding's
