@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use super::super::codec::{Parsed, ParsedStep, decode};
+use super::super::codec::{Parsed, ParsedStep, apply_state, decode};
 use super::super::{Extra, JOURNAL_FILE};
 use super::error::{RecoverError, lock_owned_session};
 use crate::doc::history::History;
@@ -90,6 +90,7 @@ pub fn recover(dir: &Path, opts: StoreOptions) -> Result<Recovered, RecoverError
         }
         steps.push((label, state));
     }
+    apply_state(&mut steps, &mut extras);
     store.thaw();
     Ok(Recovered { store, steps, cursor: parsed.cursor, extras })
 }

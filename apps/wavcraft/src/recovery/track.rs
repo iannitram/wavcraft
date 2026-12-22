@@ -6,7 +6,11 @@ use wavcraft_core::autosave::{Autosaver, JOURNAL_FILE, Snapshot, write_journal};
 use wavcraft_core::doc::history::History;
 use wavcraft_core::save::KeptType;
 
-use super::Recovery;
+use super::retry::Retry;
+use super::{Recovery, Report};
+
+/// How soon to look again at a journal that is being written.
+const PENDING_POLL: Duration = Duration::from_millis(250);
 
 impl Recovery {
     /// Apply the Auto Save preferences (called every frame; cheap). Turning Auto Save off stops
@@ -22,6 +26,7 @@ impl Recovery {
         self.last_sig = None;
         self.last_file = None;
         self.last_offer = None;
+        self.retry = Retry::default();
     }
 
     /// Called every frame: keep the journal of the open document current. `unsaved`: the current
@@ -41,12 +46,14 @@ impl Recovery {
         if self.saver.as_ref().is_none_or(|(d, _)| *d != dir) {
             // A new document: the old writer goes first (so its store can close), then the new one.
             self.saver = None;
+            self.retry = Retry::default();
             let saver = Autosaver::start(editor.history.current().store());
             // A recovered document is unsaved from the start: its journal is written at once, so
             // the blocks it names are held from now on.
             if unsaved {
                 saver.offer(Snapshot::of(&editor.history).with_file(path, kept));
                 self.last_offer = Some(Instant::now());
+                ctx.request_repaint_after(PENDING_POLL);
             } else {
                 self.last_offer = None;
             }
@@ -57,18 +64,50 @@ impl Recovery {
         }
         let Some((_, saver)) = &self.saver else { return };
         let sig = Snapshot::signature(&editor.history);
+        let stats = saver.stats();
+        let now = Instant::now();
+        // The worker cannot wake the window: look again while it writes, and when a retry is due.
+        if stats.pending() {
+            ctx.request_repaint_after(PENDING_POLL);
+        } else {
+            self.retry.observe(stats.failed, stats.written, saver.last_error(), now);
+        }
+        let retrying = !stats.pending() && self.retry.due.is_some_and(|due| due <= now);
+        if let Some(due) = self.retry.due
+            && !retrying
+        {
+            ctx.request_repaint_after(due.saturating_duration_since(now));
+        }
         let same_file = self.last_file.as_ref().is_some_and(|(p, k)| p == path && *k == kept);
-        if (Some(sig) == self.last_sig && same_file) || !(unsaved || saver.stats().written > 0 || saver.stats().offered > 0) {
+        if !retrying && ((Some(sig) == self.last_sig && same_file) || !(unsaved || stats.written > 0 || stats.offered > 0)) {
             return;
         }
-        if same_file && let Some(wait) = self.last_offer.and_then(|t| self.interval.checked_sub(t.elapsed())) {
+        if !retrying
+            && same_file
+            && let Some(wait) = self.last_offer.and_then(|t| self.interval.checked_sub(t.elapsed()))
+        {
             ctx.request_repaint_after(wait);
             return;
         }
         saver.offer(Snapshot::of(&editor.history).with_file(path, kept));
+        self.retry.due = None;
+        ctx.request_repaint_after(PENDING_POLL);
         self.last_sig = Some(sig);
         self.last_file = Some((path.to_path_buf(), kept));
         self.last_offer = Some(Instant::now());
+    }
+
+    /// What the status line should now say about Auto Save; each thing is returned once.
+    pub fn take_report(&mut self) -> Option<Report> {
+        self.retry.report.take()
+    }
+
+    /// Make a waiting retry due now.
+    #[cfg(test)]
+    pub fn retry_now(&mut self) {
+        if let Some(due) = &mut self.retry.due {
+            *due = Instant::now();
+        }
     }
 
     /// `offered written failed pending` of the open document's writer.

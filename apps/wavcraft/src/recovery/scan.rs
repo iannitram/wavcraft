@@ -6,6 +6,7 @@ use wavcraft_core::autosave::{Recoverable, recoverable_sessions};
 use wavcraft_core::take_recovery::unfinished_takes;
 
 use super::Recovery;
+use super::retry::Retry;
 
 /// The default for how often a journal is handed to the writer (the Auto Save preference
 /// overrides it). Edits in between are in the next one.
@@ -40,6 +41,7 @@ impl Recovery {
             last_sig: None,
             last_file: None,
             last_offer: None,
+            retry: Retry::default(),
             enabled: true,
             interval: INTERVAL,
         }

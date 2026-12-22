@@ -58,6 +58,7 @@ use wavcraft_core::store::default_sessions_root;
 use wavcraft_core::transport::{self, Follow, Mode, Scrub as DragTracker, Transport};
 use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit};
 
+mod autosave_status;
 mod check_fix;
 mod spectral;
 use wavcraft_core::workspaces::{self, Snapshot, Workspaces};
@@ -15751,6 +15752,7 @@ impl eframe::App for WaveApp {
         let unsaved = self.unsaved();
         self.recovery.configure(self.settings.autosave_enabled, self.settings.autosave_interval_secs);
         self.recovery.track(self.editor.as_ref(), &self.doc_path, self.kept_type, unsaved, ctx);
+        self.report_autosave();
         self.batch.poll();
         self.playlist_ui.tick(&mut self.player);
         if self.playlist_ui.running() {
