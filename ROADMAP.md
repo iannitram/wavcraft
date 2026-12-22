@@ -1,6 +1,6 @@
 # Roadmap
 
-Updated: 2026-12-09
+Updated: 2026-12-20 (Stage R through Wave 115 tracked in [docs/roadmap-stage-r.md](docs/roadmap-stage-r.md) and [docs/code-map-2026-12-19-delta.md](docs/code-map-2026-12-19-delta.md))
 
 features:
 - files: Open, save, convert and manage audio files (A)
@@ -58,6 +58,7 @@ The plan from here to 1.0, rewritten 2026-11-11 from an audit of `main` at `11e4
 | Stage 5: Platform checks | 2 | 1 | 4 | the app is built, launched and checked by hand on Windows, Linux and the 8 GB Mac, and every hand step in the earlier stages that names a machine is recorded. |
 | Stage 5b: Ship and release readiness | - | partial (S5.1, S5.3, S5.4, S5.5 and S5.8 done) | 3 (S5.2, S5.6, S5.7) | release bundles build in CI on all three systems with `--features whisper`, `notices.py --check` and CLI/MCP smoke checks green, and the 3-hour soak passes. |
 | Stage 6: Design pass | - | not started | 9 (S6.1 to S6.9), plus the `design-pass` issues the audits file | every panel, menu, dialog, face and state is audited for beauty and function, every `design-pass` issue is closed or moved after 1.0, and I sign off on S6.9 |
+| Stage R: Codebase hardening, hotspot refactor & annotations | - | in progress (Waves 1–115: `1,914` `.rs` files, `1,814 / 1,914` = `94.78%` `<= 160` lines; `100%` of non-test `crates/*` production `src/` files `<= 160` lines; `craft-stage`, `craft-log`, `wavcraft-automation`, and `wavcraft-testkit` at `100.0%` `<= 160` lines; `apps/wavcraft` at `99.66%`; `multitrack.rs` `R2.6` & `effect_bodies.rs` `R1.15` decomposed) | see [docs/roadmap-stage-r.md](docs/roadmap-stage-r.md) | zero CI/whisper build gaps, zero RT/slice/NaN/I7 bugs, all >800L UI and >1,000L core hotspots decomposed, and instructional `///` annotations + `docs/code-map.md` current |
 
 ### Critical-path risks & blind spots (found 2026-11-26, status on 2026-12-09)
 
