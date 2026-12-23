@@ -104,6 +104,7 @@ fn work_is_asked_before_unsaved_changes_and_only_once() {
     app.start_test_job(5_000, &ctx).expect("another job");
     click(&mut app, "button.dont_save");
     assert!(app.editor.is_some() && app.running.is_some(), "nothing removed yet");
+    assert_eq!(app.error, None, "the close goes on to the work question instead of being refused");
     assert!(frame(&mut app, true, Vec::new()).0 && app.quit_asking);
     click(&mut app, "button.quit_drop");
     assert!(frame(&mut app, true, Vec::new()).0 && app.confirm_close);
