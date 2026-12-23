@@ -8,9 +8,10 @@ use super::features::{Feature, offered_in};
 /// The Diagnostics commands (Feature::Diagnostics) by their action names.
 const DIAGNOSTICS_COMMANDS: &[&str] = &["diagnostics.declip", "diagnostics.declick", "diagnostics.autoClickRemover"];
 
-/// Whether a build lists the Tools entry `name`: the planned Spot Healing tool is out of v1.
+/// Whether a build lists the Tools entry `name`: the planned Spot Healing and Paintbrush tools
+/// are out of v1.
 pub fn tool_offered_in(release: bool, name: &str) -> bool {
-    !(release && name == "tool.spotHealing")
+    !(release && matches!(name, "tool.spotHealing" | "tool.paintbrush"))
 }
 
 /// The formats the Save As file dialog offers, in filter order, with `first` (the document's own

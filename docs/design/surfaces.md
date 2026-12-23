@@ -10,7 +10,9 @@ To capture what a release ships, run `python3 tools/alpha/design-shots.py --buil
 builds with `--features whisper`, as `.github/workflows/release.yml` does.
 
 M5 hides the Multitrack, CD Layout, Video, Batch Process, Mix Paste, Diagnostics and VST3 surfaces, the
-Frequency Analysis panel and the out-of-v1 effects in a release build; they are not listed.
+Frequency Analysis panel and the out-of-v1 effects in a release build; they are not listed. Nor are the
+Preferences pages Multitrack, Multitrack Clips, Video, Control Surface and Effects, or View > Language
+while English is the only language a release offers.
 
 Names are Audition's (docs/v1/audition-behaviour.md, docs/v1/v1.md) except those marked (W), which are
 WavCraft's own.
@@ -108,6 +110,9 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `menu.file.export` | File > Export |
 | `menu.edit.select` | Edit > Select |
 | `menu.edit.enable_channels` | Edit > Enable Channels |
+| `menu.edit.set_current_clipboard` | Edit > Set Current Clipboard |
+| `menu.edit.zero_crossings` | Edit > Zero Crossings |
+| `menu.edit.marker` | Edit > Marker |
 | `menu.edit.snapping` | Edit > Snapping |
 | `menu.edit.preferences` | Edit > Preferences |
 | `menu.effects.generate` | Effects > Generate |
@@ -126,7 +131,6 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `menu.view.zoom_to_time` | View > Zoom to Time |
 | `menu.view.snapping` | View > Snapping |
 | `menu.view.time_display` | View > Time Display |
-| `menu.view.language` | View > Language |
 | `menu.window.workspace` | Window > Workspace |
 | `menu.columns.files` | Files panel Columns menu |
 | `menu.columns.markers` | Markers panel Columns menu |
@@ -160,18 +164,13 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `dialog.preferences.audio_channel_mapping` | Preferences, Audio Channel Mapping page |
 | `dialog.preferences.audio_hardware` | Preferences, Audio Hardware page |
 | `dialog.preferences.auto_save` | Preferences, Auto Save page |
-| `dialog.preferences.control_surface` | Preferences, Control Surface page |
 | `dialog.preferences.data` | Preferences, Data page |
-| `dialog.preferences.effects` | Preferences, Effects page |
 | `dialog.preferences.media_disk_cache` | Preferences, Media & Disk Cache page |
 | `dialog.preferences.memory` | Preferences, Memory page |
 | `dialog.preferences.markers_metadata` | Preferences, Markers & Metadata page |
-| `dialog.preferences.multitrack` | Preferences, Multitrack page |
-| `dialog.preferences.multitrack_clips` | Preferences, Multitrack Clips page |
 | `dialog.preferences.playback_and_recording` | Preferences, Playback and Recording page |
 | `dialog.preferences.spectral_displays` | Preferences, Spectral Displays page |
 | `dialog.preferences.time_display` | Preferences, Time Display page |
-| `dialog.preferences.video` | Preferences, Video page |
 | `dialog.preferences.loudness` | Preferences, Loudness page |
 | `dialog.shortcuts.editor` | Keyboard Shortcuts editor |
 | `dialog.shortcuts.help` | Keyboard Shortcuts list (Help) |
