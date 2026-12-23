@@ -69,6 +69,7 @@ impl Default for Settings {
             large_controls: false,
             show_levels: true,
             show_hud: true,
+            hud_only_selection: true,
             colors: Colors::default(),
             spec_palette: SpecPalette::Ember,
             ui_contrast: DEFAULT_CONTRAST,

@@ -78,6 +78,7 @@ pub(in crate::settings) const KEY_PRESET: &str = "appearance_preset";
 pub(in crate::settings) const KEY_AUTOSAVE: &str = "autosave_enabled";
 pub(in crate::settings) const KEY_SHOW_LEVELS: &str = "show_levels";
 pub(in crate::settings) const KEY_SHOW_HUD: &str = "show_hud";
+pub(in crate::settings) const KEY_HUD_SELECTION: &str = "hud_only_selection";
 pub(in crate::settings) const KEY_INTERVAL: &str = "autosave_interval_secs";
 pub(in crate::settings) const KEY_KEEP_DAYS: &str = "autosave_keep_days";
 pub(in crate::settings) const KEY_CACHE_MB: &str = "cache_mb";

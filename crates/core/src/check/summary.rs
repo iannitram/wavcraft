@@ -31,6 +31,8 @@ pub struct Summary {
     pub true_peak_dbtp: f64,
     /// Findings in the report.
     pub findings_left: usize,
+    /// The document has changed since the report was made.
+    pub stale: bool,
     /// The text lines, in order: integrated loudness against its target, true peak, findings
     /// left.
     pub lines: Vec<String>,
@@ -47,14 +49,21 @@ impl Summary {
             format!("True peak: {} dBTP", level(loudness.true_peak_dbtp)),
             format!("Findings left: {findings_left}"),
         ];
-        Self { integrated_lufs: loudness.integrated_lufs, target_lufs, true_peak_dbtp: loudness.true_peak_dbtp, findings_left, lines }
+        Self { integrated_lufs: loudness.integrated_lufs, target_lufs, true_peak_dbtp: loudness.true_peak_dbtp, findings_left, stale: false, lines }
     }
 
-    /// Whether the episode can go out: no finding left, the integrated loudness within Match
+    /// Marks a report made before the document last changed: it cannot say Ready.
+    pub fn with_stale(mut self, stale: bool) -> Self {
+        self.stale = stale;
+        self
+    }
+
+    /// Whether the episode can go out: a report that is not stale, no finding left, the integrated loudness within Match
     /// Loudness's tolerance of the target, and the true peak at or under its ceiling.
     pub fn ready(&self) -> bool {
         let limits = Target::PODCAST;
-        self.findings_left == 0
+        !self.stale
+            && self.findings_left == 0
             && (self.integrated_lufs - self.target_lufs).abs() <= limits.tolerance_lu
             && self.true_peak_dbtp <= limits.max_true_peak_dbtp
     }
@@ -135,6 +144,7 @@ mod tests {
         assert!(!ready(f64::NEG_INFINITY, f64::NEG_INFINITY, 2, &clean), "silence");
         let one = Report { findings: vec![finding()], truncated: false };
         assert!(!ready(-16.0, -3.0, 2, &one), "a finding left");
+        assert!(!Summary::new(&loudness(-16.0, -3.0), 2, &clean).with_stale(true).ready(), "a stale report");
     }
 
     #[test]
