@@ -72,6 +72,7 @@ mod menu_scroll;
 mod offered;
 mod open_guard;
 mod panel_choice;
+mod quit_guard;
 mod record_start;
 mod refusal;
 mod ruler_labels;
@@ -888,6 +889,8 @@ pub struct WaveApp {
     open_after_save: bool,
     /// Closing was confirmed (or nothing was unsaved): let the next close request through.
     allow_close: bool,
+    /// The "work is still running" question is up; the window's close waits for its answer.
+    quit_asking: bool,
     /// The editor's width last frame, for zoom keys (which have no pointer to zoom around).
     editor_width: f32,
     /// A new document being made from a clip.
@@ -1325,6 +1328,7 @@ impl WaveApp {
             open_prompt: false,
             open_after_save: false,
             allow_close: false,
+            quit_asking: false,
             os_clipboard: crate::oscb::OsClipboard::new(),
             editor_width: 800.0,
             making: None,
@@ -10154,7 +10158,10 @@ impl WaveApp {
                         ty.describe(),
                         label
                     ));
-                } else if then_close && let Some(why) = self.close_blocked() {
+                } else if then_close
+                    && self.closing_doc
+                    && let Some(why) = self.close_blocked()
+                {
                     self.closing_doc = false;
                     self.close_all = false;
                     self.error = Some(why);
@@ -10537,8 +10544,11 @@ impl WaveApp {
             Some(1) => {
                 self.confirm_close = false;
                 let only_doc = std::mem::take(&mut self.closing_doc);
-                // A recording or a job may have started while the question was up.
-                if let Some(why) = self.close_blocked() {
+                // A recording or a job may have started while the question was up. When quitting,
+                // the work question comes back for it and nothing is removed yet.
+                if !only_doc && self.quit_has_work() {
+                    self.close_again(ctx);
+                } else if let Some(why) = self.close_blocked() {
                     self.error = Some(why);
                     self.close_all = false;
                 } else {
@@ -16106,8 +16116,11 @@ impl eframe::App for WaveApp {
                 }
             }
         }
-        self.close_prompt(&ctx);
-        self.session_prompt(&ctx);
+        // Running work is asked about first; the unsaved prompts wait for that answer.
+        if !self.quit_gate(&ctx) {
+            self.close_prompt(&ctx);
+            self.session_prompt(&ctx);
+        }
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
         self.transcript_confirm_window(&ctx);

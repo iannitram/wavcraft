@@ -190,6 +190,7 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `dialog.raw_import` | Import Raw Data |
 | `dialog.unsaved_close` | Unsaved changes, on closing |
 | `dialog.unsaved_open` | Unsaved changes, on opening another file |
+| `dialog.quit_working` | Quitting while work is running |
 | `dialog.clear_history` | Clear History |
 | `dialog.speech_model` | Download Speech Model (W) |
 | `dialog.recovery` | Recover unsaved work (W) |
