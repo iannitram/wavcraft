@@ -87,8 +87,16 @@ fn ping_answers_an_empty_result() {
 #[test]
 fn initialize_echoes_a_supported_version() {
     let req = json!({"jsonrpc": "2.0", "id": 12, "method": "initialize",
+        "params": {"protocolVersion": "2024-11-05"}});
+    assert_eq!(reply(&req.to_string())["result"]["protocolVersion"], "2024-11-05");
+}
+
+#[test]
+fn initialize_does_not_offer_the_version_that_requires_batches() {
+    let req = json!({"jsonrpc": "2.0", "id": 14, "method": "initialize",
         "params": {"protocolVersion": "2025-03-26"}});
-    assert_eq!(reply(&req.to_string())["result"]["protocolVersion"], "2025-03-26");
+    let res = reply(&req.to_string());
+    assert_eq!(res["result"]["protocolVersion"], "2025-06-18", "{res}");
 }
 
 #[test]
