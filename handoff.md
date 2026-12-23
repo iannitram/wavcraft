@@ -5,6 +5,19 @@
 
 ---
 
+## Update 2026-12-23
+
+The sections below are the 2026-12-20 audit and are not recounted here. What changed since:
+
+- **ROADMAP:** 90 step rows remain for 1.0. Finished steps were removed, including `K4.5` (the hum fix runs the DeHummer), `K4.9`, `S6.1` and `S6.2`.
+- **`B2.9` (#1590) stays open:** moved audio is now reused, and a one-minute delete in a 3-hour file takes about 0.3 s once the first picture is drawn (a 4-core Linux machine). The unchanged script deletes during the first analysis and still fails at 2 to 3 s; the Mac run is owed.
+- **`R0.4`:** done, with the capped reads in `capped_read.rs` and `bundle/apply.rs`.
+- **`R0.1`:** `release.yml` now builds with `--features whisper`. Left: the two `craft-media` revisions in `Cargo.lock`.
+- **`R0.8`:** not done. Recorded takes and imported media in multitrack are still held in RAM; the consumers need converting together.
+- **Steps with a gap between issue and code:** `K4.8` (code on `main`, #1670 open), `M2.6` (a run is in docs/baseline.md, #1676 open), `S5.6` (#1698 closed, but nothing calls `sessions::worker_threads`).
+
+---
+
 ## 1. Audit Scorecard (2026-12-17 at `75e5d6d`, Updated 2026-12-20 through Wave 115)
 
 ### Codebase Footprint (Updated 2026-12-20 through Wave 115)
@@ -83,6 +96,6 @@ Every LLM picking up a single step from [docs/roadmap-stage-r.md](docs/roadmap-s
 ## 4. Tracker Housekeeping Checklist
 
 - [ ] Close `#38` (`G3` complete), `#60` (resolved by `S5.8` `#1700`), and `#1581` (duplicate of `#1590`).
-- [ ] Review `#1836` (`K4.5` / `#1668`).
+- [x] Review `#1836` (`K4.5` / `#1668`): closed; the hum fix runs the DeHummer.
 - [ ] Unblock / record hardware runs on `#1676` (`M2.6`), `#1590` (`B2.9`), `#1634` (`N1.7`), and `#1635` (`N3.6`).
 - [ ] Triage unmilestoned community feature requests `#1337`, `#1555`, `#1630`, `#1631`, and `#1708` onto `After 1.0`.
