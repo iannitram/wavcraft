@@ -299,6 +299,21 @@ Windows build machine (32 GB RAM), release build, 3-hour 48 kHz stereo 16-bit in
 
 0 underruns. The run **fails** its 1536 MB limit at the reopen step: a closed document's block cache is not released. The step times were taken with other builds running on the machine.
 
+Linux x86_64 container (4 cores, 15 GB RAM), release build with `--features whisper`, same script and settings, silent output, 2026-12-23. Before the change of allocator the run failed its limit at the reopen with 1713 MB. With mimalloc on Linux with glibc (`apps/wavcraft/src/allocator.rs`, #1699) it **passes**:
+
+| step | peak so far |
+| --- | --- |
+| open | 1042 MB |
+| 50 edits | 1042 MB |
+| Noise Reduction, 3-slot rack | 1056 MB |
+| Match Loudness | 1084 MB |
+| filler removal, fake transcribe | 1124 MB |
+| Episode Check | 1133 MB |
+| save WAV and MP3 | 1172 MB |
+| close, reopen the saved WAV, parity | 1176 MB |
+
+0 underruns, 887 s in all. Windows and macOS keep their own allocators, so this does not change the failed Windows run above: the Windows run is still owed and #1699 stays open. Memory after the open alone is about 150 MB higher than with glibc's allocator. Not measured: a real audio device, a real Whisper model, and a system with transparent huge pages set to `always`.
+
 ## B1 frame times
 
 *Measured by me on 2026-12-15 on the Windows build machine (an RTX 3090 Ti desktop running Windows 11), release build of commit `deeb0b10` (`cargo build --release -p wavcraft`). Step B1.5, issue #1721. Tool: `tools/alpha/b1-frames.py` (Python standard library only): it writes a 3-hour 48 kHz stereo 16-bit WAV into a scratch folder on B:, opens it with `WAVCRAFT_NO_AUDIO=1` in a scratch home, zooms to a 2-second view with `NAV`, resets `FRAMETIMES`, scrolls with `NAV` for 10 s, then reads `FRAMETIMES`. The numbers are the app's own frame timer: the work of each frame, from the start of logic to the end of ui (B1.3).*
