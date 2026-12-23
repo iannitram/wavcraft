@@ -10,6 +10,8 @@ mod apply_all;
 mod clipping_chain;
 #[path = "episode_check_fix/fixtures.rs"]
 mod fixtures;
+#[path = "episode_check_fix/hum.rs"]
+mod hum;
 #[path = "episode_check_fix/stale_and_cancel.rs"]
 mod stale_and_cancel;
 #[path = "episode_check_fix/true_peak.rs"]

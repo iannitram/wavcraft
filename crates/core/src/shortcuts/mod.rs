@@ -60,4 +60,17 @@ mod tests {
         assert!(warning.as_deref().is_some_and(|w| w.contains("too large")));
         Ok(())
     }
+
+    /// `/dev/zero` reports no length and never ends: the read must stop at the limit, not run on.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn load_stops_reading_an_endless_file_at_the_limit() {
+        let zero = std::path::Path::new("/dev/zero");
+        if !zero.exists() {
+            return;
+        }
+        let (map, warning) = load(zero);
+        assert_eq!(map.check(), Ok(()));
+        assert!(warning.as_deref().is_some_and(|w| w.contains("too large")), "{warning:?}");
+    }
 }

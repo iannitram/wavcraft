@@ -34,7 +34,19 @@ pub fn suggest(finding: &Finding) -> Option<Fix> {
             ("Amplify", Operation::Effect { id: "amplify", settings: vec![("left_db", gain), ("right_db", gain)] })
         }
         Kind::DeadAir => ("Delete", Operation::Delete),
-        Kind::MainsHum => ("Noise Reduction", Operation::Effect { id: "noise_reduction", settings: Vec::new() }),
+        Kind::MainsHum => {
+            // DeHummer's frequency range is 40 to 70 Hz; a value outside it (or NaN) is no hum.
+            if !(40.0..=70.0).contains(&finding.value) {
+                return None;
+            }
+            (
+                "DeHummer",
+                Operation::Effect {
+                    id: "dehummer",
+                    settings: vec![("frequency", finding.value), ("harmonics", 5.0), ("q", 30.0), ("depth_db", -40.0), ("skip_low", 0.0)],
+                },
+            )
+        }
         Kind::Plosive => (
             "High-Pass Filter",
             Operation::Effect { id: "high_pass", settings: vec![("cutoff", PLOSIVE_CUTOFF_HZ), ("slope", PLOSIVE_SLOPE_CHOICE)] },

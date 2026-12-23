@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use soundcraft_model::time::{Range, Samples};
 use soundcraft_model::{ClipId, Route, TrackId, TrackKind};
 
+use crate::capped_read::read_capped;
 use crate::multitrack::{MAX_IMPORT_FILE_BYTES, MtError, Multitrack};
 
 use super::err;
@@ -123,11 +124,13 @@ impl Multitrack {
             Some(t) => (self.session.sample_rate.hz(), t.name.clone()),
             None => return err("no such track"),
         };
-        let meta = std::fs::metadata(path).map_err(|e| MtError(format!("cannot read the take {}: {e}", path.display())))?;
-        if meta.len() > MAX_IMPORT_FILE_BYTES {
-            return err(format!("the take {} is {} bytes, over the {MAX_IMPORT_FILE_BYTES}-byte limit", path.display(), meta.len()));
-        }
-        let bytes = std::fs::read(path).map_err(|e| MtError(format!("cannot read the take {}: {e}", path.display())))?;
+        let bytes = read_capped(path, MAX_IMPORT_FILE_BYTES).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::InvalidData {
+                MtError(format!("the take {} is over the {MAX_IMPORT_FILE_BYTES}-byte limit", path.display()))
+            } else {
+                MtError(format!("cannot read the take {}: {e}", path.display()))
+            }
+        })?;
         let (_, audio) = soundcraft_audio_io::decode(&bytes, path.extension().and_then(|e| e.to_str()))
             .map_err(|e| MtError(format!("cannot decode the take {}: {e}", path.display())))?;
         drop(bytes);

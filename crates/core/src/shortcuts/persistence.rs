@@ -1,6 +1,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::capped_read::read_capped;
+
 use super::chord::Shortcut;
 use super::command::Command;
 use super::keymap::Keymap;
@@ -78,28 +80,23 @@ pub const MAX_SHORTCUTS_FILE_BYTES: u64 = 4 << 20;
 /// [`MAX_SHORTCUTS_FILE_BYTES`], or one that can't be read or understood, is ignored (the defaults)
 /// and the second value says why, to be logged: a broken key file never stops the app starting.
 pub fn load(path: &Path) -> (Keymap, Option<String>) {
-    let meta = match std::fs::metadata(path) {
-        Ok(m) => m,
+    let bytes = match read_capped(path, MAX_SHORTCUTS_FILE_BYTES) {
+        Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return (Keymap::new(), None),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            return (
+                Keymap::new(),
+                Some(format!(
+                    "the shortcut file {} is too large (limit {MAX_SHORTCUTS_FILE_BYTES} bytes): ignored, using the default keys",
+                    path.display()
+                )),
+            );
+        }
         Err(e) => return (Keymap::new(), Some(format!("could not read the shortcut file {}: {e}: ignored, using the default keys", path.display()))),
     };
-    if meta.len() > MAX_SHORTCUTS_FILE_BYTES {
-        return (
-            Keymap::new(),
-            Some(format!(
-                "the shortcut file {} is too large ({} bytes, limit {MAX_SHORTCUTS_FILE_BYTES}): ignored, using the default keys",
-                path.display(),
-                meta.len()
-            )),
-        );
-    }
-    let text = match std::fs::read(path) {
-        Ok(bytes) => match String::from_utf8(bytes) {
-            Ok(t) => t,
-            Err(_) => return (Keymap::new(), Some(format!("the shortcut file {} is not text: ignored, using the default keys", path.display()))),
-        },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return (Keymap::new(), None),
-        Err(e) => return (Keymap::new(), Some(format!("could not read the shortcut file {}: {e}: ignored, using the default keys", path.display()))),
+    let text = match String::from_utf8(bytes) {
+        Ok(t) => t,
+        Err(_) => return (Keymap::new(), Some(format!("the shortcut file {} is not text: ignored, using the default keys", path.display()))),
     };
     match Overrides::parse(&text).and_then(|o| Keymap::from_overrides(&o)) {
         Ok(map) => (map, None),
