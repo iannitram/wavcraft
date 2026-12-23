@@ -15,6 +15,7 @@ use super::super::menu::{
     self, ClipColorForm, InlineGainForm, InlineRenameForm, MatchLoudnessForm, MtRequest, MtSnapshot, OpenFileEntry, SilenceInsertForm,
     StretchPropsForm,
 };
+use super::super::session::{Replace, SavedMark};
 use super::super::transport::Transport;
 use super::interaction::{ClipDrag, MarqueeDrag, MtTool, NewDialog, PropsForm, RightClipDrag, RightDropMenu, SlipDrag};
 use super::layout::HeaderTab;
@@ -23,6 +24,10 @@ use super::layout::HeaderTab;
 /// bits of UI state around it.
 pub struct MtView {
     pub mt: Option<Multitrack>,
+    /// The session as last made, opened or saved (what is not in it is unsaved).
+    pub(in crate::multitrack_ui) saved_mark: Option<Box<SavedMark>>,
+    /// What waits for the answer to the session's Save / Don't Save / Cancel prompt.
+    pub replacing: Option<Replace>,
     /// The Multitrack editor is the one shown (otherwise the Waveform editor).
     pub show: bool,
     pub(in crate::multitrack_ui) dialog: Option<NewDialog>,

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::io::{OpenError, OpenOptions};
 use crate::save::{SampleType, Transform, save_wav_transformed};
 
+use super::guard::{refusals, same_file};
 use super::plan::Plan;
 use super::{Event, Job, Outcome, output_name};
 
@@ -15,18 +16,20 @@ use super::{Event, Job, Outcome, output_name};
 pub fn run(job: &Job, opts: &OpenOptions, cancel: &AtomicBool, on_event: &mut dyn FnMut(Event)) -> Vec<Outcome> {
     let total = job.inputs.len();
     let mut outcomes = Vec::with_capacity(total);
-    let mut made: Vec<PathBuf> = Vec::new();
-    for (index, input) in job.inputs.iter().enumerate() {
+    // Decided before any file is written, so no queued input is replaced before it is read.
+    let refused = refusals(job);
+    for ((index, input), refusal) in job.inputs.iter().enumerate().zip(refused) {
         let outcome = if cancel.load(Ordering::Relaxed) {
             Outcome::Cancelled
         } else {
             on_event(Event::Started { index, total });
             let mut report = |file: f64| on_event(Event::Progress { index, file, overall: (index as f64 + file) / total as f64 });
-            let outcome = match one(job, input, index, opts, cancel, &made, &mut report) {
-                Ok(output) => {
-                    made.push(output.clone());
-                    Outcome::Ok { output }
-                }
+            let done = match refusal {
+                Some(why) => Err(other(why)),
+                None => one(job, input, index, opts, cancel, &mut report),
+            };
+            let outcome = match done {
+                Ok(output) => Outcome::Ok { output },
                 Err(e) if e.kind() == io::ErrorKind::Interrupted && cancel.load(Ordering::Relaxed) => Outcome::Cancelled,
                 Err(e) => Outcome::Failed { reason: e.to_string() },
             };
@@ -48,21 +51,10 @@ fn other(msg: impl Into<String>) -> io::Error {
 }
 
 /// One file: open, plan, stream out. The session store goes when `doc` drops at the end.
-fn one(
-    job: &Job,
-    input: &Path,
-    index: usize,
-    opts: &OpenOptions,
-    cancel: &AtomicBool,
-    made: &[PathBuf],
-    report: &mut dyn FnMut(f64),
-) -> io::Result<PathBuf> {
+fn one(job: &Job, input: &Path, index: usize, opts: &OpenOptions, cancel: &AtomicBool, report: &mut dyn FnMut(f64)) -> io::Result<PathBuf> {
     // Decide the output first, so a refused name costs no work.
     let name = output_name(&job.pattern, input, index).map_err(other)?;
     let target = job.out_dir.join(name);
-    if made.contains(&target) {
-        return Err(other(format!("another file in this run already made {}; use {{n}} in the pattern", target.display())));
-    }
     if !job.overwrite && same_file(&target, input) {
         return Err(other("the output would replace its input (overwrite is off)"));
     }
@@ -101,18 +93,4 @@ fn one(
     )?;
     report(1.0);
     Ok(target)
-}
-
-/// Do the two paths name the same file? (The target may not exist yet: its folder and name are compared.)
-fn same_file(target: &Path, input: &Path) -> bool {
-    let canon = |p: &Path| -> Option<PathBuf> {
-        match p.canonicalize() {
-            Ok(c) => Some(c),
-            Err(_) => Some(p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).canonicalize().ok()?.join(p.file_name()?)),
-        }
-    };
-    match (canon(target), canon(input)) {
-        (Some(a), Some(b)) => a == b,
-        _ => false,
-    }
 }
