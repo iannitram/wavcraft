@@ -13,7 +13,7 @@ use super::{RackPanel, Request};
 impl RackPanel {
     /// Draw the rack into the docked panel `ui`. `playing` labels the Preview button; `can_apply`
     /// enables Apply.
-    pub fn show(&mut self, ui: &mut egui::Ui, playing: bool, can_apply: bool) {
+    pub fn show(&mut self, ui: &mut egui::Ui, playing: bool, can_play: bool, can_apply: bool) {
         // Top row: Presets selector & Save/Load/Delete.
         ui.horizontal_wrapped(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(theme::metrics().rack_preset_name_width).hint_text("preset"));
@@ -79,7 +79,8 @@ impl RackPanel {
             {
                 self.config.power = !self.config.power;
             }
-            if ui.add(egui::Button::new(if playing { "■ Stop" } else { "▶ Preview" }).small()).on_hover_text("Play with the rack on").clicked() {
+            let preview = egui::Button::new(if playing { "■ Stop" } else { "▶ Preview" }).small();
+            if ui.add_enabled(can_play, preview).on_hover_text("Play with the rack on").clicked() {
                 self.requests.push(Request::TogglePlay);
             }
             if ui

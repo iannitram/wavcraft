@@ -47,7 +47,7 @@ state.busy	Busy: a job running	state:busy	SELECT 0 240000 ; JOB testslow 30000	?
 state.error	Error: a file that cannot be opened	state:error	OPEN /nonexistent/missing.wav	/nonexistent/missing.wav*	panel.editor
 state.check.findings	Episode Check with a finished report	-	CHECK run ; !idle ; PANEL activate findings	?CHECK state=>running=0	-
 menu.file	File menu	menu:File	UI click #0 File	Quit	-
-menu.edit	Edit menu	menu:Edit	UI click #0 Edit	Add Marker	-
+menu.edit	Edit menu	menu:Edit	UI click #0 Edit	Marker	-
 menu.effects	Effects menu	menu:Effects	UI click #0 Effects	Show Effects Rack	-
 menu.favorites	Favorites menu	menu:Favorites	UI click #0 Favorites	Fade In…	-
 menu.view	View menu	menu:View	UI click #0 View	Frequency scale	-
@@ -61,6 +61,9 @@ menu.file.import	File > Import	menu:Import	UI click #0 File ; UI hover Import	Ra
 menu.file.export	File > Export	menu:Export	UI click #0 File ; UI hover Export	File…	-
 menu.edit.select	Edit > Select	menu:Select	UI click #0 Edit ; UI hover Select	Select All	-
 menu.edit.enable_channels	Edit > Enable Channels	menu:Enable Channels	UI click #0 Edit ; UI hover Enable Channels	Select Channel by Drag Position	-
+menu.edit.set_current_clipboard	Edit > Set Current Clipboard	menu:Set Current Clipboard	UI click #0 Edit ; UI hover Set Current Clipboard	Set Current Clipboard: 2	-
+menu.edit.zero_crossings	Edit > Zero Crossings	menu:Zero Crossings	UI click #0 Edit ; UI hover Zero Crossings	Zero Crossings: Adjust Selection Inward	-
+menu.edit.marker	Edit > Marker	menu:Marker	UI click #0 Edit ; UI hover Marker	Add Marker	-
 menu.edit.snapping	Edit > Snapping	menu:Snapping	UI click #0 Edit ; UI hover Snapping	Snap to Markers	-
 menu.edit.preferences	Edit > Preferences	menu:Preferences	UI click #0 Edit ; UI hover Preferences	Appearance…	-
 menu.effects.generate	Effects > Generate	menu:Generate	UI click #0 Effects ; UI hover Generate	Tones…	-
@@ -79,10 +82,9 @@ menu.view.playback_resampling	View > Playback Resampling	menu:Playback Resamplin
 menu.view.zoom_to_time	View > Zoom to Time	menu:Zoom to Time	UI click #0 View ; UI hover Zoom to Time	Set Slot 1 from View	-
 menu.view.snapping	View > Snapping	menu:Snapping	UI click #0 View ; UI hover Snapping	Snap to Markers	-
 menu.view.time_display	View > Time Display	menu:Time Display	UI click #0 View ; UI hover Time Display	Samples*	-
-menu.view.language	View > Language	menu:Language	UI click #0 View ; UI hover Language	English	-
 menu.window.workspace	Window > Workspace	menu:Workspace	UI click #0 Window ; UI hover Workspace	Save as New Workspace	-
 context.editor	Right-click menu of the editor	context:editor	SELECT 48000 96000 ; UI rclick_at 560 180	Deselect All	-
-context.ruler	Right-click menu of the time ruler	context:ruler	UI rclick_at 560 80	Snap to Markers	-
+context.ruler	Right-click menu of the time ruler	context:ruler	UI rclick_at 560 115	Snap to Markers	-
 context.history	Right-click menu of the History panel	context:history	ACTION effect.reverse ; UI click History ; UI rclick_at 1150 700	#1 Redo	-
 context.history_row	Right-click menu of a History state	context:history_row	ACTION effect.reverse ; UI click History ; UI rclick Reverse	#1 Delete State	-
 context.panel_tab	Right-click menu of a panel tab	context:panel_tab	UI rclick History	Undock Panel (float)	-
@@ -103,18 +105,13 @@ dialog.preferences.appearance	Preferences, Appearance page	pref:Appearance|windo
 dialog.preferences.audio_channel_mapping	Preferences, Audio Channel Mapping page	pref:Audio Channel Mapping|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Audio Channel Mapping…	Cancel	-
 dialog.preferences.audio_hardware	Preferences, Audio Hardware page	pref:Audio Hardware|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Audio Hardware…	Cancel	-
 dialog.preferences.auto_save	Preferences, Auto Save page	pref:Auto Save|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Auto Save…	Cancel	-
-dialog.preferences.control_surface	Preferences, Control Surface page	pref:Control Surface|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Control Surface…	Cancel	-
 dialog.preferences.data	Preferences, Data page	pref:Data|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Data…	Cancel	-
-dialog.preferences.effects	Preferences, Effects page	pref:Effects|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Effects…	Cancel	-
 dialog.preferences.media_disk_cache	Preferences, Media & Disk Cache page	pref:Media & Disk Cache|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Media & Disk Cache…	Cancel	-
 dialog.preferences.memory	Preferences, Memory page	pref:Memory|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Memory…	Cancel	-
 dialog.preferences.markers_metadata	Preferences, Markers & Metadata page	pref:Markers & Metadata|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Markers & Metadata…	Cancel	-
-dialog.preferences.multitrack	Preferences, Multitrack page	pref:Multitrack|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Multitrack…	Cancel	-
-dialog.preferences.multitrack_clips	Preferences, Multitrack Clips page	pref:Multitrack Clips|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Multitrack Clips…	Cancel	-
 dialog.preferences.playback_and_recording	Preferences, Playback and Recording page	pref:Playback and Recording|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Playback and Recording…	Cancel	-
 dialog.preferences.spectral_displays	Preferences, Spectral Displays page	pref:Spectral Displays|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Spectral Displays…	Cancel	-
 dialog.preferences.time_display	Preferences, Time Display page	pref:Time Display|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Time Display…	Cancel	-
-dialog.preferences.video	Preferences, Video page	pref:Video|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Video…	Cancel	-
 dialog.preferences.loudness	Preferences, Loudness page	pref:Loudness|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Loudness…	Cancel	-
 dialog.shortcuts.editor	Keyboard Shortcuts editor	window:Keyboard Shortcuts	UI click #0 Edit ; UI click Keyboard Shortcuts…	Keyboard Shortcuts	-
 dialog.shortcuts.help	Keyboard Shortcuts list (Help)	window:Keyboard Shortcuts	HELP shortcuts	Keyboard Shortcuts	-

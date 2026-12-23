@@ -18,6 +18,14 @@ impl WaveApp {
         self.work_to_wait_for().map(|wait| format!("Wait for {wait}"))
     }
 
+    /// Why the current document cannot be closed now: a save, a recording going into it or work on
+    /// it would be lost, or an effect dialog would be left over another file.
+    pub(super) fn close_blocked(&self) -> Option<String> {
+        let saving = || self.saving.is_some().then(|| "wait for the save to finish".to_string());
+        let dialog = || self.effect_dialog.is_some().then(|| "Close the effect dialog first".to_string());
+        saving().or_else(|| self.edit_lock().map(str::to_string)).or_else(|| self.switch_blocked()).or_else(dialog)
+    }
+
     /// The work under way on the current document whose result must not be lost.
     fn work_to_wait_for(&self) -> Option<String> {
         let wait = match &self.running {

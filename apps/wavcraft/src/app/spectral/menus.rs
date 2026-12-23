@@ -1,7 +1,8 @@
 //! View-menu entries for frequency scale and spectral display options.
 
-use wavcraft_core::actions::ActionId;
+use wavcraft_core::actions::{self, ActionId};
 use wavcraft_core::freq_axis::{FreqAxis, Scale};
+use wavcraft_core::i18n::tr;
 use wavcraft_core::settings::SpecWindow;
 use wavcraft_core::shortcuts::Command;
 
@@ -21,6 +22,18 @@ impl WaveApp {
                 if ui.radio(current == scale, name).clicked() {
                     let axis = self.freq_axis().with_scale_kind(scale, self.rate());
                     self.set_freq_axis(axis);
+                    ui.close();
+                }
+            }
+            ui.separator();
+            let mac = cfg!(target_os = "macos");
+            for id in
+                [ActionId::SpectralScaleMoreLog, ActionId::SpectralScaleMoreLinear, ActionId::SpectralScaleFullLog, ActionId::SpectralScaleFullLinear]
+            {
+                let label = tr(&format!("action.{}", actions::action(id).name));
+                let keys = self.keymap.menu_text(Command::Action(id), mac);
+                if ui.add_enabled(self.doc.is_some(), egui::Button::new(label).shortcut_text(keys)).clicked() {
+                    self.step_freq_scale(id);
                     ui.close();
                 }
             }

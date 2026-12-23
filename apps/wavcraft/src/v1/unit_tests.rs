@@ -39,6 +39,8 @@ fn a_release_build_lists_no_out_of_v1_panel_or_tool() {
     let tools: Vec<&str> = super::super::menus::TOOLS.iter().filter(|t| tool_offered_in(true, t.name)).map(|t| t.label).collect();
     assert!(!tools.contains(&"Spot Healing") && tools.contains(&"Time Selection"), "{tools:?}");
     assert!(super::super::menus::TOOLS.iter().any(|t| tool_offered_in(false, t.name) && t.label == "Spot Healing"));
+    assert!(!tools.contains(&"Paintbrush Selection"), "{tools:?}");
+    assert!(super::super::menus::TOOLS.iter().any(|t| tool_offered_in(false, t.name) && t.label == "Paintbrush Selection"));
 }
 
 #[test]
