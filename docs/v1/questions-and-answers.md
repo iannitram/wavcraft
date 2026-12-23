@@ -110,3 +110,9 @@ Asked the evening of 2026-11-16, before an unattended run of the Dev Loop, so th
 - **"The 8 GB Mac"** in the roadmap (C5.9, H3.2, I5.6, L1.15 and others) is the M1 Mac mini with 8 GB, the machine I7 was measured on. My answer: "This M1 Mac mini (Recommended)".
 - **Delete-to-picture on the 8 GB Mac:** B2's 500 ms limit holds on the M1 Mac mini for 1.0. The 4369 ms delete measured by B2.6's script is a 1.0 bug (#1590). My answer: "File a 1.0 bug (Recommended)".
 - **Hand runs on this machine:** a hand check marked `hand` (not `hand, me`) may be run by an agent on the machine it names, through the control channel and background app control. The agent posts its evidence on the step's issue and the result counts as done; I spot-check later and reopen anything wrong. The same holds for I5.4 and H3.2 on the M1 Mac mini: H3.2 runs when I can approve full-screen control. My answers: "Yes, run and record (Recommended)", "Counts as done (Recommended)", "I5.4 now, H3.2 too (Recommended)".
+
+## Q15. Do the Gain HUD, the Playlist panel and Export Audio of Range Markers stay in 1.0? (2026-12-23)
+
+All three are built and on `main`, but [v1.md](v1.md), [audition-behaviour.md](audition-behaviour.md) and [SPEC.md](../../SPEC.md) listed them as out of v1 (the Playlist panel and the range-marker export in audition-behaviour.md section 10).
+
+**Answer (2026-12-23):** yes. The Gain HUD stays in 1.0, and so do the Playlist panel and Export Audio of Range Markers.

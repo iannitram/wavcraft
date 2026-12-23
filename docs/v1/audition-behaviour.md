@@ -98,7 +98,7 @@ The rest of this table matches Audition's "Default Set" (checked in Audition 26.
 - **Amplify:** a gain slider per channel, with Link Sliders. *(Range: sliders marked −80 to +40 dB, default 0 dB, Link Sliders on (checked in Audition 26.5.0.82, 2026-10-15); WavCraft: −96 to +48 dB.)*
 - **Normalize (process):** Normalize To a % of full scale or, with the dB box ticked, dB (100 % = 0 dBFS; Adobe suggests −3 to −6 dBFS before mastering). One gain for the whole selection. **Normalize All Channels Equally**: on means one gain from the loudest channel, off means a gain per channel. **DC Bias Adjust** (0 % centres the waveform). While its dialog is open, you can't edit, change the selection or move the playhead.
 - **Hard Limiter:** Maximum Amplitude (≤ −0.3 dB for 16-bit), Input Boost, Look-Ahead (≥ 5 ms), Release (default 100 ms), Link Channels.
-- **Gain HUD:** a floating knob over the waveform that applies relative gain to the selection, or the whole file. *Out of v1.*
+- **Gain HUD:** a floating knob over the waveform that applies relative gain to the selection, or the whole file. *WavCraft:* in 1.0 ([questions-and-answers.md](questions-and-answers.md) Q15); drag it to change the gain, and View > Show HUD shows or hides it.
 
 *Sources: effects-reference/amplitude-compression-effects.html; editing-audio-files/visually-fading-changing-amplitude.html*
 
@@ -177,7 +177,7 @@ Adobe advises removing DC offset first, or quiet passages may click. It also sug
 - **M** (or the Markers panel's Add button) adds one at the playhead, while playing or stopped. With a selection, it adds a range marker.
 - **Markers panel:** rename by editing the name, and edit Start (and End and Duration for ranges). Columns can be shown or hidden. Shift- or Ctrl-click selects several. Double-click moves the playhead there and selects a range. **Merge** keeps the first name and turns the merged markers into a range. Right-click a marker for Convert to Range, Convert to Point or Delete Marker.
 - Edit > Marker > Move Playhead to Next / Previous.
-- Exporting the audio under selected range markers to separate files, and the Playlist panel, are *out of v1*.
+- Exporting the audio under selected range markers to separate files (**Export Audio of Range Markers**), and the **Playlist** panel, are in 1.0 ([questions-and-answers.md](questions-and-answers.md) Q15).
 - **Saving:** markers are kept only when "Include markers and other metadata" is ticked on save. Audition stores metadata as XMP inside the file, and WAV keeps BWF too. *(How markers sit in a WAV file is unconfirmed.)* *WavCraft:* writes markers as standard RIFF `cue ` points with `LIST`/`adtl` labels (`labl`, and `ltxt` lengths for ranges), the common form other tools read, with "include markers" on by default. Whether Audition reads them back is the check in [v1.md](v1.md) A6. Marker types (CD Track, Cart Timer and so on) are left out: CD authoring was removed in Audition 26.3.
 
 *Source: editing-audio-files/markers.html*
