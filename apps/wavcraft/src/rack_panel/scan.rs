@@ -33,7 +33,7 @@ impl RackPanel {
         self.scan.as_ref().map(|_| self.scans)
     }
 
-    /// Stop waiting for the running scan; its worker processes end with their timeout.
+    /// Stop waiting for the running scan and drop its result.
     pub fn drop_scan(&mut self) {
         self.scan = None;
     }
