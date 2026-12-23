@@ -79,6 +79,11 @@ impl MtView {
 
     /// Open a session file (`.wcsession` or `.sesx`); missing media opens offline and is reported in `message`.
     pub fn open_session(&mut self, path: &std::path::Path) -> Result<usize, MtError> {
+        if self.recorder.is_some() {
+            let why = MtError("recording: stop it first (SREC stop) so the takes are placed, then open a session".into());
+            self.message = Some(why.to_string());
+            return Err(why);
+        }
         match Multitrack::open_from(path) {
             Ok((mt, offline)) => {
                 self.track_heights.clear();

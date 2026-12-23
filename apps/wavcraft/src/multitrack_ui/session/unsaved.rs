@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use wavcraft_core::multitrack::soundcraft_model::{ClipId, EditState, Session};
-use wavcraft_core::multitrack::{AudioType, ClipTempo, Multitrack};
+use wavcraft_core::multitrack::soundcraft_model::{ClipId, EditState, Session, Tool, ZoomState};
+use wavcraft_core::multitrack::{AudioType, ClipTempo, MtError, Multitrack};
 
 use super::super::state::MtView;
 use super::super::transport::{stop_recording, stop_result};
@@ -26,13 +26,25 @@ pub struct SavedMark {
     tempo_meta: BTreeMap<ClipId, ClipTempo>,
 }
 
-/// The parts of `mt` that count as changes: not the playhead, selection, tool or zoom (the edit
-/// state's `values`, which hold clip order and loop lengths, do count), and not the audio pool.
+/// The parts of `mt` that count as changes: all the session file holds but where the user is
+/// looking (playhead, selections, tool, zoom, keyboard focus), and not the audio pool. Grid,
+/// nudge, loop, link, ruler, counter, roll and the other settings count.
 fn mark(mt: &Multitrack) -> SavedMark {
     let mut session = mt.session.clone();
-    let mut edit = EditState::default();
-    edit.values = std::mem::take(&mut session.edit.values);
-    session.edit = edit;
+    let view = EditState {
+        tool: Tool::Smart,
+        selection: Default::default(),
+        selected_tracks: Vec::new(),
+        selected_clips: Vec::new(),
+        selected_sources: Vec::new(),
+        playhead: 0,
+        zoom: ZoomState::default(),
+        zoom_toggle: None,
+        keyboard_focus: String::new(),
+        timeline_selection: Default::default(),
+        ..session.edit
+    };
+    session.edit = view;
     session.pool = Default::default();
     let (clip_types, tempo_meta) = mt.snapshot_extras();
     SavedMark { session, clip_types, tempo_meta }
@@ -48,6 +60,16 @@ impl MtView {
     pub fn has_unsaved_changes(&self) -> bool {
         let Some(mt) = &self.mt else { return false };
         self.recorder.is_some() || self.saved_mark.as_deref().is_none_or(|s| *s != mark(mt))
+    }
+
+    /// Arm the first track and start a stand-in recording into `dir`.
+    #[cfg(test)]
+    pub(crate) fn record_stand_in(&mut self, dir: &Path) {
+        let mt = self.mt.as_mut().expect("a session");
+        let id = mt.session.tracks[0].id;
+        mt.arm_track(id, Some(1)).expect("an armed track");
+        let plans = mt.plan_takes(dir, 8);
+        self.recorder = Some(wavcraft_core::mtrecord::Recorder::start_fake(plans, 48_000, 0).expect("a recorder"));
     }
 
     /// The open session's name, for the prompt.
@@ -73,17 +95,23 @@ impl MtView {
         defer
     }
 
+    /// Stop a running recording and place its takes, before the session is saved or goes away.
+    pub fn stop_for_replace(&mut self) -> Result<(), MtError> {
+        match self.mt.as_mut() {
+            Some(mt) if self.recorder.is_some() => {
+                let (n, f) = stop_recording(&mut self.recorder, mt, &mut self.transport)?;
+                stop_result(n, &f).map(|_| ())
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// The prompt's Save: place a running take, then File › Save Session. `false` when the session
     /// was not saved (the file dialog was cancelled, or `message` says what failed).
     pub fn save_before_replace(&mut self) -> bool {
-        if let Some(mt) = self.mt.as_mut()
-            && self.recorder.is_some()
-        {
-            let stopped = stop_recording(&mut self.recorder, mt, &mut self.transport).and_then(|(n, f)| stop_result(n, &f));
-            if let Err(e) = stopped {
-                self.message = Some(e.to_string());
-                return false;
-            }
+        if let Err(e) = self.stop_for_replace() {
+            self.message = Some(e.to_string());
+            return false;
         }
         self.save_session_dialog(false)
     }
