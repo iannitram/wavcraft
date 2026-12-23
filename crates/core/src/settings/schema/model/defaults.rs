@@ -68,6 +68,7 @@ impl Default for Settings {
             ui_brightness: DEFAULT_BRIGHTNESS,
             large_controls: false,
             show_levels: true,
+            show_hud: true,
             colors: Colors::default(),
             spec_palette: SpecPalette::Ember,
             ui_contrast: DEFAULT_CONTRAST,

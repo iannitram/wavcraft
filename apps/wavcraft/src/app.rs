@@ -60,10 +60,14 @@ use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit
 
 mod autosave_status;
 mod check_fix;
+mod help_list;
+mod hud_place;
 mod open_guard;
 mod record_start;
+mod ruler_labels;
 mod session_prompt;
 mod spectral;
+mod status_bits;
 mod surface_tests;
 mod ui_driver;
 mod ui_verbs;
@@ -617,35 +621,16 @@ pub(crate) enum Tool {
 struct HudState {
     gain_db: f64,
     pinned: bool,
-    hidden: bool,
     only_for_selection: bool,
     drag_start_db: Option<f64>,
     last_drag_rect: Option<Rect>,
+    place: hud_place::HudPlacement,
 }
 
 /// The amplitude HUD's approximate size, used to place it on a fresh start.
 fn amplitude_hud_size() -> egui::Vec2 {
     let m = theme::metrics();
     egui::vec2(m.amplitude_hud_width, m.amplitude_hud_height)
-}
-
-/// Place a fresh amplitude HUD near the waveform's top-left, keeping its full rectangle inside
-/// the editor and clear of the toolbar where the layout permits.
-fn amplitude_hud_default_rect(editor: Rect, toolbar: Option<Rect>, size: egui::Vec2) -> Rect {
-    let margin = theme::metrics().amplitude_hud_inset;
-    let x_max = (editor.right() - size.x - margin).max(editor.left());
-    let y_max = (editor.bottom() - size.y - margin).max(editor.top());
-    let left = (editor.left() + margin).clamp(editor.left(), x_max);
-    let top = (editor.top() + margin).clamp(editor.top(), y_max);
-    let positions = [pos2(left, top), pos2(x_max, top), pos2(left, y_max), pos2(x_max, y_max)];
-    let min = positions
-        .into_iter()
-        .find(|min| {
-            let candidate = Rect::from_min_size(*min, size);
-            toolbar.is_none_or(|toolbar| !candidate.intersects(toolbar))
-        })
-        .unwrap_or(pos2(left, top));
-    Rect::from_min_size(min, size)
 }
 
 impl Tool {
@@ -780,11 +765,13 @@ pub struct WaveApp {
     /// Files still to open one after the other (Open with several files chosen, `OPEN_MANY`).
     open_queue: VecDeque<PathBuf>,
     /// The files of the queue that could not be opened, reported when the queue is empty.
-    open_failures: Vec<String>,
+    open_failures: Vec<(PathBuf, String)>,
     /// Open Append, while it runs.
     appending: Option<Appending>,
     inserting: Option<Inserting>,
     error: Option<String>,
+    /// The status bar's short form of a failed open: (the whole error it stands for, the short one).
+    error_short: Option<(String, String)>,
     /// A message that is not an error (the session folder was changed).
     notice: Option<String>,
     /// Where opened files' session stores go, and how that was chosen.
@@ -1269,6 +1256,7 @@ impl WaveApp {
             appending: None,
             inserting: None,
             error: sessions.warning.clone(),
+            error_short: None,
             notice: reset_note,
             time_format: settings.time_display,
             face: settings.face,
@@ -1326,7 +1314,7 @@ impl WaveApp {
             new_audio: None,
             close_all: false,
             save_all: None,
-            hud: HudState::default(),
+            hud: HudState { only_for_selection: true, ..HudState::default() },
             show_mixer: false,
             mixer: MixerModel::new(),
             snap_frames: true,
@@ -1700,6 +1688,12 @@ impl WaveApp {
         }
         self.save_profiles();
         outcome
+    }
+
+    /// View > Show HUD, and the HUD's own Hide: show or hide the amplitude HUD, and remember it.
+    fn set_show_hud(&mut self, on: bool) {
+        self.settings.show_hud = on;
+        self.persist_settings();
     }
 
     /// Show or hide the Levels strip, and keep the choice in the settings file.
@@ -2643,14 +2637,11 @@ impl WaveApp {
                     if ui.checkbox(&mut on, "Auto save recovery data every").changed() {
                         *action = Some(PrefAction::Set("autosave_enabled", on.to_string()));
                     }
-                    let mut minutes = self.settings.autosave_interval_secs as f64 / 60.0;
-                    let lo = *settings::INTERVAL_RANGE.start() as f64 / 60.0;
-                    let hi = *settings::INTERVAL_RANGE.end() as f64 / 60.0;
-                    let r = ui.add_enabled(on, egui::DragValue::new(&mut minutes).range(lo..=hi).speed(0.1).max_decimals(1));
-                    if r.changed() {
-                        *action = Some(PrefAction::Set("autosave_interval_secs", ((minutes * 60.0).round() as u64).to_string()));
+                    let mut seconds = self.settings.autosave_interval_secs;
+                    if ui.add_enabled(on, egui::DragValue::new(&mut seconds).range(settings::INTERVAL_RANGE)).changed() {
+                        *action = Some(PrefAction::Set("autosave_interval_secs", seconds.to_string()));
                     }
-                    ui.label("minutes");
+                    ui.label("seconds");
                 });
                 pref_group(ui, "Recovery Sessions", |ui| {
                     let mut days = self.settings.autosave_keep_days;
@@ -3163,7 +3154,7 @@ impl WaveApp {
                 }
             }
             Err(e) => {
-                self.open_failures.push(format!("{}: {e}", path.display()));
+                self.open_failures.push((path.clone(), e));
                 (self.wave_after_open, self.export_after_open) = (false, false);
             }
         }
@@ -3421,9 +3412,12 @@ impl WaveApp {
             self.open(path, ctx);
         } else if !self.open_failures.is_empty() {
             let failed = std::mem::take(&mut self.open_failures);
-            log::warn!(target: "wavcraft", "could not open: {}", failed.join("; "));
-            self.error =
-                Some(if failed.len() == 1 { failed.join("") } else { format!("{} files could not be opened: {}", failed.len(), failed.join("; ")) });
+            let full: Vec<String> = failed.iter().map(|(path, e)| format!("{}: {e}", path.display())).collect();
+            log::warn!(target: "wavcraft", "could not open: {}", full.join("; "));
+            let short: Vec<String> = failed.iter().map(|(path, e)| status_bits::short_failure(path, e)).collect();
+            let full = status_bits::failures(&full);
+            self.error_short = Some((full.clone(), status_bits::failures(&short)));
+            self.error = Some(full);
             self.notice = None;
         }
     }
@@ -13830,6 +13824,10 @@ impl WaveApp {
                     let _ = self.run_action(ActionId::TimeCustom, ui.ctx());
                 }
                 ui.checkbox(&mut self.show_metadata, menus::bar::METADATA_PANEL.label());
+                let mut hud = self.settings.show_hud;
+                if ui.checkbox(&mut hud, menus::bar::SHOW_HUD.label()).changed() {
+                    self.set_show_hud(hud);
+                }
                 ui.separator();
                 for (id, label) in [
                     (ActionId::ViewSyncSelection, menus::bar::SYNC_SELECTION.label()),
@@ -14022,12 +14020,14 @@ impl WaveApp {
                 ui.spinner();
                 let permille = o.progress.load(Ordering::Relaxed);
                 ui.label(tr_args("status.opening", &[&o.path.display().to_string(), &(permille / 10).to_string()]));
+                status_bits::job_progress(ui, u64::from(permille));
                 if ui.button("Cancel").on_hover_text("Stop opening: no document is added").clicked() {
                     cancel_open = true;
                 }
             } else if let Some(r) = &self.running {
                 ui.spinner();
                 ui.label(format!("{}… {}%", r.job.label(), r.job.permille() / 10));
+                status_bits::job_progress(ui, u64::from(r.job.permille()));
                 if ui.button("Cancel").clicked() {
                     cancel_job = true;
                 }
@@ -14054,9 +14054,11 @@ impl WaveApp {
             } else if let Some(i) = &self.inserting {
                 ui.spinner();
                 ui.label(format!("Inserting {}… {}%", i.path.display(), i.progress.load(Ordering::Relaxed) / 10));
+                status_bits::job_progress(ui, u64::from(i.progress.load(Ordering::Relaxed)));
             } else if let Some(s) = &self.saving {
                 ui.spinner();
                 ui.label(tr_args("status.saving", &[&s.path.display().to_string(), &(s.progress.load(Ordering::Relaxed) / 10).to_string()]));
+                status_bits::job_progress(ui, u64::from(s.progress.load(Ordering::Relaxed)));
                 if let Some(cancel) = &s.cancel
                     && ui.button("Cancel").on_hover_text("Stop saving: the file on disk stays as it was").clicked()
                 {
@@ -14065,20 +14067,23 @@ impl WaveApp {
             } else if let Some(b) = &self.batch_write {
                 ui.spinner();
                 ui.label(format!("{}… {}%", b.what, b.progress.load(Ordering::Relaxed) / 10));
+                status_bits::job_progress(ui, u64::from(b.progress.load(Ordering::Relaxed)));
             } else if let Some(a) = &self.appending {
                 ui.spinner();
                 ui.label(format!("Open Append: {} file(s)… {}%", a.paths, a.progress.load(Ordering::Relaxed) / 10));
+                status_bits::job_progress(ui, u64::from(a.progress.load(Ordering::Relaxed)));
                 if ui.button("Cancel").clicked() {
                     a.cancel.store(true, Ordering::Relaxed);
                 }
             } else if let Some(m) = &self.making {
                 ui.spinner();
                 ui.label(format!("{}… {}%", m.what, m.progress.load(Ordering::Relaxed) / 10));
+                status_bits::job_progress(ui, u64::from(m.progress.load(Ordering::Relaxed)));
             } else if self.rebuilding.is_some() {
                 ui.spinner();
                 ui.label(tr("status.updating"));
             } else if let Some(e) = &self.error {
-                ui.colored_label(theme::pal().cursor, e);
+                status_bits::error_line(ui, e, self.error_short.as_ref());
             } else if let Some(n) = &self.notice {
                 ui.label(n);
             } else if let Some(doc) = &self.doc {
@@ -14396,73 +14401,40 @@ impl WaveApp {
         {
             return;
         }
-        if !actions::hud_visible(self.hud.hidden, self.hud.only_for_selection, !self.selection.is_empty()) {
+        // Nothing to sit over while another panel is maximised.
+        if !self.editor_shows("waveform") && !self.editor_shows("spectral") {
             return;
         }
-        let mut default_pos = self.editor_screen_rect.map_or_else(
-            || ctx.content_rect().min + vec2(theme::metrics().amplitude_hud_inset, theme::metrics().amplitude_hud_inset),
-            |editor| amplitude_hud_default_rect(editor, self.toolbar_rect, amplitude_hud_size()).min,
-        );
-        if self.settings.layout_style == settings::LayoutStyle::Workbench {
-            default_pos.x += theme::metrics().amp_ruler_width + theme::metrics().space_m;
+        if !actions::hud_visible(!self.settings.show_hud, self.hud.only_for_selection, !self.selection.is_empty()) {
+            return;
         }
+        let default_pos = self.editor_screen_rect.map_or_else(
+            || ctx.content_rect().min + vec2(theme::metrics().amplitude_hud_inset, theme::metrics().amplitude_hud_inset),
+            |editor| hud_place::amplitude_hud_default_rect(editor, self.toolbar_rect, amplitude_hud_size()).min,
+        );
+        let follow = self.editor_screen_rect.and_then(|editor| self.hud.place.follow(editor, self.hud.pinned, default_pos));
         let mut apply_hud_gain: Option<f64> = None;
-        egui::Area::new(egui::Id::new("amplitude-hud"))
-            .default_pos(default_pos)
-            .movable(!self.hud.pinned && self.hud.drag_start_db.is_none())
-            .order(egui::Order::Foreground)
-            .show(ctx, |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    if self.settings.layout_style == settings::LayoutStyle::Workbench {
-                        ui.horizontal(|ui| {
-                            let drag = ui
-                                .add(
-                                    egui::Label::new(
-                                        egui::RichText::new(format!("{:+.1} dB", self.hud.gain_db)).monospace().color(theme::pal().accent),
-                                    )
+        // Just above the panels and under every window, so dialogs cover it (dialogs-03).
+        let id = egui::Id::new("amplitude-hud");
+        let order = egui::Order::Background;
+        ctx.set_sublayer(egui::LayerId::background(), egui::LayerId::new(order, id));
+        let mut area = egui::Area::new(id).default_pos(default_pos).movable(!self.hud.pinned && self.hud.drag_start_db.is_none()).order(order);
+        if let Some(pos) = follow {
+            area = area.current_pos(pos);
+        }
+        let shown = area.show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                if self.settings.layout_style == settings::LayoutStyle::Workbench {
+                    ui.horizontal(|ui| {
+                        let drag = ui
+                            .add(
+                                egui::Label::new(egui::RichText::new(format!("{:+.1} dB", self.hud.gain_db)).monospace().color(theme::pal().accent))
                                     .selectable(false)
                                     .sense(Sense::click_and_drag()),
-                                )
-                                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
-                                .on_hover_text("Drag left or right to adjust amplitude (double-click to reset)");
-                            self.hud.last_drag_rect = Some(drag.rect);
-                            if drag.drag_started() {
-                                self.hud.drag_start_db = Some(self.hud.gain_db);
-                            }
-                            if drag.dragged() {
-                                let delta_px = f64::from(drag.drag_delta().x) - f64::from(drag.drag_delta().y);
-                                self.hud.gain_db = actions::hud_drag_gain_db(self.hud.gain_db, delta_px);
-                            }
-                            if drag.drag_stopped() {
-                                self.hud.drag_start_db = None;
-                                if self.hud.gain_db.abs() >= 0.05 {
-                                    apply_hud_gain = Some(self.hud.gain_db);
-                                }
-                                self.hud.gain_db = 0.0;
-                            }
-                            if drag.double_clicked() {
-                                self.hud.gain_db = 0.0;
-                            }
-                            if ui.small_button(if self.hud.pinned { "Unpin" } else { "Pin" }).clicked() {
-                                self.hud.pinned = !self.hud.pinned;
-                            }
-                            if ui.small_button("x").on_hover_text("Hide gain pill").clicked() {
-                                self.hud.hidden = true;
-                            }
-                        });
-                    } else {
-                        ui.horizontal(|ui| {
-                            ui.label(format!("Gain {:.1} dB", self.hud.gain_db));
-                            if ui.button(if self.hud.pinned { "Unpin" } else { "Pin" }).clicked() {
-                                self.hud.pinned = !self.hud.pinned;
-                            }
-                            if ui.button("Hide").clicked() {
-                                self.hud.hidden = true;
-                            }
-                        });
-                        let drag = ui
-                            .add(egui::Label::new("Drag left/right or up/down to change").selectable(false).sense(Sense::click_and_drag()))
-                            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                            )
+                            .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+                            .on_hover_text("Drag left or right to adjust amplitude (double-click to reset)");
+                        self.hud.last_drag_rect = Some(drag.rect);
                         if drag.drag_started() {
                             self.hud.drag_start_db = Some(self.hud.gain_db);
                         }
@@ -14480,10 +14452,51 @@ impl WaveApp {
                         if drag.double_clicked() {
                             self.hud.gain_db = 0.0;
                         }
-                        ui.checkbox(&mut self.hud.only_for_selection, "Show only for selections");
+                        if ui.small_button(if self.hud.pinned { "Unpin" } else { "Pin" }).clicked() {
+                            self.hud.pinned = !self.hud.pinned;
+                        }
+                        if ui.small_button("x").on_hover_text("Hide gain pill").clicked() {
+                            self.set_show_hud(false);
+                        }
+                    });
+                    ui.checkbox(&mut self.hud.only_for_selection, "Show only for selections");
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("Gain {:.1} dB", self.hud.gain_db));
+                        if ui.button(if self.hud.pinned { "Unpin" } else { "Pin" }).clicked() {
+                            self.hud.pinned = !self.hud.pinned;
+                        }
+                        if ui.button("Hide").clicked() {
+                            self.set_show_hud(false);
+                        }
+                    });
+                    let drag = ui
+                        .add(egui::Label::new("Drag left/right or up/down to change").selectable(false).sense(Sense::click_and_drag()))
+                        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+                    if drag.drag_started() {
+                        self.hud.drag_start_db = Some(self.hud.gain_db);
                     }
-                });
+                    if drag.dragged() {
+                        let delta_px = f64::from(drag.drag_delta().x) - f64::from(drag.drag_delta().y);
+                        self.hud.gain_db = actions::hud_drag_gain_db(self.hud.gain_db, delta_px);
+                    }
+                    if drag.drag_stopped() {
+                        self.hud.drag_start_db = None;
+                        if self.hud.gain_db.abs() >= 0.05 {
+                            apply_hud_gain = Some(self.hud.gain_db);
+                        }
+                        self.hud.gain_db = 0.0;
+                    }
+                    if drag.double_clicked() {
+                        self.hud.gain_db = 0.0;
+                    }
+                    ui.checkbox(&mut self.hud.only_for_selection, "Show only for selections");
+                }
             });
+        });
+        if shown.response.dragged() {
+            self.hud.place.user_moved();
+        }
         if let Some(db) = apply_hud_gain
             && let Some(idx) = wavcraft_core::effects::all().iter().position(|e| e.id() == "gain")
             && let Ok(idx) = u16::try_from(idx)
@@ -14768,6 +14781,9 @@ impl WaveApp {
             let mut child =
                 ui.new_child(egui::UiBuilder::new().max_rect(full).layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)));
             let top_pad = (full.height() * 0.34).max(m.space_l);
+            // The canvas is black in Classic, where the chrome's text colours cannot be read.
+            child.visuals_mut().weak_text_color = Some(theme::pal().canvas_text);
+            child.visuals_mut().widgets.noninteractive.fg_stroke.color = theme::pal().canvas_text;
             child.vertical_centered(|ui| {
                 ui.add_space(top_pad);
                 ui.heading("Waveform Editor");
@@ -15298,9 +15314,10 @@ impl WaveApp {
         let (start, end) = (self.view.start, self.view.end(width));
         let ruler = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + theme::metrics().ruler_height));
         let body = Rect::from_min_max(pos2(rect.left(), ruler.bottom()), rect.max);
-        draw_ruler(&painter, ruler, &self.view, rate, self.time_format, &self.tempo);
-        if let Some(e) = &self.editor {
-            let shown = self.markers_ui.shown(e.history.current().markers(), frames as u64);
+        let shown = self.editor.as_ref().map(|e| self.markers_ui.shown(e.history.current().markers(), frames as u64));
+        let names = shown.as_ref().map(|m| ruler_labels::marker_name_spans(&painter, ruler, &self.view, m)).unwrap_or_default();
+        draw_ruler(&painter, ruler, &self.view, rate, self.time_format, &self.tempo, &names);
+        if let Some(shown) = shown {
             draw_markers(&painter, ruler, &self.view, &shown, &self.markers_ui.pick.ids);
             if response.hover_pos().is_some_and(|p| self.markers_ui.handle_at(&shown, &self.view, ruler, p).is_some()) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
@@ -15447,7 +15464,8 @@ impl WaveApp {
                 for ch in first..last {
                     // Multichannel files draw each channel in its palette colour in Standard Dark/Light
                     // (or layered view), while Charcoal/Classic keeps the unified emerald/green waveform look.
-                    let [br, bg, bb] = if channels > 1 && !uniform_wave { channel_color(ch) } else { [wave.r(), wave.g(), wave.b()] };
+                    let [br, bg, bb] =
+                        if channels > 1 && !uniform_wave { theme::wave_on(ground, channel_color(ch)) } else { [wave.r(), wave.g(), wave.b()] };
                     let lit = editing.covers_all(channels) || editing.contains(ch);
                     let wave_color = match (lit, layered) {
                         (true, true) => theme::rgba(br, bg, bb, 190),
@@ -15499,7 +15517,7 @@ impl WaveApp {
                     let on = editing.contains(ch);
                     let label = chnames.get(ch).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| (ch + 1).to_string());
                     let resp = ui.interact(button, ui.id().with(("channel-button", ch)), Sense::click());
-                    let [r, g, b] = if uniform_wave { [wave.r(), wave.g(), wave.b()] } else { channel_color(ch) };
+                    let [r, g, b] = if uniform_wave { [wave.r(), wave.g(), wave.b()] } else { theme::wave_on(ground, channel_color(ch)) };
                     painter.rect_filled(button, 3.0, if on { theme::rgb(r, g, b) } else { theme::pal().button_off });
                     painter.text(
                         button.center(),
@@ -16800,7 +16818,9 @@ fn draw_amp_ruler(painter: &egui::Painter, lane: Rect, scale: AmpScale, zoom: Am
     let (mid, half) = (lane.center().y, lane.height() * 0.5 - 2.0);
     let font = egui::FontId::monospace(theme::metrics().text_10);
     let ink = theme::pal().text_dim;
-    for tick in scale.ticks(zoom, half, 16.0) {
+    let ticks: Vec<_> = scale.ticks(zoom, half, 16.0).into_iter().collect();
+    let centre_labelled = ticks.iter().any(|t| t.amp == 0.0);
+    for tick in ticks {
         let offset = tick.amp * zoom.get() * half;
         for sign in [1.0_f32, -1.0] {
             if tick.amp == 0.0 && sign < 0.0 {
@@ -16816,14 +16836,16 @@ fn draw_amp_ruler(painter: &egui::Painter, lane: Rect, scale: AmpScale, zoom: Am
             } else {
                 egui::Align2::RIGHT_CENTER
             };
-            painter.text(pos2(lane.right() - 3.0, y), anchor, scale.label(sign * tick.amp), font.clone(), ink);
+            if ruler_labels::amp_label_fits(tick.amp, offset, font.size, centre_labelled) {
+                painter.text(pos2(lane.right() - 3.0, y), anchor, scale.label(sign * tick.amp), font.clone(), ink);
+            }
         }
     }
     painter.line_segment([pos2(lane.left() + 0.5, lane.top()), pos2(lane.left() + 0.5, lane.bottom())], Stroke::new(1.0, theme::pal().hairline));
 }
 
 /// Tick marks and times along the top, at a round step that leaves room for the labels.
-fn draw_ruler(painter: &egui::Painter, rect: Rect, view: &Viewport, rate: u32, fmt: TimeFormat, tempo: &Tempo) {
+fn draw_ruler(painter: &egui::Painter, rect: Rect, view: &Viewport, rate: u32, fmt: TimeFormat, tempo: &Tempo, names: &[egui::Rangef]) {
     let (ground, tick, text) = (theme::pal().ruler, theme::pal().text_faint, theme::pal().text_dim);
     painter.rect_filled(rect, 0.0, ground);
     let seconds_per_px = view.frames_per_px / f64::from(rate.max(1));
@@ -16855,13 +16877,11 @@ fn draw_ruler(painter: &egui::Painter, rect: Rect, view: &Viewport, rate: u32, f
             continue;
         }
         painter.line_segment([pos2(x, rect.bottom() - 6.0), pos2(x, rect.bottom())], Stroke::new(1.0, tick));
-        painter.text(
-            pos2(x + 3.0, rect.top() + 3.0),
-            egui::Align2::LEFT_TOP,
-            fmt.format_tick_with(t, rate, tempo),
-            egui::FontId::monospace(theme::metrics().text_small),
-            text,
-        );
+        let font = egui::FontId::monospace(theme::metrics().text_small);
+        let label = painter.layout_no_wrap(fmt.format_tick_with(t, rate, tempo), font, text);
+        if !ruler_labels::meets(names, egui::Rangef::new(x + 3.0, x + 3.0 + label.size().x)) {
+            painter.galley(pos2(x + 3.0, rect.top() + 3.0), label, text);
+        }
     }
 }
 
@@ -16935,7 +16955,7 @@ fn draw_markers(painter: &egui::Painter, rect: Rect, view: &Viewport, markers: &
             Stroke::NONE,
         ));
         painter.text(
-            pos2(x0 + 10.0, rect.bottom() - 3.0),
+            pos2(x0 + ruler_labels::MARKER_NAME_DX, rect.bottom() - 3.0),
             egui::Align2::LEFT_BOTTOM,
             &m.name,
             egui::FontId::proportional(theme::metrics().text_10),
@@ -17038,12 +17058,9 @@ fn shortcut_help_rows(mac: bool) -> Vec<(&'static str, &'static str, String)> {
     TABLE.iter().flat_map(|action| keymap.chords(Command::Action(action.id)).map(move |chord| (action.name, action.menu, chord.text(mac)))).collect()
 }
 
-/// Draw the Help list's rows, each label and key as its own text.
+/// Draw the Help list as a table, each label and each command's keys as their own text.
 fn shortcut_help_content(ui: &mut egui::Ui, mac: bool) {
-    for (_, label, key) in shortcut_help_rows(mac) {
-        ui.label(label);
-        ui.label(key);
-    }
+    help_list::table(ui, &shortcut_help_rows(mac));
 }
 
 /// "AIFF-C, little-endian (sowt)" for an AIFF save, else the format's name.
@@ -17808,7 +17825,7 @@ mod amplitude_hud_layout_tests {
     fn fresh_hud_rect_is_inside_editor_and_clear_of_toolbar() {
         let toolbar = Rect::from_min_max(pos2(0.0, 40.0), pos2(1280.0, 92.0));
         let editor = Rect::from_min_max(pos2(0.0, 124.0), pos2(1280.0, 680.0));
-        let hud = amplitude_hud_default_rect(editor, Some(toolbar), amplitude_hud_size());
+        let hud = hud_place::amplitude_hud_default_rect(editor, Some(toolbar), amplitude_hud_size());
 
         assert!(editor.contains_rect(hud));
         assert!(!hud.intersects(toolbar));
@@ -17968,3 +17985,14 @@ mod l5_5_find_tests;
 #[cfg(all(test, unix))]
 #[path = "app/clip_source_tests.rs"]
 mod clip_source_tests;
+
+#[cfg(test)]
+mod ux_dialog_tests;
+#[cfg(test)]
+mod ux_effect_tests;
+#[cfg(test)]
+mod ux_hud_tests;
+#[cfg(test)]
+mod ux_probe_tests;
+#[cfg(test)]
+mod ux_status_tests;
