@@ -1,6 +1,7 @@
 //! Before/After (K4.9): after a fix, `CHECK ab before|after` and the panel's toggle swap the player
 //! between the History step before the fix and the step it made, at the playhead. A Delete fix
-//! restarts at the range start instead, because the two steps differ in length there. It is for
+//! restarts at the range start instead, because the two steps differ in length there; a new play or
+//! jump goes back to "after", and a running playlist stops. It is for
 //! listening only: the document and History are never touched, and it ends (the player back on
 //! "after") on any edit, undo, Clear History, document switch or new scan.
 
@@ -52,6 +53,16 @@ impl WaveApp {
         }
     }
 
+    /// Before a new play or a jump, after a Delete fix: its frames are the fixed document's, so
+    /// "before", which is longer, gives the player back to "after".
+    pub(in crate::app) fn ab_leave_before_for_new_play(&mut self) {
+        let Some(ab) = self.ab.as_mut().filter(|ab| ab.on_before && ab.delete_at.is_some()) else { return };
+        ab.on_before = false;
+        let span = EditSpan::between(&ab.before, &ab.after);
+        let after = ab.after.as_ref().clone();
+        self.player.replace_audio(Some(after), &span);
+    }
+
     /// `CHECK ab before|after`: answers `OK source=<side>`, or `ERR ...` when there is no fix to
     /// compare or the fixed audio is not on the player yet.
     pub(in crate::app) fn check_ab(&mut self, side: &str) -> String {
@@ -71,7 +82,11 @@ impl WaveApp {
             let span = EditSpan::between(from, to);
             let to = to.as_ref().clone();
             match ab.delete_at {
-                Some(at) => self.player.replace_audio_at(to, &span, at),
+                Some(at) => {
+                    // The playlist's ranges are the fixed document's frames.
+                    self.playlist_ui.cancel();
+                    self.player.replace_audio_at(to, &span, at);
+                }
                 None => self.player.replace_audio(Some(to), &span),
             }
         }

@@ -15,12 +15,21 @@ fn a_bounded_play_stays_bounded_when_a_delete_fix_swap_moves_it() {
     let asked = RATE as usize * 3 / 4;
     assert!(asked < start);
     app.player.play(0, asked);
-    std::thread::sleep(Duration::from_millis(200));
+    // A quarter of the speed, so a stalled runner has 3 s, not 0.75 s, before the play ends.
+    app.player.set_speed(0.25);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.player.position() == 0 {
+        assert!(Instant::now() < deadline, "the play did not move");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert!(app.player.is_playing());
     assert_eq!(ask(&mut app, "CHECK ab before"), "OK source=before");
     let at = app.player.position();
     assert!(app.player.is_playing() && (start..start + asked).contains(&at), "{at}, range start {start}");
-    std::thread::sleep(Duration::from_millis(2000));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while app.player.is_playing() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     assert!(!app.player.is_playing(), "still playing at {}", app.player.position());
     assert!(app.player.position() <= start + asked, "played to {}", app.player.position());
 }
