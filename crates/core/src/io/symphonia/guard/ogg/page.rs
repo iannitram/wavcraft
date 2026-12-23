@@ -27,6 +27,7 @@ pub(super) struct Packets<'a> {
 impl<'a> Iterator for Packets<'a> {
     type Item = &'a [u8];
 
+    /// The next packet that ends on this page: `None` once only an unfinished one is left.
     fn next(&mut self) -> Option<&'a [u8]> {
         let end = self.lacing.iter().position(|&n| n < 255)?;
         let len = self.lacing.iter().take(end + 1).map(|&n| usize::from(n)).sum();

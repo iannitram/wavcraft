@@ -15,6 +15,7 @@ const MAX_BYTES: usize = 16 << 20;
 /// Colour and description by marker id.
 type Styles = HashMap<u64, (u8, String)>;
 
+/// The lines for the markers of `m` that have a colour or a description.
 fn encode(m: &Markers) -> String {
     let mut o = String::new();
     for k in m.iter().filter(|k| k.color != 0 || !k.description.is_empty()) {
