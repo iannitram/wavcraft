@@ -86,14 +86,14 @@ fn map_frame(frame: f64, span: &EditSpan) -> f64 {
 
 /// `plan` moved so a play can start at frame `at` of a `len` frame file: nothing before `at`
 /// bounds or skips it. A plan that ended at or before `at` covers `asked` frames (its length before
-/// the edit) from there, so that a bounded play stays bounded. It never ends past `len`.
+/// the edit) from there, forwards or (`rev`) backwards, so that a bounded play stays bounded. It
+/// never ends past `len`.
 fn reaching(mut plan: Plan, asked: f64, at: f64, len: f64, rev: bool) -> Plan {
     if plan.end <= at {
         plan.end = at + asked;
-        // Forwards, a loop must not wrap back to where the old window was.
-        if !rev {
-            plan.start = at;
-        }
+        // Backwards the play runs from `at` down; forwards a loop must not wrap back to where
+        // the old window was.
+        plan.start = if rev { (at - asked).max(0.0) } else { at };
     }
     plan.start = plan.start.min(at);
     plan.end = plan.end.min(len);
@@ -111,5 +111,22 @@ fn map_plan(plan: Plan, span: &EditSpan) -> Plan {
         skip_start: map_frame(plan.skip_start, span),
         skip_end: map_frame(plan.skip_end, span),
         ..plan
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_play_that_ended_before_the_restart_covers_as_much_as_it_asked_for() {
+        let old = Plan::new(100.0, 400.0);
+        for (at, rev, start, end) in [(5_000.0, false, 5_000.0, 5_300.0), (5_000.0, true, 4_700.0, 5_300.0), (200.0, true, 100.0, 400.0)] {
+            let got = reaching(old, 300.0, at, 10_000.0, rev);
+            assert_eq!((got.start, got.end), (start, end), "from {at}, reverse {rev}");
+        }
+        // A reverse play near the start of the file stops at the file's first frame.
+        let got = reaching(Plan::new(0.0, 100.0), 300.0, 200.0, 10_000.0, true);
+        assert_eq!((got.start, got.end), (0.0, 500.0));
     }
 }
