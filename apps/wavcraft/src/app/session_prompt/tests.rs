@@ -201,3 +201,21 @@ fn dont_save_stops_a_recording_before_another_session_opens() {
     assert!(app.error.is_none(), "{:?}", app.error);
     assert!(!app.mtv.has_unsaved_changes(), "and the other session is open and clean");
 }
+
+#[test]
+fn a_cancelled_save_dialog_keeps_the_error_already_shown() {
+    let scratch = Scratch::new("cancelled");
+    let mut app = a_window(&scratch);
+    app.mtv.ensure_session();
+    add_a_track(&mut app);
+    app.error = Some("the app's error".into());
+    app.mtv.message = Some("an old Multitrack message".into());
+    app.mtv.request_new_session();
+
+    // The session has no file yet, so Save asks for one, and a test's dialog is cancelled.
+    let ctx = app.ctx.clone();
+    app.answer_session_prompt(Answer::Save, &ctx);
+    assert_eq!(app.error.as_deref(), Some("the app's error"));
+    assert_eq!(app.mtv.message.as_deref(), Some("an old Multitrack message"));
+    assert!(app.mtv.replacing.is_none() && app.mtv.has_unsaved_changes(), "nothing was replaced");
+}

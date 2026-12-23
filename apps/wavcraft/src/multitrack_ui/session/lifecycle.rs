@@ -8,6 +8,18 @@ use wavcraft_core::{session_file, sesx};
 
 use super::super::state::{MAX_ROW_H, MIN_ROW_H, MtView, NewDialog};
 
+/// Show the save dialog; `None` when the user cancels it.
+#[cfg(not(test))]
+fn ask_save_path(dialog: rfd::FileDialog) -> Option<PathBuf> {
+    dialog.save_file()
+}
+
+/// Tests have nobody to answer a dialog: it is always cancelled.
+#[cfg(test)]
+fn ask_save_path(_: rfd::FileDialog) -> Option<PathBuf> {
+    None
+}
+
 impl MtView {
     /// Open the New Multitrack Session dialog (as Audition's: the name starts empty, OK waits for one,
     /// and the folder, rate, depth and mix start as last time).
@@ -42,7 +54,7 @@ impl MtView {
                 if let Some(dir) = mt.file.as_ref().and_then(|f| f.parent()) {
                     dlg = dlg.set_directory(dir);
                 }
-                match dlg.save_file() {
+                match ask_save_path(dlg) {
                     Some(p) => p,
                     None => return false,
                 }
