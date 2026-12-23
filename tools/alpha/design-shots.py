@@ -172,6 +172,7 @@ def open_surface(exe, work, display, scale, theme, row, files, shot):
         app.idle()
         app.settle()
         texts = [w for w in row["expect"] if not w.startswith("?")]
+        working = False  # a JOB step leaves it busy through every later step
         for i, step in enumerate(steps):
             # Text that shows before the step meant to bring it up proves nothing.
             if i == len(steps) - 1 and step.startswith("UI "):
@@ -201,7 +202,8 @@ def open_surface(exe, work, display, scale, theme, row, files, shot):
                 app.ok(f"UI size {WIDTH} {HEIGHT}")
             else:
                 app.ok(step)
-                if not step.startswith(("JOB ", "OPEN_PICK ")):  # these stay busy on purpose
+                working = working or step.startswith("JOB ")
+                if not working and not step.startswith("OPEN_PICK "):  # these stay busy on purpose
                     app.idle()
             app.settle()
         for want in row["expect"]:
