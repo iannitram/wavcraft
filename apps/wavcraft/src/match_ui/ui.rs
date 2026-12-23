@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use wavcraft_core::DocState;
-use wavcraft_core::match_loudness::{MATCH_TO, PRESETS};
+use wavcraft_core::match_loudness::{MATCH_TO, MatchTo, PRESETS};
 
 use crate::theme;
 
@@ -52,11 +52,15 @@ impl MatchUi {
                     }
                 });
                 ui.end_row();
+                // True Peak Amplitude aims at the peak only: neither loudness row does anything there.
+                let loudness = self.target.match_to != MatchTo::TruePeak;
                 ui.label("Target loudness");
-                changed |= ui.add(egui::DragValue::new(&mut self.target.lufs).range(-70.0..=0.0).speed(0.1).suffix(" LUFS")).changed();
+                let lufs = egui::DragValue::new(&mut self.target.lufs).range(-70.0..=0.0).speed(0.1).suffix(" LUFS");
+                changed |= ui.add_enabled(loudness, lufs).changed();
                 ui.end_row();
                 ui.label("Tolerance");
-                changed |= ui.add(egui::DragValue::new(&mut self.target.tolerance_lu).range(0.0..=5.0).speed(0.05).suffix(" LU")).changed();
+                let tolerance = egui::DragValue::new(&mut self.target.tolerance_lu).range(0.0..=5.0).speed(0.05).suffix(" LU");
+                changed |= ui.add_enabled(loudness, tolerance).changed();
                 ui.end_row();
                 ui.label("Maximum true peak");
                 changed |= ui.add(egui::DragValue::new(&mut self.target.max_true_peak_dbtp).range(-30.0..=0.0).speed(0.1).suffix(" dBTP")).changed();

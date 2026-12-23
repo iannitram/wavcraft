@@ -51,6 +51,8 @@ pub struct Palette {
     pub ok: Color32,
     /// A dimmer green for the spectral lane's minimum.
     pub ok_dim: Color32,
+    /// Text on an `ok` fill: a lit power button or LED.
+    pub on_ok: Color32,
     /// The accent: the navigator's view handle and selection strip, links and key outlines.
     pub accent: Color32,
     /// The fill of the navigator's view handle.

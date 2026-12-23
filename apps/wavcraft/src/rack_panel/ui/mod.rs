@@ -5,6 +5,7 @@ mod slot;
 use wavcraft_core::presets::RACK;
 use wavcraft_core::rack::GAIN_DB;
 
+use crate::confirm_delete::confirm_delete;
 use crate::theme;
 use crate::v1::{self, Feature};
 
@@ -17,7 +18,8 @@ impl RackPanel {
         // Top row: Presets selector & Save/Load/Delete.
         ui.horizontal_wrapped(|ui| {
             ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(theme::metrics().rack_preset_name_width).hint_text("preset"));
-            if ui.small_button("Save rack").on_hover_text("Save current rack as preset").clicked() {
+            let named = !self.name.trim().is_empty();
+            if ui.add_enabled(named, egui::Button::new("Save rack").small()).on_hover_text("Save current rack as preset").clicked() {
                 self.note = self.preset_cmd("save", RACK, &self.name.clone(), &mut None);
             }
             ui.menu_button("Load rack", |ui| {
@@ -39,12 +41,22 @@ impl RackPanel {
                 }
                 for n in names {
                     if ui.button(&n).clicked() {
-                        self.note = self.preset_cmd("delete", RACK, &n, &mut None);
+                        self.pending_delete = Some(n.clone());
                         ui.close();
                     }
                 }
             });
         });
+        self.confirm_delete_rack(ui.ctx());
+        // The reply stands by the preset row that asked for it; a failure in the alert colour.
+        if !self.note.is_empty() {
+            let (text, failed) = note_text(&self.note);
+            if failed {
+                ui.colored_label(theme::pal().alert, text);
+            } else {
+                ui.weak(text);
+            }
+        }
         ui.separator();
 
         // Numbered slot list with green power toggle LEDs.
@@ -71,7 +83,7 @@ impl RackPanel {
         ui.add_space(theme::metrics().space_s);
         ui.horizontal(|ui| {
             let pwr_fill = if self.config.power { theme::pal().ok } else { theme::pal().button_off };
-            let pwr_fg = if self.config.power { theme::pal().white } else { theme::pal().text_dim };
+            let pwr_fg = if self.config.power { theme::pal().on_ok } else { theme::pal().text_dim };
             if ui
                 .add(egui::Button::new(egui::RichText::new("Power").color(pwr_fg)).small().fill(pwr_fill))
                 .on_hover_text("Toggle Effects Rack master power")
@@ -100,14 +112,30 @@ impl RackPanel {
                 {
                     self.note = match self.start_scan() {
                         Ok(()) => "Scanning for VST3 plugins…".to_string(),
-                        Err(e) => e,
+                        Err(e) => format!("ERR {e}"),
                     };
                 }
                 ui.weak(if scanning { "scanning…".to_string() } else { format!("{} VST3", wavcraft_core::vst3::found().len()) });
             });
         }
-        if !self.note.is_empty() {
-            ui.weak(&self.note);
+    }
+
+    /// Ask before the rack named by Delete rack goes; there is no undo.
+    fn confirm_delete_rack(&mut self, ctx: &egui::Context) {
+        let Some(name) = self.pending_delete.clone() else { return };
+        let Some(delete) = confirm_delete(ctx, "dialog.delete_rack.body", &name) else { return };
+        if delete {
+            self.note = self.preset_cmd("delete", RACK, &name, &mut None);
         }
+        self.pending_delete = None;
+    }
+}
+
+/// A note as the panel shows it, without its control-channel `OK ` or `ERR ` word, and whether it
+/// is a failure.
+fn note_text(note: &str) -> (&str, bool) {
+    match note.strip_prefix("ERR ") {
+        Some(why) => (why, true),
+        None => (note.strip_prefix("OK ").unwrap_or(note), false),
     }
 }

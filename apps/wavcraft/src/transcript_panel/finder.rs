@@ -34,12 +34,21 @@ pub fn finder_rows(t: &Transcript) -> Vec<FinderRow> {
 
 /// The finder's state, kept by the window from frame to frame: the ticks and the Shorten Pauses To
 /// value.
-#[derive(Default)]
 pub struct Finder {
     /// One tick per row; [`super::show_finder`] resizes it to the row count.
     pub ticked: Vec<bool>,
     /// The Shorten Pauses To field, in milliseconds.
     pub shorten_ms: u64,
+}
+
+/// The pause Shorten Pauses To starts at, in milliseconds: never 0, which would cut every pause out.
+const DEFAULT_SHORTEN_MS: u64 = 500;
+
+impl Default for Finder {
+    /// No ticks, and half a second in the Shorten Pauses To field.
+    fn default() -> Self {
+        Self { ticked: Vec::new(), shorten_ms: DEFAULT_SHORTEN_MS }
+    }
 }
 
 /// What the finder asked for this frame.

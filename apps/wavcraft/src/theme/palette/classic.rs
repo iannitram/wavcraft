@@ -29,6 +29,7 @@ pub static CLASSIC: Palette = Palette {
     caution: Color32::from_rgb(220, 184, 0),
     ok: Color32::from_rgb(0, 216, 48),
     ok_dim: Color32::from_rgb(0, 112, 32),
+    on_ok: Color32::BLACK,
     accent: Color32::from_rgb(10, 36, 106),
     accent_fill: Color32::from_rgba_premultiplied(32, 96, 56, 90),
     range_fill: Color32::from_rgba_premultiplied(24, 80, 48, 80),

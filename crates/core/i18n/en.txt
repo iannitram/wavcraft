@@ -93,6 +93,27 @@ button.clear = Clear
 button.save = Save
 button.dont_save = Don't Save
 
+# Docked panels
+panel.open_first = Open a file first.
+dialog.delete = Delete
+dialog.delete_rack.body = Delete the rack "{0}"?
+dialog.delete_workspace.body = Delete the workspace "{0}"?
+button.delete = Delete
+transcript.finder = Fillers and Pauses
+transcript.shorten = Shorten
+rack.preset_name = preset name
+transport.record = ● Record
+metadata.file_information = File information
+metadata.xmp = XMP
+metadata.channel_names = Channel names
+metadata.not_applied = Changes not applied yet
+check.ready = Ready to publish
+check.not_ready = Not ready yet
+markers.add = Add
+markers.add_tip = Add a marker at the playhead ({0})
+markers.empty = No markers yet.
+markers.empty_key = Press {0} to add a marker.
+
 # History panel
 history.title = History
 history.no_file = No file open.

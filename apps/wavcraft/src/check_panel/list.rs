@@ -1,4 +1,5 @@
 use wavcraft_core::check;
+use wavcraft_core::i18n::tr;
 
 /// Width of the column at the right edge that holds a row's Fix button (K4.8). Every row reserves
 /// it, with or without a button, so the severity text sits in the same place on all rows.
@@ -136,7 +137,11 @@ pub(super) fn draw_rows(
 /// Draw the "Ready to publish" summary block at the bottom of the Findings panel (K5.3 + K5.4).
 pub fn summary_box(ui: &mut egui::Ui, summary: &check::summary::Summary) {
     ui.separator();
-    ui.strong("Ready to publish");
+    if summary.ready() {
+        ui.strong(tr("check.ready"));
+    } else {
+        ui.label(egui::RichText::new(tr("check.not_ready")).strong().color(crate::theme::pal().caution));
+    }
     for line in &summary.lines {
         ui.label(line);
     }

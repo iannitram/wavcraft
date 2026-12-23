@@ -18,6 +18,7 @@
 //!   (Remove All); `Shorten(u64)` with the field's milliseconds when the field is committed.
 
 mod cases;
+mod shorten;
 
 pub(super) use wavcraft_core::transcript::{Transcript, Word};
 

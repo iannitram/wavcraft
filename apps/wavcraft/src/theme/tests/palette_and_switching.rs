@@ -28,6 +28,7 @@ fn themed(p: &Palette) -> Vec<(&'static str, Color32)> {
         ("caution", p.caution),
         ("ok", p.ok),
         ("ok_dim", p.ok_dim),
+        ("on_ok", p.on_ok),
         ("accent", p.accent),
         ("accent_fill", p.accent_fill),
         ("range_fill", p.range_fill),
