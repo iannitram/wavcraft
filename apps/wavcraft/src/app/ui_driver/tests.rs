@@ -74,3 +74,34 @@ fn drawn_text_is_copied_only_while_a_ui_line_needs_it() {
     assert!(ask(&ctx, "find File", &mut chosen).contains("ask again"));
     assert!(ask(&ctx, "find File", &mut chosen).starts_with("OK"));
 }
+
+/// Send a `UI` line to the whole window and draw until it has been acted on.
+fn drive(app: &mut crate::app::WaveApp, line: &str) -> String {
+    let ctx = app.ctx.clone();
+    let answer = app.control_request(line, &ctx);
+    let mut frame = eframe::Frame::_new_kittest();
+    for _ in 0..8 {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0));
+        let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+        let mut output = ctx.run_ui(input, |ui| eframe::App::ui(app, ui, &mut frame));
+        output.textures_delta.clear();
+    }
+    answer
+}
+
+/// A build that offers Multitrack had two File > New submenus, the second hiding Audio File….
+#[test]
+fn file_new_is_one_submenu_with_every_new_entry() {
+    let dir = scratch("ui-file-new");
+    let mut app = window(&dir);
+    drive(&mut app, "UI state");
+    let opened = drive(&mut app, "UI click #0 File");
+    assert!(opened.starts_with("OK"), "{opened}");
+    let hovered = drive(&mut app, "UI hover New");
+    assert!(hovered.starts_with("OK"), "{hovered} {opened}");
+    for entry in ["Audio File…", "Multitrack Session…"] {
+        let answer = drive(&mut app, &format!("UI find {entry}"));
+        assert!(answer.starts_with("OK"), "{entry}: {answer}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -13522,6 +13522,10 @@ impl WaveApp {
                         self.new_audio = Some(NewAudio::default());
                         ui.close();
                     }
+                    if menus::bar::NEW_SESSION.offered_in(v1::RELEASE) && ui.button(menus::bar::NEW_SESSION.label()).clicked() {
+                        self.mtv.request_new_session();
+                        ui.close();
+                    }
                 });
                 let mac = cfg!(target_os = "macos");
                 let has_doc = self.editor.is_some() && self.saving.is_none();
@@ -13594,12 +13598,6 @@ impl WaveApp {
                     }
                 });
                 if menus::bar::NEW_SESSION.offered_in(v1::RELEASE) {
-                    ui.menu_button(menus::bar::NEW.label(), |ui| {
-                        if ui.button(menus::bar::NEW_SESSION.label()).clicked() {
-                            self.mtv.request_new_session();
-                            ui.close();
-                        }
-                    });
                     let has_session = self.mtv.mt.is_some();
                     if ui.add_enabled(has_session, egui::Button::new(menus::bar::SAVE_SESSION.label())).clicked() {
                         self.mtv.save_session_dialog(false);

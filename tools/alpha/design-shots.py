@@ -106,9 +106,16 @@ class App:
             raise Failed("token refused")
 
     def ask(self, line):
-        self.f.write(line + "\n")
-        self.f.flush()
-        return self.f.readline().strip()
+        """Send a control line. "ask again" means the screen was not looked at yet (nothing was
+        done), so it is asked again: it must never pass for "not on screen"."""
+        for _ in range(50):
+            self.f.write(line + "\n")
+            self.f.flush()
+            answer = self.f.readline().strip()
+            if not answer.endswith("ask again"):
+                return answer
+            time.sleep(0.1)
+        raise Failed(f"{line!r} was never answered: {answer[:160]!r}")
 
     def ok(self, line):
         answer = self.ask(line)
