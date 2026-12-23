@@ -122,12 +122,17 @@ impl MtView {
                         }
                         self.selected = mt.track_ids().first().copied();
                     }
+                    // The default tracks are nothing to lose.
+                    self.mark_saved();
                     match target {
                         Some(t) => {
                             self.last_new_folder = Some(folder.clone());
                             let saved = std::fs::create_dir_all(&folder)
                                 .map_err(|e| format!("cannot make {}: {e}", folder.display()))
                                 .and_then(|()| self.mt.as_mut().map_or(Ok(()), |mt| mt.save_to(&t).map(|_| ()).map_err(|e| e.0)));
+                            if saved.is_ok() {
+                                self.mark_saved();
+                            }
                             saved.err().map(|e| format!("the session is open but not saved: {e}"))
                         }
                         None => None,

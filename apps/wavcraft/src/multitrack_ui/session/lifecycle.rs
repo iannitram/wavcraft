@@ -24,9 +24,9 @@ impl MtView {
     }
 
     /// File › Save Session (`as_new` false: to the file it came from, asking only when it has none)
-    /// or Save Session As…; supports both `.wcsession` and `.sesx`.
-    pub fn save_session_dialog(&mut self, as_new: bool) {
-        let Some(mt) = &mut self.mt else { return };
+    /// or Save Session As…; supports `.wcsession` and `.sesx`. Returns whether it was written.
+    pub fn save_session_dialog(&mut self, as_new: bool) -> bool {
+        let Some(mt) = &mut self.mt else { return false };
         let target = match (&mt.file, as_new) {
             (Some(f), false) => f.clone(),
             _ => {
@@ -44,23 +44,35 @@ impl MtView {
                 }
                 match dlg.save_file() {
                     Some(p) => p,
-                    None => return,
+                    None => return false,
                 }
             }
         };
-        self.message = match mt.save_to(&target) {
-            Ok(_) => None,
-            Err(e) => Some(format!("Could not save the session: {e}")),
-        };
+        match mt.save_to(&target) {
+            Ok(_) => {
+                self.message = None;
+                self.mark_saved();
+                true
+            }
+            Err(e) => {
+                self.message = Some(format!("Could not save the session: {e}"));
+                false
+            }
+        }
     }
 
-    /// File › Open Session… (supports `.sesx` and `.wcsession`).
-    pub fn open_session_dialog(&mut self) -> Option<PathBuf> {
-        let p = rfd::FileDialog::new()
+    /// The File › Open Session… file dialog (supports `.sesx` and `.wcsession`).
+    pub fn pick_session_file() -> Option<PathBuf> {
+        rfd::FileDialog::new()
             .add_filter("Multitrack sessions", &[sesx::SESX_EXTENSION, session_file::EXTENSION])
             .add_filter("SESX session", &[sesx::SESX_EXTENSION])
             .add_filter("WavCraft session", &[session_file::EXTENSION])
-            .pick_file()?;
+            .pick_file()
+    }
+
+    /// Open Session… from the empty Multitrack Editor (no session to lose).
+    pub fn open_session_dialog(&mut self) -> Option<PathBuf> {
+        let p = Self::pick_session_file()?;
         self.open_session(&p).ok()?;
         Some(p)
     }
@@ -77,6 +89,7 @@ impl MtView {
                 }
                 let end_s = mt.end_seconds();
                 self.mt = Some(mt);
+                self.mark_saved();
                 self.session_gen = self.session_gen.wrapping_add(1);
                 self.transport.stop();
                 self.selected = None;
@@ -121,6 +134,7 @@ impl MtView {
         self.clip_drag = None;
         self.scroll_x = 0.0;
         self.show = true;
+        self.mark_saved();
         Ok(())
     }
 
@@ -141,5 +155,6 @@ impl MtView {
             }
             self.selected = mt.track_ids().first().copied();
         }
+        self.mark_saved();
     }
 }
