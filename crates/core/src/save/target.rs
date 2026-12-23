@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
-use super::acl;
+use super::{access, acl};
 
 /// The file a save of `target` replaces: `target` itself, or for a symbolic link the file at the
 /// end of its chain, so the link stays and the temporary file is made beside the real file. A
@@ -34,10 +34,11 @@ pub(super) fn resolve(target: &Path) -> io::Result<PathBuf> {
 /// Give `file`, about to be renamed over `real`, the permission bits and access list `real` has
 /// now (only the owner's bits when `owner_only`). A `real` that does not exist leaves `file` as it
 /// was made. When `real`'s group cannot be given to `file`, the bits are narrowed
-/// ([`without_group`]) and a list is not carried over.
+/// ([`without_group`]) and a list is not carried over. A file system that refuses the bits or the
+/// list fails the save only if the new file would be more readable ([`access::give`]).
 #[cfg(unix)]
 pub(super) fn keep_access(real: &Path, file: &File, owner_only: bool) -> io::Result<()> {
-    use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
+    use std::os::unix::fs::{MetadataExt, fchown};
     let old = match fs::metadata(real) {
         Ok(m) if m.is_file() => m,
         Ok(_) => return Ok(()), // no file whose bits could be kept
@@ -57,8 +58,8 @@ pub(super) fn keep_access(real: &Path, file: &File, owner_only: bool) -> io::Res
             mode &= 0o700; // the group bits were the list's mask, not what the group could do
         }
     }
-    acl::write(file, carried)?;
-    file.set_permissions(fs::Permissions::from_mode(mode))
+    let original = (same_group && list.is_none()).then_some(old.mode() & 0o777);
+    access::give(file, mode, carried, original)
 }
 
 /// Elsewhere the new file takes its folder's access list, as it always has.

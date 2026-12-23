@@ -25,6 +25,17 @@ pub(super) fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
+/// Whether `file` has an access list.
+#[cfg(target_os = "linux")]
+pub(super) fn present(file: &File) -> io::Result<bool> {
+    use rustix::io::Errno;
+    match rustix::fs::fgetxattr(file, NAME, &mut [0u8; 0][..]) {
+        Ok(_) => Ok(true),
+        Err(Errno::NODATA | Errno::OPNOTSUPP | Errno::NOSYS) => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Give `file` the access list `list`, or with `None` take away the one its folder gave it.
 #[cfg(target_os = "linux")]
 pub(super) fn write(file: &File, list: Option<&[u8]>) -> io::Result<()> {
@@ -42,6 +53,12 @@ pub(super) fn write(file: &File, list: Option<&[u8]>) -> io::Result<()> {
 #[cfg(not(target_os = "linux"))]
 pub(super) fn read(_path: &Path) -> io::Result<Option<Vec<u8>>> {
     Ok(None)
+}
+
+/// No list is looked for here.
+#[cfg(not(target_os = "linux"))]
+pub(super) fn present(_file: &File) -> io::Result<bool> {
+    Ok(false)
 }
 
 /// No list is written here.
