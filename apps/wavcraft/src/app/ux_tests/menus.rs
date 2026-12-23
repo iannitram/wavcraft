@@ -1,7 +1,14 @@
 //! What the File, Edit, View, Effects, Window and toolbar rows are.
 
+use wavcraft_core::shortcuts::Shortcut;
+
 use super::Win;
 use crate::app::{PrefPage, offered};
+
+/// How this system's menus write `chord` (a Mac shows signs in place of names).
+fn keys(chord: &str) -> String {
+    Shortcut::parse(chord).expect(chord).text(cfg!(target_os = "macos"))
+}
 
 /// menus-02: in a 1280 x 800 window Edit fits whole, and the wheel reaches the end of View.
 #[test]
@@ -67,7 +74,7 @@ fn close_and_the_synchronise_rows_are_listed_once() {
     assert!(win.shows(sync) && !win.shows(&format!("#1 {sync}")));
     assert!(!win.shows("Spectral Resolution Up") && !win.shows("Spectral Display: Fully Linear"));
     win.click("Frequency scale");
-    assert!(win.shows("Spectral Display: Fully Linear") && win.shows("Ctrl+Alt+*"));
+    assert!(win.shows("Spectral Display: Fully Linear") && win.shows(&keys("Ctrl+Alt+PageDown")));
 }
 
 /// menus-13: the clipboard, zero-crossing and marker rows are in submenus.
@@ -105,9 +112,9 @@ fn view_rows_with_a_state_show_it() {
 fn effects_and_snapping_rows_show_their_keys() {
     let mut win = Win::with_file("ux-keys-shown");
     win.click("#0 Effects");
-    assert!(win.shows("Alt+5"), "Match Loudness");
+    assert!(win.shows(&keys("Alt+5")), "Match Loudness");
     win.click("Noise Reduction / Restoration");
-    assert!(win.shows("Shift+P") && win.shows("Ctrl+Shift+P"));
+    assert!(win.shows(&keys("Shift+P")) && win.shows(&keys("Ctrl+Shift+P")));
     win.ask("UI key Escape");
     win.click("#0 Edit");
     win.click("Snapping");
