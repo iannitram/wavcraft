@@ -12,8 +12,9 @@
 //! 4. Time smoothing: the gain is blended with the previous frame's, against musical-noise
 //!    flutter.
 //!
-//! Steps 3 and 4 carry state from frame to frame; [`WARMUP`] frames before each chunk prime them.
-//! The run reads that context from its own snapshot of the document (see
+//! Steps 3 and 4 carry state from frame to frame. The run hands it from each chunk to the next,
+//! so the output does not depend on the block size; [`WARMUP`] frames prime it where a run
+//! starts. The run reads its context from its own snapshot of the document (see
 //! `docs/design/f29-stft-seam.md`).
 //! Audition's controls are a behaviour reference only: no code or presets from any other
 //! program.
@@ -33,7 +34,7 @@ const MARGIN: f32 = 3.5;
 /// The few bins that pass, and the decay and smoothing that spread them, would leave the measured
 /// reduction a hair under the asked one, so noise bins get this much more than `reduce_db`.
 const ALLOWANCE_DB: f32 = 0.25;
-/// Frames analysed before each chunk to prime the decay and smoothing state.
+/// Frames analysed before a run's first chunk to prime the decay and smoothing state.
 const WARMUP: usize = 16;
 const SIZES: [usize; 6] = [512, 1024, 2048, 4096, 8192, 16384];
 

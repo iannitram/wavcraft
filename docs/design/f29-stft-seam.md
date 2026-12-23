@@ -15,9 +15,11 @@ Smallest change: **no edit to `effects.rs`**. Noise Reduction implements `begin`
 - Per chunk the run reads its own context from that snapshot: `lead` frames before the chunk and
   `trail` after it, both `n + WARMUP * hop`, clipped to the file (frames past either end read as
   silence, as in #139). Then it calls the stateless `Stft::process` with the grid fixed at
-  `range.start`. A chunk's output depends only on audio within one FFT length (plus warm-up) of
-  it, so the result is the same however the range is cut. #139's `context_frames` hook did the
-  same read inside `apply`; here the effect does it, so only this effect pays for it.
+  `range.start`. #139's `context_frames` hook did the same read inside `apply`; here the effect
+  does it, so only this effect pays for it.
+- The spectral decay and time smoothing are recursive, and at a high decay they remember far more
+  than `WARMUP` frames. The run therefore hands its per-bin gains from each chunk to the next, so
+  the result is the same however the range is cut. The warm-up only primes a run's first chunk.
 - Why not carry the overlap tail between chunks in the run (true streaming)? It would add `n`
   frames of latency, and the seam is length-preserving per chunk. The context read costs about
   2x the reads for a 64 K-frame chunk at the default size, which is acceptable for an alpha.

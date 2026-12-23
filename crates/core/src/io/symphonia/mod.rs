@@ -1,6 +1,7 @@
 //! Everything else: symphonia, set up as `soundcraft-audio-io` sets it up.
 
 mod codec;
+mod count;
 mod decode;
 mod guard;
 mod source;
@@ -18,6 +19,7 @@ use crate::doc::SourceFormat;
 use crate::store::Store;
 
 pub(crate) use codec::{format_from_codec, sample_format_of, sym_err};
+pub(crate) use count::counted_frames;
 use decode::decode_symphonia;
 pub(crate) use guard::check_container;
 use source::CountingFile;
