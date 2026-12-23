@@ -1,6 +1,6 @@
 //! MCP over newline-delimited JSON-RPC 2.0: one message per line in, at most one reply line out.
 //!
-//! [`handle`] answers `initialize` and `tools/list`. A notification (a message with no `id`)
+//! [`handle`] answers `initialize`, `ping`, `tools/list` and `tools/call`. A notification (a message with no `id`)
 //! gets no reply. A line that is not JSON gets `-32700` with a null id; an unknown method gets
 //! `-32601`. Every reply echoes the request's id (number, string or null). Replies carry no
 //! trailing newline: the caller writes one after each.
@@ -25,8 +25,9 @@ pub(super) const INVALID_PARAMS: i64 = -32602;
 
 /// The protocol versions this server speaks, newest first. `initialize` echoes the client's
 /// version when it is listed here, and otherwise answers with the newest one, as the MCP
-/// lifecycle rules ask.
-const SUPPORTED_PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+/// lifecycle rules ask. 2025-03-26 is left out: it requires JSON-RPC batches, which this server
+/// does not read.
+const SUPPORTED_PROTOCOL_VERSIONS: [&str; 2] = ["2025-06-18", "2024-11-05"];
 
 /// Answer one line of MCP traffic. `None` means there is nothing to send back (a blank line or
 /// a notification).
