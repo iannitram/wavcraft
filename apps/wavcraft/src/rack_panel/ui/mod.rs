@@ -5,7 +5,6 @@ mod slot;
 use wavcraft_core::presets::RACK;
 use wavcraft_core::rack::GAIN_DB;
 
-use crate::confirm_delete::confirm_delete;
 use crate::theme;
 use crate::v1::{self, Feature};
 
@@ -41,13 +40,12 @@ impl RackPanel {
                 }
                 for n in names {
                     if ui.button(&n).clicked() {
-                        self.pending_delete = Some(n.clone());
+                        self.delete_asked = Some(n.clone());
                         ui.close();
                     }
                 }
             });
         });
-        self.confirm_delete_rack(ui.ctx());
         // The reply stands by the preset row that asked for it; a failure in the alert colour.
         if !self.note.is_empty() {
             let (text, failed) = note_text(&self.note);
@@ -120,14 +118,9 @@ impl RackPanel {
         }
     }
 
-    /// Ask before the rack named by Delete rack goes; there is no undo.
-    fn confirm_delete_rack(&mut self, ctx: &egui::Context) {
-        let Some(name) = self.pending_delete.clone() else { return };
-        let Some(delete) = confirm_delete(ctx, "dialog.delete_rack.body", &name) else { return };
-        if delete {
-            self.note = self.preset_cmd("delete", RACK, &name, &mut None);
-        }
-        self.pending_delete = None;
+    /// Delete the saved rack `name`, once the window's question is answered.
+    pub(crate) fn delete_rack(&mut self, name: &str) {
+        self.note = self.preset_cmd("delete", RACK, name, &mut None);
     }
 }
 

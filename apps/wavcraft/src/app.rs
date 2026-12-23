@@ -1,7 +1,7 @@
 //! The window: menu, the editor (time ruler, waveform, spectral display) and the status bar.
 
 use crate::check_panel::CheckRun;
-use crate::confirm_delete::confirm_delete;
+use crate::confirm_delete::{Doomed, confirm_delete};
 use crate::empty_run::empty_run;
 use crate::float_size::float_size;
 use crate::meta_labels;
@@ -757,8 +757,8 @@ pub struct WaveApp {
     workspaces: Workspaces,
     /// The name being typed in Window › Workspace › Save as New Workspace.
     workspace_name: String,
-    /// The workspace Delete Workspace is asking about.
-    pending_delete_workspace: Option<String>,
+    /// The saved rack or workspace a Delete command is asking about.
+    pending_delete: Option<Doomed>,
     /// Window › Frequency Analysis.
     freq: FreqPanel,
     spectrum: Option<SpectrumCache>,
@@ -1256,7 +1256,7 @@ impl WaveApp {
             }),
             workspaces: Workspaces::new(settings_path.as_deref().and_then(|p| p.parent()).map(|d| d.join("workspaces")), &settings.workspace),
             workspace_name: String::new(),
-            pending_delete_workspace: None,
+            pending_delete: None,
             freq: FreqPanel::default(),
             spectrum: None,
             freq_drag: None,
@@ -5946,7 +5946,7 @@ impl WaveApp {
             }
             for name in others {
                 if ui.button(&name).clicked() {
-                    self.pending_delete_workspace = Some(name);
+                    self.pending_delete = Some(Doomed::Workspace(name));
                     done = true;
                     ui.close();
                 }
@@ -5960,14 +5960,27 @@ impl WaveApp {
         }
     }
 
-    /// Ask before the workspace named by Delete Workspace goes; there is no undo.
-    fn delete_workspace_prompt(&mut self, ctx: &egui::Context) {
-        let Some(name) = self.pending_delete_workspace.clone() else { return };
-        let Some(delete) = confirm_delete(ctx, "dialog.delete_workspace.body", &name) else { return };
-        if delete && let Err(e) = self.workspace_command(&format!("delete {name}")) {
-            self.error = Some(e);
+    /// Ask before the saved rack or workspace last named by a Delete command goes. It is drawn
+    /// from the window, so the question stays in sight whichever panel is shown.
+    fn delete_prompt(&mut self, ctx: &egui::Context) {
+        if let Some(name) = self.rack.delete_asked.take() {
+            self.pending_delete = Some(Doomed::Rack(name));
         }
-        self.pending_delete_workspace = None;
+        let (body, name) = match &self.pending_delete {
+            Some(Doomed::Rack(name)) => ("dialog.delete_rack.body", name),
+            Some(Doomed::Workspace(name)) => ("dialog.delete_workspace.body", name),
+            None => return,
+        };
+        let Some(delete) = confirm_delete(ctx, body, name) else { return };
+        match self.pending_delete.take().filter(|_| delete) {
+            Some(Doomed::Rack(name)) => self.rack.delete_rack(&name),
+            Some(Doomed::Workspace(name)) => {
+                if let Err(e) = self.workspace_command(&format!("delete {name}")) {
+                    self.error = Some(e);
+                }
+            }
+            None => {}
+        }
     }
 
     /// Float a panel, or with `group` every tab of its zone, near the top left of the main window.
@@ -16362,7 +16375,7 @@ impl eframe::App for WaveApp {
         self.mix_paste_dialog(&ctx);
         self.custom_fps_dialog(&ctx);
         self.clear_history_prompt(&ctx);
-        self.delete_workspace_prompt(&ctx);
+        self.delete_prompt(&ctx);
         self.reset_prefs_prompt(&ctx);
         self.about_window(&ctx);
         self.shortcut_help_window(&ctx);

@@ -1,6 +1,7 @@
 //! Saved racks, presets and workspaces: names are asked for, and deleting asks first.
 
 use super::*;
+use crate::confirm_delete::Doomed;
 
 const SIZE: (f32, f32) = (600.0, 700.0);
 
@@ -9,23 +10,44 @@ fn saved(app: &WaveApp, kind: &str) -> Vec<String> {
     app.rack.preset_store().and_then(|p| p.list(kind).ok()).unwrap_or_default()
 }
 
+/// The rack panel with the window's delete question over it.
+fn rack_and_question(app: &mut WaveApp, ui: &mut egui::Ui) {
+    app.panel_body("rack", ui);
+    app.delete_prompt(ui.ctx());
+}
+
+/// The window's delete question alone, as it is drawn with another panel in front.
+fn question(app: &mut WaveApp, ui: &mut egui::Ui) {
+    app.delete_prompt(ui.ctx());
+}
+
+/// Save a rack `Demo` and name it in Delete rack.
+fn ask_to_delete_rack(app: &mut WaveApp) {
+    assert_eq!(app.rack.preset("save rack Demo", &mut None), "OK saved rack \"Demo\"");
+    let mut body = rack_and_question;
+    let runs = draw(app, SIZE, &mut body);
+    click(app, SIZE, at(&runs, "Delete rack"), &mut body);
+    let runs = draw(app, SIZE, &mut body);
+    click(app, SIZE, at(&runs, "Demo"), &mut body);
+}
+
+/// The centre of the question's button reading `answer`, the last such text drawn.
+fn answer(runs: &[Run], answer: &str) -> egui::Pos2 {
+    runs.iter().rev().find(|r| r.text == answer).expect("the answer").rect.center()
+}
+
 #[test]
 fn deleting_a_saved_rack_asks_first() {
     let dir = scratch("delete-rack");
     let mut app = window(&dir);
-    assert_eq!(app.rack.preset("save rack Demo", &mut None), "OK saved rack \"Demo\"");
-    let mut body = panel("rack");
-    for (answer, left) in [("Cancel", 1), ("Delete", 0)] {
-        let runs = draw(&mut app, SIZE, &mut body);
-        click(&mut app, SIZE, at(&runs, "Delete rack"), &mut body);
-        let runs = draw(&mut app, SIZE, &mut body);
-        click(&mut app, SIZE, at(&runs, "Demo"), &mut body);
+    let mut body = rack_and_question;
+    for (choice, left) in [("Cancel", 1), ("Delete", 0)] {
+        ask_to_delete_rack(&mut app);
         let runs = draw(&mut app, SIZE, &mut body);
         assert!(runs.iter().any(|r| r.text == "Delete the rack \"Demo\"?"), "no question");
         assert_eq!(saved(&app, "rack"), ["Demo"], "nothing is deleted before the answer");
-        let button = runs.iter().rev().find(|r| r.text == answer).expect("the answer").rect.center();
-        click(&mut app, SIZE, button, &mut body);
-        assert_eq!(saved(&app, "rack").len(), left, "after {answer}");
+        click(&mut app, SIZE, answer(&runs, choice), &mut body);
+        assert_eq!(saved(&app, "rack").len(), left, "after {choice}");
     }
 }
 
@@ -35,14 +57,46 @@ fn deleting_a_workspace_asks_first() {
     let mut app = window(&dir);
     app.workspace_command("save Demo").expect("saved");
     app.workspace_command("switch Default").expect("switched");
-    app.pending_delete_workspace = Some("Demo".to_string());
-    let mut body = |app: &mut WaveApp, ui: &mut egui::Ui| app.delete_workspace_prompt(ui.ctx());
+    app.pending_delete = Some(Doomed::Workspace("Demo".to_string()));
+    let mut body = question;
     let runs = draw(&mut app, SIZE, &mut body);
     assert!(app.workspaces.names().iter().any(|n| n == "Demo"), "still there while asking");
-    let button = runs.iter().rev().find(|r| r.text == "Delete").expect("Delete").rect.center();
-    click(&mut app, SIZE, button, &mut body);
+    click(&mut app, SIZE, answer(&runs, "Delete"), &mut body);
     assert!(!app.workspaces.names().iter().any(|n| n == "Demo"));
-    assert_eq!(app.pending_delete_workspace, None);
+    assert_eq!(app.pending_delete, None);
+}
+
+#[test]
+fn one_click_never_answers_two_delete_questions() {
+    let dir = scratch("two-questions");
+    let mut app = window(&dir);
+    app.workspace_command("save Demo").expect("saved");
+    app.workspace_command("switch Default").expect("switched");
+    ask_to_delete_rack(&mut app);
+    app.pending_delete = Some(Doomed::Workspace("Demo".to_string()));
+    let mut body = question;
+    let runs = draw(&mut app, SIZE, &mut body);
+    assert_eq!(runs.iter().filter(|r| r.text == "Cancel").count(), 1, "one question at a time");
+    assert!(runs.iter().any(|r| r.text == "Delete the workspace \"Demo\"?"), "the later request is the one asked");
+    click(&mut app, SIZE, answer(&runs, "Delete"), &mut body);
+    let runs = draw(&mut app, SIZE, &mut body);
+    assert!(!runs.iter().any(|r| r.text == "Cancel"), "the dropped question does not come back");
+    assert!(!app.workspaces.names().iter().any(|n| n == "Demo"));
+    assert_eq!(saved(&app, "rack"), ["Demo"], "the rack was not confirmed, so it stays");
+}
+
+#[test]
+fn a_delete_question_stays_in_sight_without_its_panel_and_escape_cancels_it() {
+    let dir = scratch("question-escape");
+    let mut app = window(&dir);
+    ask_to_delete_rack(&mut app);
+    let mut body = question;
+    let runs = draw(&mut app, SIZE, &mut body);
+    assert!(runs.iter().any(|r| r.text == "Delete the rack \"Demo\"?"), "gone with its panel");
+    let escape = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+    frame(&mut app, SIZE, vec![escape], &mut body);
+    assert_eq!(app.pending_delete, None);
+    assert_eq!(saved(&app, "rack"), ["Demo"]);
 }
 
 #[test]
