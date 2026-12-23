@@ -61,6 +61,21 @@ impl MtView {
         self.mt.as_ref().map(|mt| Box::new(mark(mt)))
     }
 
+    /// Remember that the prompt was answered, for a window close, for the session as it is now.
+    pub(crate) fn keep_close_answer(&mut self) {
+        self.close_answer = self.current_mark();
+    }
+
+    /// Drop the remembered answer.
+    pub(crate) fn forget_close_answer(&mut self) {
+        self.close_answer = None;
+    }
+
+    /// Whether the remembered answer is about the session as it is now, with no new recording.
+    pub(crate) fn close_answer_holds(&self) -> bool {
+        self.recorder.is_none() && self.close_answer.is_some() && self.close_answer == self.current_mark()
+    }
+
     /// The New Multitrack Session dialog's OK: the dialog is not modal, so a change made behind it
     /// is asked about before the session is replaced. Whether OK must wait (the prompt is then up).
     pub(in crate::multitrack_ui) fn defer_create(&mut self) -> bool {
