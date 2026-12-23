@@ -1,6 +1,7 @@
 use std::io;
 use std::path::Path;
 
+use crate::capped_read::read_capped;
 use crate::settings::Settings;
 
 use super::format::{Bundle, MAX_BUNDLE_BYTES, SETTINGS_FILE, is_bundle_name};
@@ -22,7 +23,9 @@ pub fn read_checked(path: &Path) -> Result<Bundle, String> {
     if meta.len() > MAX_BUNDLE_BYTES as u64 {
         return Err("the file is too large to be a settings file".into());
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
+    // The size above is only what the file system reports (a device reports none), so the read
+    // itself stops at the largest bundle there can be.
+    let bytes = read_capped(path, MAX_BUNDLE_BYTES as u64).map_err(|e| format!("could not read {}: {e}", path.display()))?;
     let text = String::from_utf8(bytes).map_err(|_| "the file is not text, so it is not a settings file".to_string())?;
     Bundle::parse(&text)
 }
