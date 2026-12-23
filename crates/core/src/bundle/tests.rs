@@ -93,6 +93,14 @@ fn a_file_that_is_not_text_or_is_huge_is_refused() {
     assert!(read_checked(&a.join("missing")).is_err());
 }
 
+/// A device reports a size of 0 and never ends: only a capped read stops.
+#[cfg(unix)]
+#[test]
+fn a_path_that_hides_its_size_is_read_no_further_than_the_limit() {
+    let refused = read_checked(std::path::Path::new("/dev/zero")).map(|_| ());
+    assert!(refused.as_ref().is_err_and(|e| e.contains("larger than")), "{refused:?}");
+}
+
 #[test]
 fn reset_puts_preferences_aside_and_leaves_workspaces() {
     let a = scratch("reset");
