@@ -85,8 +85,13 @@ fn the_comparison_ends_on_an_undo_an_edit_a_new_scan_or_another_document() {
     assert_eq!(ask(&mut app, "CHECK ab before"), none);
     assert_eq!(ask(&mut app, "CHECK ab sideways"), "ERR CHECK ab before|after");
 
-    for (name, end) in [("ab-undo", "ACTION edit.undo"), ("ab-scan", "CHECK run"), ("ab-new", "ACTION file.new_audio"), ("ab-job", "JOB testslow 20")]
-    {
+    for (name, end) in [
+        ("ab-undo", "ACTION edit.undo"),
+        ("ab-clear", "HISTORY_CLEAR"),
+        ("ab-scan", "CHECK run"),
+        ("ab-new", "ACTION file.new_audio"),
+        ("ab-job", "JOB testslow 20"),
+    ] {
         let mut app = dc_fixed(name);
         let fixed_peak = heard_peak(&mut app);
         assert_eq!(ask(&mut app, "CHECK ab before"), "OK source=before");
@@ -95,6 +100,9 @@ fn the_comparison_ends_on_an_undo_an_edit_a_new_scan_or_another_document() {
             app.sync_ab();
         } else {
             assert!(ask(&mut app, end).starts_with("OK"), "{name}");
+        }
+        if end == "HISTORY_CLEAR" {
+            app.sync_ab(); // the next frame
         }
         assert!(app.ab.is_none(), "{name}: still comparing");
         if end == "CHECK run" {

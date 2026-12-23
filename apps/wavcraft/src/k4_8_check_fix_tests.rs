@@ -13,6 +13,8 @@ use super::*;
 
 #[path = "k4_8_check_fix_tests/before_after.rs"]
 mod before_after;
+#[path = "k4_8_check_fix_tests/bounded_swap.rs"]
+mod bounded_swap;
 #[path = "k4_8_check_fix_tests/core_fixes.rs"]
 mod core_fixes;
 #[path = "k4_8_check_fix_tests/guards_and_cancel.rs"]
