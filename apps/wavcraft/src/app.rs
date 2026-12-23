@@ -9354,11 +9354,11 @@ impl WaveApp {
             return Err("save the open document first: opening the clip source replaces it".into());
         }
         let (source, name, wav) = self.mtv.clip_source_wav(track, i).map_err(|e| e.0)?;
-        let dir = std::env::temp_dir().join(format!("wavcraft-clip-source-{}-{}", std::process::id(), self.doc_id));
-        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make a folder for the source: {e}"))?;
-        let stem: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let dir = wavcraft_core::save::create_private_dir(&std::env::temp_dir(), "wavcraft-clip-source")
+            .map_err(|e| format!("cannot make a folder for the source: {e}"))?;
+        let stem: String = name.chars().take(100).map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
         let path = dir.join(format!("{}.wav", stem.trim()));
-        if let Err(e) = std::fs::write(&path, wav) {
+        if let Err(e) = wavcraft_core::save::write_file_atomic(&path, &wav, true) {
             let _ = std::fs::remove_dir_all(&dir);
             return Err(format!("cannot write the source: {e}"));
         }
@@ -17937,3 +17937,7 @@ mod s5_6_recovery_roots_tests;
 #[cfg(test)]
 #[path = "l5_5_find_tests.rs"]
 mod l5_5_find_tests;
+
+#[cfg(test)]
+#[path = "app/clip_source_tests.rs"]
+mod clip_source_tests;
