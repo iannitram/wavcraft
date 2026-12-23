@@ -85,6 +85,19 @@ fn the_equalizer_s_handle_labels_read_in_every_set() {
     theme::set_theme(theme::ThemeSet::Dark);
 }
 
+#[test]
+fn the_equalizer_s_lit_band_buttons_read_in_every_set() {
+    for set in [theme::ThemeSet::Dark, theme::ThemeSet::Light, theme::ThemeSet::Charcoal, theme::ThemeSet::Classic] {
+        theme::set_theme(set);
+        let (.., drawn) = open("parametric_eq");
+        // The band's button is the lowest "3": the plot's handle and the matrix head are above.
+        let button = drawn.iter().filter(|(t, ..)| t == "3").max_by(|a, b| a.1.top().total_cmp(&b.1.top())).expect("band 3");
+        let ratio = theme::contrast_ratio(button.2, theme::pal().well);
+        assert!(ratio >= 3.0, "{set:?}: {ratio:.2}:1");
+    }
+    theme::set_theme(theme::ThemeSet::Dark);
+}
+
 /// The fills of every rectangle wider than a meter.
 fn wide_fills(shape: &egui::Shape, out: &mut Vec<Color32>) {
     match shape {

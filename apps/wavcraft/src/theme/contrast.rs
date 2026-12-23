@@ -21,6 +21,12 @@ pub fn contrast_ratio(a: Color32, b: Color32) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
+/// `preferred` where it stands 3:1 against `ground`, else `otherwise`: an accent or text colour
+/// made for light chrome, drawn on a dark well (Classic).
+pub fn ink_on(ground: Color32, preferred: Color32, otherwise: Color32) -> Color32 {
+    if contrast_ratio(preferred, ground) >= GRAPHIC { preferred } else { otherwise }
+}
+
 /// The channel colour `rgb` as drawn on `ground`: unchanged on a dark ground, darkened on a
 /// light one until it stands 3:1 against it.
 pub fn wave_on(ground: Color32, rgb: [u8; 3]) -> [u8; 3] {

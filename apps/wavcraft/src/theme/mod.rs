@@ -22,6 +22,7 @@ mod tests;
 
 #[allow(unused_imports)]
 pub use contrast::contrast_ratio;
+pub use contrast::ink_on;
 pub use contrast::wave_on;
 pub use fonts::install_system_fallback_fonts;
 #[allow(unused_imports)]
