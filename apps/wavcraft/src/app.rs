@@ -59,6 +59,7 @@ use wavcraft_core::transport::{self, Follow, Mode, Scrub as DragTracker, Transpo
 use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit};
 
 mod check_fix;
+mod record_start;
 mod spectral;
 use wavcraft_core::workspaces::{self, Snapshot, Workspaces};
 use wavcraft_core::{
@@ -6216,7 +6217,7 @@ impl WaveApp {
     }
 
     fn begin_recording(&mut self, fmt: wavcraft_core::record::RecFormat, max_secs: Option<u64>) -> Result<PathBuf, String> {
-        self.halt_play();
+        self.silence_for_take();
         self.player.set_muted(true);
         self.rec.monitor_default = self.settings.monitor_input;
         self.rec.input_device = self.settings.input_device.clone();
@@ -6284,7 +6285,7 @@ impl WaveApp {
         let pref_frames = rec_edit::offset_frames(self.offset_ms(), base.sample_rate());
         let limit = plan.limit_frames_with_offset(pref_frames).map(Max::Frames);
         let from = sel.start.saturating_sub(preroll_ms * u64::from(base.sample_rate()) / 1000);
-        self.halt_play();
+        self.silence_for_take();
         self.player.set_muted(!punch);
         self.rec.monitor_default = self.settings.monitor_input;
         self.rec.input_device = self.settings.input_device.clone();
@@ -8778,6 +8779,9 @@ impl WaveApp {
     fn start_preview(&mut self) -> Result<usize, String> {
         let Some(dialog) = self.effect_dialog.as_ref().filter(|d| d.generator) else { return Err("no generator dialog is open".to_string()) };
         let Some(doc) = self.doc.as_ref() else { return Err("no file is open".to_string()) };
+        if self.rec.is_active() {
+            return Err("stop recording to preview".to_string());
+        }
         let g = wavcraft_core::generate::all()[usize::from(dialog.index)];
         wavcraft_core::generate::validate(g, &dialog.values)?;
         let rate = doc.sample_rate();

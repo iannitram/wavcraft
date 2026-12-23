@@ -2,6 +2,10 @@
 
 use soundcraft_dsp::Plugin;
 
+/// The longest block the plugin is prepared for: an offline run's chunk, and far above a live
+/// rack block.
+const BLOCK: usize = 65_536;
+
 /// A SoundCraft plugin over slices (it wants one `Vec<f32>` per channel).
 pub(super) struct Hosted {
     plugin: Box<dyn Plugin>,
@@ -12,11 +16,14 @@ impl Hosted {
     /// Instantiate and configure a `soundcraft-dsp` plugin with pre-sized channel scratch buffers.
     pub(super) fn new(id: &str, rate: u32, channels: usize, settings: &[(&str, f64)]) -> Option<Hosted> {
         let mut plugin = soundcraft_dsp::create(id)?;
-        plugin.prepare(rate as f32, 65_536, channels);
+        plugin.prepare(rate as f32, BLOCK, channels);
         for (k, v) in settings {
             plugin.set_param(k, *v as f32);
         }
-        Some(Hosted { plugin, bufs: vec![Vec::new(); channels] })
+        // Reserved here, so `run` does not allocate on the audio thread. One by one: `vec![_; n]`
+        // clones, and a clone of an empty vector has no capacity.
+        let bufs = (0..channels).map(|_| Vec::with_capacity(BLOCK)).collect();
+        Some(Hosted { plugin, bufs })
     }
 
     /// Copy channel slices into the plugin's owned buffers, run it in place, and copy results back.
