@@ -1,6 +1,9 @@
 //! B041: Match Volume (gain from a selection's integrated loudness to a reference's), on synthetic
 //! data. A 1 kHz stereo sine reads its peak level in LUFS (see `loudness.rs`), so gains are known.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

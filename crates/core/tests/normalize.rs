@@ -3,6 +3,9 @@
 //! default); a selection measured on its own; masked channels neither measured nor changed.
 //! Every input has a known peak (one spike over a quieter tone), so every expected value is fixed.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 

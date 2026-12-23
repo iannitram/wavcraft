@@ -1,5 +1,8 @@
 //! f121: the CD layout. CUE times to the frame, ISRC checks, total time, and the exported WAV.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;

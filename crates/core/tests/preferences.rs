@@ -1,6 +1,9 @@
 //! f20: the preferences kept in the settings file (crossfades, devices), `get`/`set` by key, and
 //! resetting the file aside.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::time::Duration;
 

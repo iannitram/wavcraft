@@ -1,6 +1,9 @@
 //! L1.1 and L1.2 (#1057): the word-timed transcript, its JSON form, and the sidecar file saved
 //! beside the audio.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 
 use wavcraft_core::markers::Shift;

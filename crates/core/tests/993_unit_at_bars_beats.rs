@@ -1,6 +1,9 @@
 //! #993: dragging a digit group of a Bars and Beats time steps one bar, one beat or one tick at the
 //! document's tempo (`TimeFormat::unit_at_with`), and `unit_at` is that with the default tempo.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::tempo::Tempo;
 use wavcraft_core::view::TimeFormat;
 

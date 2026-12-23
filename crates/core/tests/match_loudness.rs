@@ -1,6 +1,9 @@
 //! f33: Match Loudness on synthetic audio, judged by the loudness meter (f26) on the edited
 //! document: loudness within 0.5 LU of the target, true peak under the ceiling.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

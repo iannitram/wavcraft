@@ -1,6 +1,9 @@
 //! DeReverb (B074): the tail between bursts of sound drops, the bursts barely change, amount 0
 //! is a pass-through, and the result does not depend on how the range was cut into chunks.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 

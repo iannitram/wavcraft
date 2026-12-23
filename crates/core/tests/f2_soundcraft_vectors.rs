@@ -3,6 +3,9 @@
 //! must match within 1e-6. High-Pass is compared in filters.rs. Gate, compressor and limiter are
 //! the project's own code (Q11), checked by dynamics.rs, so they have no SoundCraft vectors here.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

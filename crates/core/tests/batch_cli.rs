@@ -1,5 +1,8 @@
 //! C239-a: the batch command-line parser. Pure functions over argument lists; no file is touched.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "batch_cli/errors.rs"]
 mod errors;
 #[path = "batch_cli/parsing.rs"]

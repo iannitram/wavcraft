@@ -1,5 +1,8 @@
 //! Dynamics (B029): gate/expander, compressor and limiter in one stateful effect.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "dynamics/chunking_and_edges.rs"]
 mod chunking_and_edges;
 #[path = "dynamics/curve_and_gain.rs"]

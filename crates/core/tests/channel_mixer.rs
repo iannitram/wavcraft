@@ -1,6 +1,9 @@
 //! Channel Mixer (B027): identity, swap, sum, invert, mono pass-through, parsing, a
 //! selection, and one undo.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::Editor;

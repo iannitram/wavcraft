@@ -1,5 +1,8 @@
 //! Dither and noise shaping (roadmap A163): measured on spectra and correlations.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;

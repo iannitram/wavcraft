@@ -2,6 +2,9 @@
 //! full (with an injected free-space function, so no real disk is filled), and a disk that fills
 //! up part way through.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "space/refusal.rs"]
 mod refusal;
 

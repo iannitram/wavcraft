@@ -1,6 +1,9 @@
 //! B002 and the one-shot effects (Reverse, Amplify, Normalize, Fade In, Fade Out) through the
 //! action table, on documents longer than one 64 K-frame chunk so the streaming path is used.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::{ActionId, Editor, by_name};

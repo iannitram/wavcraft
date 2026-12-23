@@ -1,5 +1,8 @@
 //! a283: the Multitrack and Multitrack Clips preferences kept in the settings file.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 
 use wavcraft_core::settings::multitrack::MultitrackPrefs;

@@ -1,5 +1,8 @@
 //! B111: the pitch preset table for the Pitch Shifter.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::TAU;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;

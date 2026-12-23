@@ -1,6 +1,9 @@
 //! DeHummer (B073): mains hum and harmonics are cut, other tones stay, the filter state runs
 //! across chunk joins, and the whole thing is one undo step.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

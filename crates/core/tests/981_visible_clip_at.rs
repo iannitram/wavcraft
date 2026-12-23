@@ -1,6 +1,9 @@
 //! #981: a lane click may only pick a clip the type filter shows. The hit test is
 //! `Multitrack::visible_clip_at`, and the Multitrack view must use it.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use soundcraft_model::{BitDepthSetting, ClipId, TrackId};
 use wavcraft_core::multitrack::{AudioType, ModelBuffer, Multitrack};
 

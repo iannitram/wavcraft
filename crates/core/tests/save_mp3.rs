@@ -2,6 +2,9 @@
 //! through the craft-mp3 encoder, atomically, refusing what MP3 cannot hold before any file is made;
 //! and its size is estimated at constant bit rate (`estimate_mp3_size`; `estimate_size` uses 192 kbps).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 

@@ -13,6 +13,9 @@
 //! The MD5 is a hand-written implementation so the tests pull in no new dev-dependency; it is
 //! first checked against the known RFC 1321 vectors.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 

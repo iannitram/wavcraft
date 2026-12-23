@@ -23,6 +23,11 @@ const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 pub(super) const INVALID_PARAMS: i64 = -32602;
 
+/// The protocol versions this server speaks, newest first. `initialize` echoes the client's
+/// version when it is listed here, and otherwise answers with the newest one, as the MCP
+/// lifecycle rules ask.
+const SUPPORTED_PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
 /// Answer one line of MCP traffic. `None` means there is nothing to send back (a blank line or
 /// a notification).
 pub fn handle(line: &str, backend: &mut impl Backend) -> Option<String> {
@@ -48,20 +53,27 @@ pub fn handle(line: &str, backend: &mut impl Backend) -> Option<String> {
     let params = obj.get("params").unwrap_or(&Value::Null);
     Some(match method {
         "initialize" => match params.get("protocolVersion").and_then(Value::as_str) {
-            Some(version) => result_reply(
+            Some(requested) => result_reply(
                 id,
                 json!({
-                    "protocolVersion": version,
+                    "protocolVersion": negotiate_version(requested),
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "wavcraft", "version": env!("CARGO_PKG_VERSION") },
                 }),
             ),
             None => error_reply(id, INVALID_PARAMS, "initialize needs protocolVersion"),
         },
+        "ping" => result_reply(id, json!({})),
         "tools/list" => result_reply(id, json!({ "tools": tools() })),
         "tools/call" => call(id, params, backend),
         _ => error_reply(id, METHOD_NOT_FOUND, "Method not found"),
     })
+}
+
+/// The version `initialize` answers with: the client's own when this server supports it,
+/// otherwise the newest version this server supports.
+fn negotiate_version(requested: &str) -> &'static str {
+    SUPPORTED_PROTOCOL_VERSIONS.iter().copied().find(|v| *v == requested).unwrap_or(SUPPORTED_PROTOCOL_VERSIONS[0])
 }
 
 pub(super) fn result_reply(id: Value, result: Value) -> String {

@@ -1,5 +1,8 @@
 //! Empty-range crop/delete/cut regression (W1), zero-write silence, and file-end fade shortening.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::collections::HashSet;
 
 use wavcraft_core::doc::DocState;

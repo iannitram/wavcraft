@@ -8,6 +8,9 @@
 //! 16-bit steps and [`doc_from`] stores them as `I16` blocks, so every edit cuts and splices
 //! integer blocks. New audio (effects, crossfades, mixes) is `F32`.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::doc::edit::{Clip, Crossfades};

@@ -1,6 +1,9 @@
 //! Whole-process fault tests covering non-Unicode arguments, full stderr, FIFOs, and concurrent
 //! log roll-over.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
