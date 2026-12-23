@@ -8,6 +8,7 @@
 //! from which a far view takes a few milliseconds. It builds them before the file's first
 //! picture: that picture shows the whole file, so it would run the same FFTs anyway.
 
+mod overviews;
 #[cfg(test)]
 mod unit_tests;
 mod worker;

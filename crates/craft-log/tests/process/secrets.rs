@@ -1,6 +1,9 @@
 //! Whole-process checks that secret arguments, URL credentials, and secret environment switch
 //! values never reach the log file or standard error.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use super::{me, temp_dir};
 
 /// A secret argument (`--token <value>`, `--token=<value>`): its value is never written, in the

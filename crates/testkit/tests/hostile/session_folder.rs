@@ -1,5 +1,8 @@
 //! Session-folder vs unreadable-file error attribution tests (W8a).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::Path;
 
 use wavcraft_core::doc::DocState;

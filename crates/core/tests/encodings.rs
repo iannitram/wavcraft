@@ -1,6 +1,9 @@
 //! Task 04b acceptance tests 3, 4 and 6: 16- and 24-bit integer blocks beside f32 ones in the
 //! same packs, their edge values, cold and warm reads, byte counts and pack deletion.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

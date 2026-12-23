@@ -1,6 +1,9 @@
 //! #922: `Settings::to_text` writes its newlines as `\n` escapes, never as real line breaks inside
 //! string literals (a CRLF checkout would otherwise change the text), and its output is unchanged.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::settings::Settings;
 
 const SETTINGS_SOURCE: &str = include_str!("../src/settings/io/serialize.rs");

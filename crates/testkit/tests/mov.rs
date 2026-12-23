@@ -1,6 +1,9 @@
 //! Feature f99: the audio track of MOV, MP4 and M4A files (no video), through symphonia's
 //! isomp4 demuxer. The files are made with ffmpeg; a test skips itself when it is absent.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::AtomicBool;

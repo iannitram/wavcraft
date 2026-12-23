@@ -2,6 +2,9 @@
 //! in the registry and action table, 0.01 dB accuracy at 100 points, selection and channel
 //! masking, undo/repeat, and seamless streaming across 64 K-frame blocks.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 

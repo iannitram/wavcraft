@@ -1,0 +1,95 @@
+//! Metadata, marker colours and descriptions, and the transcript come back from the journal.
+
+use std::sync::Arc;
+
+use wavcraft_core::autosave::{Snapshot, recover, write_journal};
+use wavcraft_core::store::Store;
+use wavcraft_core::transcript::{Transcript, Word};
+use wavcraft_core::{History, Markers};
+
+use super::{TempDir, doc, opts};
+
+/// `n` one-word-per-20-frames words starting at frame 0.
+pub(super) fn words(n: u64) -> Vec<Word> {
+    (0..n).map(|i| Word { text: format!("w{i} \"caf\u{e9}\"\n%"), start: i * 20, end: i * 20 + 10 }).collect()
+}
+
+/// A history whose steps edit metadata, marker style and the transcript, each on its own.
+pub(super) fn kept_history(s: &Store) -> History {
+    let mut h = History::new(doc(s, 20_000, 3_000), u64::MAX);
+    let mut meta = h.current().source().meta.clone();
+    meta.set("description", "a take, \"one\"\nsecond line").unwrap();
+    meta.set("originator", "").unwrap();
+    meta.set("time_reference", "48000").unwrap();
+    meta.set("INFO.INAM", "A title").unwrap();
+    meta.set("xmp_title", "Episode <1> & more").unwrap();
+    let state = h.current().with_metadata(meta);
+    h.push_metadata("Edit Metadata", state);
+    let m = Markers::new().with_added(100..100, Some("a")).and_then(|m| m.with_added(500..900, Some("b"))).unwrap();
+    h.push_markers("Add Marker", Arc::new(m.clone()));
+    let mut list = m.as_slice().to_vec();
+    list[0].color = 3;
+    list[1].description = "why this matters\n100% \u{e9}".to_string();
+    h.push_markers("Marker Colour", Arc::new(Markers::from_raw(list, m.next_id())));
+    h.push_transcript("Transcribe", Arc::new(Transcript::new(48_000, words(50))));
+    let mut cut = words(50);
+    cut.drain(10..13);
+    for w in &mut cut[10..] {
+        w.start -= 60;
+        w.end -= 60;
+    }
+    h.push_transcript("Delete Words", Arc::new(Transcript::new(48_000, cut)));
+    h.push_transcript("Remove Transcript", None);
+    h.go_to(4);
+    h
+}
+
+#[test]
+fn metadata_marker_style_and_transcript_come_back_on_every_step() {
+    let t = TempDir::new("kept");
+    let s = Store::create_session(Some(&t.0), opts(1 << 20)).unwrap();
+    let h = kept_history(&s);
+    write_journal(&s, &Snapshot::of(&h)).unwrap();
+    let dir = s.dir().to_path_buf();
+    let want: Vec<_> = h
+        .steps()
+        .iter()
+        .map(|st| (st.state().source().meta.clone(), st.state().markers().as_ref().clone(), st.state().transcript().cloned()))
+        .collect();
+    drop(h);
+    drop(s);
+    let rec = recover(&dir, opts(1 << 20)).unwrap();
+    for (i, ((_, st), (meta, markers, transcript))) in rec.steps.iter().zip(&want).enumerate() {
+        assert_eq!(&st.source().meta, meta, "metadata of step {i}");
+        assert_eq!(st.markers().as_ref(), markers, "markers of step {i}");
+        assert_eq!(st.transcript(), transcript.as_ref(), "transcript of step {i}");
+    }
+    assert_eq!(rec.steps.len(), want.len());
+    assert!(rec.extras.iter().all(Vec::is_empty), "the journal's own records are not handed to the app");
+    assert!(rec.incomplete.is_empty(), "{:?}", rec.incomplete);
+    // What was recovered journals and recovers the same again.
+    let store = rec.store.clone();
+    let history = rec.into_history(u64::MAX).unwrap();
+    write_journal(&store, &Snapshot::of(&history)).unwrap();
+}
+
+#[test]
+fn an_edit_of_a_long_transcript_adds_little_to_the_journal() {
+    let t = TempDir::new("longtranscript");
+    let s = Store::create_session(Some(&t.0), opts(1 << 20)).unwrap();
+    let mut h = History::new(doc(&s, 20_000, 3_000), u64::MAX);
+    h.push_transcript("Transcribe", Arc::new(Transcript::new(48_000, words(20_000))));
+    let one = write_journal(&s, &Snapshot::of(&h)).unwrap();
+    for i in 1..=20 {
+        let mut w = h.current().transcript().unwrap().words.clone();
+        w.remove(i * 100);
+        for x in &mut w[i * 100..] {
+            x.start -= 20;
+            x.end -= 20;
+        }
+        h.push_transcript("Delete Word", Arc::new(Transcript::new(48_000, w)));
+    }
+    let many = write_journal(&s, &Snapshot::of(&h)).unwrap();
+    assert!(one > 100_000, "the transcript is in the journal: {one}");
+    assert!(many < one + 20 * 1_000, "each edit writes only what changed: {one} then {many}");
+}

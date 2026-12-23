@@ -4,8 +4,8 @@ use super::super::params::SpectrogramParams;
 use super::{BLOCK_HOPS, Overview};
 
 impl Overview {
-    /// Freshness and levels are exposed together; levels of stale blocks must not be
-    /// used as analysis of the current samples.
+    /// Freshness and levels are exposed together; levels of blocks that are not fresh (stale, or
+    /// provisional after [`Overview::follow`]) must not be used as analysis of the current samples.
     pub fn blocks(&self) -> impl Iterator<Item = (bool, &[u8])> {
         self.fresh.iter().enumerate().map(move |(b, &fresh)| (fresh, self.block(b).unwrap_or_default()))
     }
@@ -27,7 +27,7 @@ impl Overview {
         let first = from.saturating_add(per - 1).div_euclid(per).max(0);
         let last = to.div_euclid(per);
         let held = usize::try_from(first).ok().zip(usize::try_from(last).ok()).filter(|(first, last)| first < last);
-        if held.is_some_and(|(first, last)| self.fresh.get(first..last).is_none_or(|blocks| blocks.iter().any(|fresh| !fresh))) {
+        if held.is_some_and(|(first, last)| last > self.fresh.len() || (first..last).any(|b| !self.fresh[b] && !self.near[b])) {
             return from..from;
         }
         let Some((held_first, held_last)) = held else { return from..from };

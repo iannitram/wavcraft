@@ -33,8 +33,11 @@ fn every_named_kind_has_one_fix() {
     assert_eq!(fix.map(|f| f.operation), Some(Operation::Delete));
 
     let hum = finding(Kind::MainsHum, Some(1), 0, 480_000, 60.0);
-    assert_eq!(operation_of(&hum), effect("noise_reduction", Vec::new()));
-    assert_eq!(suggest(&hum).map(|f| f.channels), Some(0b10));
+    assert_eq!(
+        operation_of(&hum),
+        effect("dehummer", vec![("frequency", 60.0), ("harmonics", 5.0), ("q", 30.0), ("depth_db", -40.0), ("skip_low", 0.0)])
+    );
+    assert_eq!(suggest(&hum).map(|f| (f.label, f.channels)), Some(("DeHummer", 0b10)));
 
     let plosive = finding(Kind::Plosive, Some(0), 48_000, 96_000, -20.0);
     assert_eq!(operation_of(&plosive), effect("high_pass", vec![("cutoff", 120.0), ("slope", 1.0)]));

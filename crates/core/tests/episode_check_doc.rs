@@ -1,6 +1,9 @@
 //! K1.3: Episode Check on a document read from its store (`check::scan_doc`) gives the same
 //! report as the scan of the same samples held in slices.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 

@@ -4,6 +4,9 @@
 //! the editing side adds (length, trimming, control characters, empty, Unicode) and prove that
 //! a session file written before notes existed still loads.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::multitrack::notes::{NOTES_MAX_CHARS, TITLE_MAX_CHARS, clean_notes, clean_title};
 use wavcraft_core::multitrack::soundcraft_model::{self, BitDepthSetting, Session};
 use wavcraft_core::multitrack::{MtError, Multitrack};

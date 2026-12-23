@@ -1,5 +1,8 @@
 //! Effects Rack "Apply with tail" (B019): the rack rings out past the selection end.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 

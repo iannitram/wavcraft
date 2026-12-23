@@ -1,6 +1,9 @@
 //! The STFT engine, noise prints and Noise Reduction (f29, B011 / A337 / B067).
 //! The noise print is session-wide, so the tests that touch it hold `LOCK`.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 

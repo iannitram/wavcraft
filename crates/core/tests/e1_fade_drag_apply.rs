@@ -1,6 +1,9 @@
 //! Core checks for v1 E1.2 (issue #27): a fade handle drag, turned into a range by `drag_fade`,
 //! applies the fade as one undo step.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::{ActionId, Editor};

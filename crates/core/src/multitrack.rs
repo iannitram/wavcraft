@@ -28,8 +28,8 @@ mod tracks;
 mod types;
 mod video;
 
-pub use media::{MAX_IMPORT_FILE_BYTES, MAX_IMPORT_SAMPLES, fit_channels};
-pub(crate) use media::{read_audio_file, resample_model_buffer};
+pub use media::{MAX_IMPORT_FILE_BYTES, MAX_IMPORT_SAMPLES, MAX_SESSION_MEDIA_SAMPLES, fit_channels};
+pub(crate) use media::{MediaBudget, read_audio_file, resample_model_buffer};
 pub use soundcraft_model;
 pub use types::{AudioType, BPM_RANGE, ClipProps, ClipTempo, MtError, SourceChange, TRACK_FORMATS, bit_depth_from_bits, bits_of, parse_track_format};
 use types::{clean_name, err};

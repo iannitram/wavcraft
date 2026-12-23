@@ -1,6 +1,9 @@
 //! f26: loudness measurement against values the standards fix (BS.1770 / EBU Tech 3342 behaviour,
 //! worked out in `loudness.rs`'s header), on synthetic data.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

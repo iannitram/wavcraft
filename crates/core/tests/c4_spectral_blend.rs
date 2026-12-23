@@ -1,5 +1,8 @@
 //! C4.1: blend_in_band adds back only the masked part of what a process changed.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::Selection;
 use wavcraft_core::stft::{Stft, blend_in_band};
 use wavcraft_core::view::{Band, DEFAULT_FEATHER_HZ, DEFAULT_FEATHER_MS, SpectralSelection};

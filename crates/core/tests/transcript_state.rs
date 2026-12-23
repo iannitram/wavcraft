@@ -1,6 +1,9 @@
 //! L1.3 (#1057): the transcript is part of a document state, so undo and redo carry it.
 //! L3.3a (#1059): an edit that moves audio moves the words with it, as it moves the markers.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 

@@ -8,6 +8,9 @@
 //! under 1 s. The store's block cache is a fixed budget the open document already holds, so it is
 //! filled before the baseline is taken; what is measured is what the scan adds.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};

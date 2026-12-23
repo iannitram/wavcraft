@@ -7,15 +7,17 @@
 //! memory.
 //!
 //! **The user's files are not touched.** Inputs are only read. An output is never written over
-//! an existing file unless [`Job::overwrite`] is on (default off), and never over one of the
-//! job's own inputs even then unless that same option is on; a save goes through a temporary
-//! file and a rename, so a failure leaves nothing half-written.
+//! an existing file unless [`Job::overwrite`] is on (default off), and a row writes over its own
+//! input only then. A save goes through a temporary file and a rename, so a failure leaves
+//! nothing half-written. Whatever the option says, a row whose output is another row's input is
+//! refused (decided before the run starts), and so is a row whose output an earlier row has made.
 //!
 //! **Plugging in later.** The chain is a list of [`Op`] values, a small enum. Another feature
 //! (Match Loudness, an effect from the effect trait, another save format) adds a variant, a
 //! line in [`plan::Plan::push`] and, where it needs a measuring pass, a case in
 //! [`plan::Plan::measure`]; the runner, progress, cancel and results list do not change.
 
+mod guard;
 mod plan;
 mod runner;
 mod types;

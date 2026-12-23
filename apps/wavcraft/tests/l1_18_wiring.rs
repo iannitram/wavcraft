@@ -2,6 +2,9 @@
 //! and the worker's no-engine text is user-facing. Plain-text scans of committed files, so the
 //! tests run without a GPU, network, audio device, display or the whisper model.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 const APP_MANIFEST: &str = include_str!("../Cargo.toml");
 const CHECK_WORKFLOW: &str = include_str!("../../../.github/workflows/check.yml");
 const TRANSCRIPT_RUN: [&str; 4] = [

@@ -2,6 +2,9 @@
 //! edits run through the control channel's verbs, and the saved file read back and compared
 //! sample for sample with what those edits must produce.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_automation::Backend;

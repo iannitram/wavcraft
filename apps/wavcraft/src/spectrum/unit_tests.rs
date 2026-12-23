@@ -93,3 +93,44 @@ fn the_worker_draws_each_file_as_the_audio_alone_would() {
         }
     }
 }
+
+#[test]
+fn the_picture_after_a_delete_comes_from_the_moved_blocks_and_is_then_made_exact() {
+    let rate = 8_000;
+    // Short loud bursts over near silence, so a block that reaches into its neighbour shows.
+    let wave: Vec<f32> = (0..900_000u32).map(|i| if i % 7_919 < 300 { (i as f32 * 0.9).sin() } else { 0.001 * (i as f32 * 0.37).sin() }).collect();
+    let before = Document::from_buffer(AudioBuffer { sample_rate: rate, channels: vec![wave] }).unwrap().state;
+    // Eleven hops and a bit: no whole number of hops or blocks.
+    let after = wavcraft_core::doc::edit::delete(
+        &before,
+        100_000..101_443,
+        wavcraft_core::doc::edit::ChannelMask::ALL,
+        wavcraft_core::doc::edit::Crossfades::NONE,
+    )
+    .unwrap()
+    .state;
+    let palette: Vec<Color32> = (0..=255).map(Color32::from_gray).collect();
+    let mut renderer = Renderer::new(&egui::Context::default(), palette);
+    let params = SpectrogramParams { fft_size: 256, ..SpectrogramParams::default() };
+    let job = |generation, state: &DocState| Job {
+        generation,
+        columns: Columns::covering(0.0, state.len_frames() as f64, 4_096.0, &params),
+        rows: 48,
+        params,
+    };
+    picture(&mut renderer, job(1, &before), &before);
+
+    let second = job(2, &after);
+    let mut audio = vec![0.0; after.len_frames() as usize];
+    after.read(0, 0, &mut audio).unwrap();
+    let c = second.columns;
+    let alone = spectrogram::render(&audio, rate, c.start, c.end, c.cols, 48, &params);
+    let exact = |p: &Picture| p.images[0].pixels.iter().zip(&alone).all(|(px, l)| *px == Color32::from_gray(*l));
+    // One picture at a time, in the order sent: `take` keeps only the newest, which could already
+    // be the refined one. The time limit only ends a hung test.
+    renderer.ask(second, &after);
+    let next = || renderer.pictures.recv_timeout(Duration::from_secs(60)).expect("the worker sends a picture");
+    let first = next();
+    assert!(first.job == second && !exact(&first), "the first picture reuses the moved blocks");
+    while !exact(&next()) {}
+}

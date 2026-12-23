@@ -6,6 +6,7 @@ use super::super::Snapshot;
 use super::MAGIC;
 use super::checksum::fnv1a;
 use super::format::{encoding_name, esc, format_name, sample_name};
+use super::state;
 use crate::doc::{Channel, SourceFormat};
 use crate::store::{BlockId, BlockRef};
 
@@ -81,13 +82,13 @@ pub(in super::super) fn encode(snap: &Snapshot, next_id: u64) -> Result<String, 
             let _ = writeln!(o, "mark {i} {} {} {} {}", k.id, k.start, k.end, esc(&k.name));
         }
     }
-    for (i, list) in snap.extras.iter().enumerate().take(snap.steps.len()) {
-        for x in list {
-            if x.key.is_empty() {
-                return Err("an extra record has no key".to_string());
-            }
-            let _ = writeln!(o, "extra {i} {} {} {}", esc(&x.key), x.version, esc(&x.data));
+    let own = state::records(snap);
+    let given = snap.extras.iter().enumerate().take(snap.steps.len()).flat_map(|(i, list)| list.iter().map(move |x| (i, x)));
+    for (i, x) in given.chain(own.iter().map(|(i, x)| (*i, x))) {
+        if x.key.is_empty() {
+            return Err("an extra record has no key".to_string());
         }
+        let _ = writeln!(o, "extra {i} {} {} {}", esc(&x.key), x.version, esc(&x.data));
     }
     let _ = writeln!(o, "cursor {}", snap.cursor);
     let sum = fnv1a(o.as_bytes());

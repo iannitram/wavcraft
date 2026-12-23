@@ -1,5 +1,7 @@
 //! Windows-only test helpers for invoking the `wavcraft.com` console companion binary.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 

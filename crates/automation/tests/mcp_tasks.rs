@@ -2,6 +2,9 @@
 //! is one `tools/call` line through `handle`, and each has its own check, read from the document
 //! or from the file it saves.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::Path;
 
 use serde_json::{Value, json};

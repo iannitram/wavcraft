@@ -1,5 +1,8 @@
 //! F1: the Effects Rack runs real effects (F1.1 filters, F1.2 Dynamics, F1.3 refuses what cannot stream).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

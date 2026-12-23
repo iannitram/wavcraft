@@ -1,5 +1,8 @@
 //! Item 03b: the settings file and choosing the session folder, with its fall-back to the default.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 #[path = "settings/autosave_and_metadata.rs"]

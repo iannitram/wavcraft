@@ -1,6 +1,9 @@
 //! The effect seam's chunk state: `Effect::begin` gives a `Run` that sees every chunk of a range
 //! in order, so state carries across `replace_range` chunks.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;

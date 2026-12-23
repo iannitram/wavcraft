@@ -9,6 +9,8 @@
 // A release build is a windowed app: no console window behind it on Windows.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+mod allocator;
 mod app;
 mod batch_panel;
 mod cd_ui;
@@ -75,6 +77,8 @@ use window::{app_creator, viewport_builder};
 
 /// Entry point: runs headless CLI subcommands or launches the native GUI with GL fallback retry.
 fn main() -> eframe::Result {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    allocator::configure();
     let Args { file, session_dir, reset_preferences } = cli_run::parse_window_or_run_cli();
     selflog::install();
     let mut options = eframe::NativeOptions { viewport: viewport_builder().with_drag_and_drop(true), ..Default::default() };

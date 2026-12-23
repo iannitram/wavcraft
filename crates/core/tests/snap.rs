@@ -1,5 +1,8 @@
 //! f09: snapping (A123, A127) and channel enable (A132), without a window.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::{ActionId, Editor, by_name, id_by_name};

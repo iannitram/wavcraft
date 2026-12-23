@@ -1,6 +1,9 @@
 //! A134: surround and many-channel files. Open and save keep the channel count, the samples and
 //! the speaker mask; an edit on some channels leaves the others alone.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 

@@ -6,7 +6,7 @@
 //! is padded with silence to a whole number of CD frames, so each `INDEX` in the CUE sheet is
 //! exact to the frame. The export streams: sources are read 64 K frames at a time through
 //! [`DocState::read`], converted on the way (channels, sample rate by linear interpolation),
-//! and written with [`write_atomic`](crate::atomic::write_atomic), so a failed export leaves
+//! and written with the save's own temporary file ([`crate::save`]), so a failed export leaves
 //! nothing half written. The ISRC checks are the validators in [`codes`].
 //! **Burning a disc is out of scope** (C243); the files are what a burning
 //! program takes. CD-Text is not written (C244); titles and performers go in the CUE sheet only.

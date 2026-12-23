@@ -1,5 +1,8 @@
 //! L3.3 (#1614): deleting transcript words is one ordinary, undoable edit.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 

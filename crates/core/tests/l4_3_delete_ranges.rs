@@ -1,6 +1,9 @@
 //! L4.3 (#1060): `transcript::delete_ranges` cuts several ranges as one edit, last to first, the
 //! way Delete Silence does, so removing every filler is one History step.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 

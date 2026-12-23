@@ -2,6 +2,8 @@
 //! with gaps of 2 s, 0.3 s, 2 s and 0.3 s of noise at -60 dB. The first gap crosses the 64 K-frame
 //! chunk joins of the scan (frames 65,536 and 131,072).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::needless_range_loop)]
 
 use std::path::{Path, PathBuf};

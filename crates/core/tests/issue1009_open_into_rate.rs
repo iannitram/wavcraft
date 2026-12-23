@@ -1,6 +1,9 @@
 //! Locked tests for #1009. Open Append must refuse a W64, CAF or AU file whose sample rate
 //! is not the document's before anything is written to the store.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 

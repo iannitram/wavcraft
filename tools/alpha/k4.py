@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K4.8 CHECK fix <row> and the stale list; run against a release wavcraft binary.
+"""K4.8 CHECK fix <row> and the stale list, and K4.9 CHECK ab before|after; run against a release wavcraft binary.
 
     python3 tools/alpha/k4.py --exe <release build>
 """
@@ -18,7 +18,7 @@ RATE = 48_000
 
 
 def make_wav(path):
-    """20 s of a quiet sawtooth with a DC offset on the left channel from 12 to 14 s."""
+    """20 s of a quiet sawtooth: a DC offset on the left from 12 to 14 s, dead air from 16 to 19.5 s."""
     with wave.open(path, "wb") as out:
         out.setnchannels(2)
         out.setsampwidth(2)
@@ -30,7 +30,8 @@ def make_wav(path):
             for i in range(base, base + count):
                 saw = int(5000 * ((i % 97) / 48 - 1))
                 left = saw + 4000 if 12 * RATE <= i < 14 * RATE else saw
-                frames.extend(struct.pack("<hh", left, saw))
+                dead = 16 * RATE <= i < 19 * RATE + RATE // 2
+                frames.extend(struct.pack("<hh", *((0, 0) if dead else (left, saw))))
             out.writeframesraw(frames)
 
 
@@ -44,8 +45,37 @@ def wait_idle(c):
     raise RuntimeError("the fix job did not finish")
 
 
+def playback(c):
+    return dict(f.split("=", 1) for f in c.ask("PLAYBACK").split()[1:] if "=" in f)
+
+
+def run_check(c):
+    """CHECK run, waited for; returns the state and the rows as lists of fields."""
+    c.ask("CHECK run")
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        state = c.check_state()
+        if state.get("running") == "0" and state.get("progress") == "100":
+            break
+        time.sleep(.05)
+    return state, [r.split(",") for r in c.ask("CHECK list").split(" ", 2)[2].split(";")]
+
+
+def swap(c, side):
+    """One swap during a play: it keeps playing, does not go back and does not underrun."""
+    before = playback(c)
+    assert before["playing"] == "1", before
+    assert c.ask("CHECK ab " + side) == "OK source=" + side
+    after = playback(c)
+    assert after["playing"] == "1" and int(after["position"]) >= int(before["position"]), (before, after)
+    time.sleep(.2)
+    later = playback(c)
+    assert later["playing"] == "1" and later["underruns"] == before["underruns"], (before, later)
+
+
 def steps(c):
-    return int(dict(f.split("=", 1) for f in c.ask("STATE").split()[1:])["steps"])
+    # Some STATE values hold spaces (the undo step's name), so take only the words with a "=".
+    return int(dict(f.split("=", 1) for f in c.ask("STATE").split()[1:] if "=" in f)["steps"])
 
 
 class Control:
@@ -106,13 +136,7 @@ def main():
                 break
             time.sleep(.1)
 
-        c.ask("ACTION check.run")
-        deadline = time.monotonic() + 60
-        while time.monotonic() < deadline:
-            state = c.check_state()
-            if state.get("running") == "0" and state.get("progress") == "100":
-                break
-            time.sleep(.05)
+        state, _ = run_check(c)
         rows = c.ask("CHECK list").split(" ", 2)[2].split(";")
         dc = [r.split(",") for r in rows if r.split(",")[1] == "DC offset"]
         assert len(dc) == 1 and dc[0][2:] == [str(12 * RATE), str(14 * RATE)], rows
@@ -138,12 +162,35 @@ def main():
         assert int(state["findings"]) == findings_before - 1 and state["stale"] == "0", state
         print("PASS CHECK fix 0 is one step and drops one finding", answer)
 
+        history = steps(c)
+        c.ask(f"PLAY {12 * RATE} {14 * RATE}")
+        time.sleep(.2)
+        swap(c, "before")
+        swap(c, "after")
+        assert steps(c) == history and c.check_state()["stale"] == "0", "a swap changes nothing"
+        c.ask("ACTION transport.stop")
+        print("PASS CHECK ab before|after swaps the DC fix while it plays")
+
         c.ask("ACTION edit.undo")
         wait_idle(c)
         state = c.check_state()
         assert state["stale"] == "1", state
         assert c.ask_raw("CHECK fix 0").startswith("ERR"), "a stale list should not be fixed"
         print("PASS undo marks the list stale", state)
+        assert c.ask_raw("CHECK ab before").startswith("ERR"), "undo ends the comparison"
+        print("PASS undo ends the comparison")
+
+        _, rows = run_check(c)
+        dead = [r for r in rows if r[1] == "Dead air"]
+        assert len(dead) == 1 and dead[0][2:] == ["768000", "936000"], rows
+        assert c.ask(f"CHECK fix {dead[0][0]}") == "OK"
+        wait_idle(c)
+        c.ask("PLAY 96000 400000")  # elsewhere: only the restart brings the play to the range
+        time.sleep(.2)
+        assert c.ask("CHECK ab before") == "OK source=before"
+        now = playback(c)
+        assert now["playing"] == "1" and 768000 <= int(now["position"]) < 768000 + RATE, now
+        print("PASS CHECK ab before restarts a Delete fix at its range start", now["position"])
         c.ask("QUIT discard")
         proc.wait(timeout=30)
     finally:

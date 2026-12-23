@@ -50,6 +50,7 @@ impl Overview {
             bins,
             levels,
             fresh: vec![true; blocks],
+            near: vec![false; blocks],
         }
     }
 }
