@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::io::{OpenError, OpenOptions};
 use crate::save::{SampleType, Transform, save_wav_transformed};
 
-use super::guard::{real_path, refusals, same_file, same_real};
+use super::guard::{Files, real_path, refusals, same_file};
 use super::plan::Plan;
 use super::{Event, Job, Outcome, output_name};
 
@@ -20,7 +20,7 @@ pub fn run(job: &Job, opts: &OpenOptions, cancel: &AtomicBool, on_event: &mut dy
     let refused = refusals(job);
     // The files the rows so far have made: a later row must not replace one of them. A row that
     // failed made nothing (a save is all or nothing), so it reserves no name.
-    let mut made: Vec<(PathBuf, usize)> = Vec::new();
+    let mut made = Files::default();
     for ((index, input), refusal) in job.inputs.iter().enumerate().zip(refused) {
         let outcome = if cancel.load(Ordering::Relaxed) {
             Outcome::Cancelled
@@ -42,7 +42,7 @@ pub fn run(job: &Job, opts: &OpenOptions, cancel: &AtomicBool, on_event: &mut dy
         match &outcome {
             Outcome::Failed { reason } => log::warn!(target: "wavcraft_core::batch", "{}: failed: {reason}", input.display()),
             Outcome::Ok { output } => {
-                made.push((real_path(output), index));
+                made.add(real_path(output), index);
                 log::info!(target: "wavcraft_core::batch", "{} -> {}", input.display(), output.display());
             }
             Outcome::Cancelled => {}
@@ -57,10 +57,9 @@ fn other(msg: impl Into<String>) -> io::Error {
 }
 
 /// Why row `index` must not run: an earlier row has made the file it would write.
-fn already_made(job: &Job, input: &Path, index: usize, made: &[(PathBuf, usize)]) -> Option<String> {
+fn already_made(job: &Job, input: &Path, index: usize, made: &Files) -> Option<String> {
     let target = job.out_dir.join(output_name(&job.pattern, input, index).ok()?);
-    let real = real_path(&target);
-    let (_, first) = made.iter().find(|(m, _)| same_real(m, &real))?;
+    let first = made.row_of(&real_path(&target), index)?;
     Some(format!("row {} already makes {}; use {{n}} in the name pattern", first + 1, target.display()))
 }
 
