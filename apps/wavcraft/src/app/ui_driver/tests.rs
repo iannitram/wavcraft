@@ -56,3 +56,21 @@ fn the_ui_line_reaches_the_window_and_opens_the_two_dialogs() {
     assert!(app.raw_import.is_some());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn drawn_text_is_copied_only_while_a_ui_line_needs_it() {
+    let ctx = egui::Context::default();
+    ctx.add_plugin(UiDriver::default());
+    let mut chosen = false;
+    let copied = |ctx: &egui::Context| ctx.with_plugin(|d: &mut UiDriver| d.texts.len()).unwrap_or_default();
+    frame(&ctx, &mut chosen);
+    assert_eq!(copied(&ctx), 0, "nothing asked yet");
+    assert!(ask(&ctx, "state", &mut chosen).starts_with("OK"));
+    assert!(copied(&ctx) > 0, "copied after a UI line");
+    for _ in 0..super::KEEP {
+        frame(&ctx, &mut chosen);
+    }
+    assert_eq!(copied(&ctx), 0, "no longer needed");
+    assert!(ask(&ctx, "find File", &mut chosen).contains("ask again"));
+    assert!(ask(&ctx, "find File", &mut chosen).starts_with("OK"));
+}
