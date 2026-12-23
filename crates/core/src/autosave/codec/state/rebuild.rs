@@ -22,6 +22,7 @@ struct Rolling {
     bytes: usize,
 }
 
+/// The memory `words` take: the structs and their text.
 fn size(words: &[Word]) -> usize {
     words.iter().map(|w| size_of::<Word>() + w.text.len()).sum()
 }

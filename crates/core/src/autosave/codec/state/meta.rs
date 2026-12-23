@@ -22,6 +22,7 @@ pub(super) fn changed(before: Option<&Arc<SourceFormat>>, now: &Arc<SourceFormat
     (!same).then(|| encode(&now.meta))
 }
 
+/// `b` as lower-case hex, two digits a byte.
 fn hex(b: &[u8]) -> String {
     b.iter().fold(String::with_capacity(b.len() * 2), |mut s, x| {
         let _ = write!(s, "{x:02x}");
@@ -38,10 +39,12 @@ fn unhex(v: &Value) -> Option<Vec<u8>> {
     t.chunks(2).map(|p| u8::from_str_radix(std::str::from_utf8(p).ok()?, 16).ok()).collect()
 }
 
+/// The string `v` holds, or `None` when it is not a string.
 fn text(v: &Value) -> Option<String> {
     v.as_str().map(str::to_string)
 }
 
+/// The JSON of `m`, which [`decode`] reads back.
 fn encode(m: &Metadata) -> String {
     let bext = m.bext.as_ref().map(|b| {
         json!([
@@ -64,6 +67,7 @@ fn encode(m: &Metadata) -> String {
     .to_string()
 }
 
+/// The `bext` chunk from its array, or `None` when a field is missing or wrong.
 fn decode_bext(v: &Value) -> Option<Bext> {
     Some(Bext {
         description: text(&v[0])?,
@@ -77,6 +81,7 @@ fn decode_bext(v: &Value) -> Option<Bext> {
     })
 }
 
+/// The metadata a record holds, or `None` when it is damaged.
 fn decode(data: &str) -> Option<Metadata> {
     let v: Value = serde_json::from_str(data).ok()?;
     let mut info = Vec::new();
