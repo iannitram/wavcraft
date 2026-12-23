@@ -71,7 +71,9 @@ fn one_frame_with_close_request(app: &mut WaveApp) -> Vec<egui::ViewportCommand>
     let ctx = app.ctx.clone();
     let mut input = egui::RawInput::default();
     input.viewports.entry(egui::ViewportId::ROOT).or_default().events.push(egui::ViewportEvent::Close);
-    let mut output = ctx.run_ui(input, |ui| app.close_prompt(ui.ctx()));
+    let mut output = ctx.run_ui(input, |ui| {
+        app.close_prompt(ui.ctx());
+    });
     output.textures_delta.clear();
     output.viewport_output.values().flat_map(|v| v.commands.iter().cloned()).collect()
 }

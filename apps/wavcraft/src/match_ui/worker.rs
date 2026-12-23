@@ -95,9 +95,10 @@ impl MatchUi {
                     Err(TryRecvError::Disconnected) => Err("the match stopped unexpectedly".to_string()),
                 };
                 let base = base.clone();
+                let cancel = job.cancel.clone();
                 self.job = None;
                 match outcome {
-                    Ok(result) => self.finished = Some(Finished { base, result }),
+                    Ok(result) => self.finished = Some(Finished { base, result, cancel }),
                     Err(e) => self.status = Some((false, e)),
                 }
             }

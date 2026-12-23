@@ -28,12 +28,12 @@ fn a_save_and_close_is_called_off_by_the_question() {
         let mut app = with_tone(&scratch);
         let ctx = app.ctx.clone();
         app.save(&ctx, false, Some(scratch.0.join("out.wav")), true).expect("the prompt's Save");
-        assert!(frame(&mut app, true, Vec::new()).0 && app.quit_asking);
+        assert!(frame(&mut app, true, Vec::new()).0 && app.quit.asking);
         // Escape, or no answer before the write ends.
         frame(&mut app, false, answer);
         assert!(!finish_save(&mut app), "the window does not close by itself");
         frame(&mut app, false, Vec::new());
-        assert!(!app.quit_asking && !app.allow_close && app.editor.is_some());
+        assert!(!app.quit.asking && !app.allow_close && app.editor.is_some());
     }
 }
 
@@ -57,15 +57,15 @@ fn a_session_answer_does_not_outlive_the_question() {
     let ctx = app.ctx.clone();
     app.run_action(ActionId::EpisodeCheck, &ctx).expect("a check");
     click(&mut app, "button.dont_save");
-    assert!(frame(&mut app, true, Vec::new()).0 && app.quit_asking);
+    assert!(frame(&mut app, true, Vec::new()).0 && app.quit.asking);
     until(&mut app, |a| !a.check_run.running());
-    assert!(!app.quit_asking);
+    assert!(!app.quit.asking);
     assert!(frame(&mut app, true, Vec::new()).0 && app.mtv.replacing == Some(Replace::Quit), "asked afresh");
 
     // Nor does an old answer count when a later close is stopped for new work.
     click(&mut app, "button.cancel");
     transcribe(&mut app);
-    assert!(frame(&mut app, true, Vec::new()).0 && app.quit_asking);
+    assert!(frame(&mut app, true, Vec::new()).0 && app.quit.asking);
     click(&mut app, "button.quit_drop");
     assert!(frame(&mut app, true, Vec::new()).0 && app.mtv.replacing == Some(Replace::Quit));
 }
@@ -76,7 +76,7 @@ fn stopping_the_work_does_not_ask_about_the_session_twice() {
     let mut app = session_asked(&scratch);
     transcribe(&mut app);
     click(&mut app, "button.dont_save");
-    assert!(frame(&mut app, true, Vec::new()).0 && app.quit_asking);
+    assert!(frame(&mut app, true, Vec::new()).0 && app.quit.asking);
     click(&mut app, "button.quit_drop");
     assert!(!frame(&mut app, true, Vec::new()).0, "the window closes");
 }
@@ -87,10 +87,10 @@ fn the_question_takes_down_the_prompts_under_it() {
     let mut app = session_asked(&scratch);
     transcribe(&mut app);
     (app.confirm_close, app.closing_doc, app.close_all) = (true, true, true);
-    assert!(frame(&mut app, true, Vec::new()).0 && app.quit_asking);
+    assert!(frame(&mut app, true, Vec::new()).0 && app.quit.asking);
     assert!(!app.confirm_close && !app.closing_doc && !app.close_all && app.mtv.replacing.is_none());
     frame(&mut app, false, vec![key(Key::Escape)]);
-    assert!(!app.quit_asking && app.mtv.replacing.is_none());
+    assert!(!app.quit.asking && app.mtv.replacing.is_none());
 
     // The same with no session: a document's Close is dropped, not turned into a quit.
     let mut app = window(&scratch);
@@ -116,7 +116,7 @@ fn a_take_cut_off_by_closing_says_where_it_is() {
     app.start_recording_into(app.rec.start_format(Some(2)), RecMode::Insert, Default::default(), 0).expect("a take");
     app.running = job;
     std::thread::sleep(std::time::Duration::from_millis(300));
-    assert!(frame(&mut app, true, Vec::new()).0 && app.quit_asking && !app.rec.is_active());
+    assert!(frame(&mut app, true, Vec::new()).0 && app.quit.asking && !app.rec.is_active());
     let notice = app.notice.clone().unwrap_or_default();
     assert!(notice.starts_with(&tr_args("record.take_kept", &[""])), "{notice}");
 }

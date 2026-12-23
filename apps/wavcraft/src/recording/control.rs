@@ -50,6 +50,11 @@ impl Recording {
         self.armed.is_some()
     }
 
+    /// When the timed take that is waiting starts.
+    pub fn armed_at(&self) -> Option<Instant> {
+        self.armed.as_ref().map(|a| a.at)
+    }
+
     /// Wait `delay` and then start (C028). The caller polls [`Recording::due`].
     pub fn arm(&mut self, want: RecFormat, delay: Duration, max_secs: Option<u64>) -> Result<(), String> {
         if self.active.is_some() || self.armed.is_some() {

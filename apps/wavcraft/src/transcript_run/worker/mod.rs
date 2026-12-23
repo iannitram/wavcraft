@@ -81,6 +81,11 @@ impl TranscriptRun {
         self.job.is_some()
     }
 
+    /// The running job's stop flag, which also tells one run from another.
+    pub fn cancel_flag(&self) -> Option<Arc<AtomicBool>> {
+        self.job.as_ref().map(|j| j.cancel.clone())
+    }
+
     /// The document the running job was started on.
     pub fn running_on(&self) -> Option<u64> {
         self.job.as_ref().map(|j| j.doc_id)
