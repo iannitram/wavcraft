@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use super::super::codec::{Parsed, ParsedStep, decode};
+use super::super::codec::{Parsed, ParsedStep, apply_state, decode};
 use super::super::{Extra, JOURNAL_FILE};
 use super::error::{RecoverError, lock_owned_session};
 use crate::doc::history::History;
@@ -19,6 +19,8 @@ pub struct Recovered {
     /// Each step's [`Extra`] records, parallel to `steps`: for the app to put back beside the
     /// restored states (markers and the like), including records of keys it does not know.
     pub extras: Vec<Vec<Extra>>,
+    /// What the journal held but could not be restored, in words for the user (empty: all of it).
+    pub incomplete: Vec<&'static str>,
 }
 
 impl Recovered {
@@ -90,8 +92,9 @@ pub fn recover(dir: &Path, opts: StoreOptions) -> Result<Recovered, RecoverError
         }
         steps.push((label, state));
     }
+    let incomplete = apply_state(&mut steps, &mut extras, parsed.cursor);
     store.thaw();
-    Ok(Recovered { store, steps, cursor: parsed.cursor, extras })
+    Ok(Recovered { store, steps, cursor: parsed.cursor, extras, incomplete })
 }
 
 /// Removes a stale session folder the owner chose to discard. Refuses a folder held by a running

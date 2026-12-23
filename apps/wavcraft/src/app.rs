@@ -58,6 +58,7 @@ use wavcraft_core::store::default_sessions_root;
 use wavcraft_core::transport::{self, Follow, Mode, Scrub as DragTracker, Transport};
 use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit};
 
+mod autosave_status;
 mod check_fix;
 mod record_start;
 mod spectral;
@@ -3632,8 +3633,11 @@ impl WaveApp {
         self.halt_play();
         // The clipboard outlives the document it was copied from.
         let clips = self.editor.as_mut().map(|e| (std::mem::take(&mut e.clipboards), e.current_clipboard));
-        drop(self.take_slot());
-        self.recovery.stop();
+        if let Some(e) = self.take_slot().editor {
+            let dir = e.history.current().store().dir().to_path_buf();
+            drop(e);
+            self.recovery.close(&dir);
+        }
         self.check_run.forget();
         self.stats.forget();
         self.diag.forget();
@@ -4654,12 +4658,13 @@ impl WaveApp {
         }
         let dir = self.recovery.offers.get(index).map(|o| o.dir.clone()).ok_or_else(|| format!("no recoverable session {index}"))?;
         let store = self.store_options();
-        let rec = wavcraft_core::autosave::recover(&dir, store).map_err(|e| format!("Could not recover: {e}"))?;
+        let mut rec = wavcraft_core::autosave::recover(&dir, store).map_err(|e| format!("Could not recover: {e}"))?;
         let cap = History::default_cap(&self.sessions.path);
         // The file last saved to. A journal from before that was recorded names only the file first
         // opened, which may not be this document's any more: with no path, the first save asks.
         let file = rec.file();
         let known = file.is_some();
+        let lost = std::mem::take(&mut rec.incomplete);
         let history = rec.into_history(cap).ok_or("Could not recover: the journal holds no steps")?;
         (self.doc_path, self.kept_type) = file.map_or_else(Default::default, |f| (f.path, f.kept));
         self.editor = Some(Editor::new(history));
@@ -4674,7 +4679,7 @@ impl WaveApp {
         self.fit_on_next_frame = true;
         self.recovery.remove(index);
         let how = if known { "File › Save keeps it" } else { "File › Save asks where to keep it" };
-        self.notice = Some(format!("Recovered the unsaved work ({how})"));
+        self.report_recovered(how, &lost);
         log::info!(target: "wavcraft", "recovery: restored the session in {}", dir.display());
         self.rebuild(ctx);
         self.edit_picture = Default::default();
@@ -9925,7 +9930,7 @@ impl WaveApp {
                     slot.doc_path = path.clone();
                     slot.kept_type = kept;
                     if let Some(e) = &slot.editor {
-                        crate::recovery::refile(&e.history, &path, kept);
+                        self.recovery.refile(&e.history, &path, kept);
                     }
                     if let Some(doc) = slot.doc.as_mut() {
                         doc.path = path.clone();
@@ -15755,6 +15760,7 @@ impl eframe::App for WaveApp {
         let unsaved = self.unsaved();
         self.recovery.configure(self.settings.autosave_enabled, self.settings.autosave_interval_secs);
         self.recovery.track(self.editor.as_ref(), &self.doc_path, self.kept_type, unsaved, ctx);
+        self.report_autosave(ctx);
         self.batch.poll();
         self.playlist_ui.tick(&mut self.player);
         if self.playlist_ui.running() {
