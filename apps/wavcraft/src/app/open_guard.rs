@@ -9,13 +9,24 @@ impl WaveApp {
     /// Why a file cannot take over the window now: an effect or another job whose result would be
     /// lost is running. An insert has no Cancel button, so it is only waited for.
     pub(super) fn open_blocked(&self) -> Option<String> {
+        self.work_to_wait_for().map(|wait| format!("The file was not opened: wait for {wait}"))
+    }
+
+    /// Why another document cannot take over the window now (switching to it or making one):
+    /// the same work would be cancelled or its result dropped.
+    pub(super) fn switch_blocked(&self) -> Option<String> {
+        self.work_to_wait_for().map(|wait| format!("Wait for {wait}"))
+    }
+
+    /// The work under way on the current document whose result must not be lost.
+    fn work_to_wait_for(&self) -> Option<String> {
         let wait = match &self.running {
             Some(r) => format!("{} to finish, or cancel it", r.job.label()),
             None if self.matcher.animating() => "Match Loudness to finish, or cancel it".to_string(),
             None if self.inserting.is_some() => "Insert Audio from File to finish".to_string(),
             None => return None,
         };
-        Some(format!("The file was not opened: wait for {wait}"))
+        Some(wait)
     }
 
     /// [`open_blocked`](Self::open_blocked) for `paths`: a session file opens beside the work.
@@ -37,3 +48,7 @@ impl WaveApp {
 #[cfg(test)]
 #[path = "open_guard_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "switch_guard_tests.rs"]
+mod switch_tests;

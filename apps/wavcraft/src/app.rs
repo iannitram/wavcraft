@@ -3639,6 +3639,9 @@ impl WaveApp {
         if i == self.docs.current() {
             return Ok(());
         }
+        if let Some(why) = self.switch_blocked() {
+            return Err(why);
+        }
         // One set of clipboards for all documents: a clip copied here can be pasted there.
         let clips = self.editor.as_mut().map(|e| (std::mem::take(&mut e.clipboards), e.current_clipboard));
         let from = self.doc_view();
@@ -3741,6 +3744,9 @@ impl WaveApp {
 
     /// File › New › Audio File: an empty untitled document.
     fn new_audio_file(&mut self, rate: u32, channels: usize, bits: u8, ctx: &egui::Context) -> Result<(), String> {
+        if let Some(why) = self.switch_blocked() {
+            return Err(why);
+        }
         let fmt = sample_format_for_bits(bits).ok_or_else(|| "the bit depth must be 16, 24 or 32 (float)".to_string())?;
         let state = newdoc::empty(&self.new_doc_options(), rate, channels, fmt).map_err(|e| e.to_string())?;
         self.add_document(state, ctx);
@@ -3754,6 +3760,9 @@ impl WaveApp {
     fn start_making(&mut self, what: &'static str, clip: Clip, ctx: &egui::Context) -> Result<(), String> {
         if self.making.is_some() {
             return Err("a new document is already being made".to_string());
+        }
+        if let Some(why) = self.switch_blocked() {
+            return Err(why);
         }
         let (tx, rx) = channel();
         let progress = Arc::new(AtomicU32::new(0));
@@ -3769,6 +3778,10 @@ impl WaveApp {
     }
 
     fn finish_making(&mut self, ctx: &egui::Context) {
+        // Work started meanwhile: the new document waits for it.
+        if self.switch_blocked().is_some() {
+            return;
+        }
         let Some(m) = &self.making else { return };
         let result = match m.result.try_recv() {
             Ok(r) => r,
@@ -3844,7 +3857,7 @@ impl WaveApp {
     /// Carries Close All on: closes documents from the first on, and stops at an unsaved one to
     /// ask. Called every frame; it waits for a prompt or a save in progress.
     fn pump_close_all(&mut self) {
-        if !self.close_all || self.confirm_close || self.saving.is_some() {
+        if !self.close_all || self.confirm_close || self.saving.is_some() || self.switch_blocked().is_some() {
             return;
         }
         loop {
@@ -3884,7 +3897,7 @@ impl WaveApp {
     }
 
     fn pump_save_all(&mut self, ctx: &egui::Context) {
-        if self.saving.is_some() || self.confirm_close {
+        if self.saving.is_some() || self.confirm_close || self.switch_blocked().is_some() {
             return;
         }
         let Some(mut run) = self.save_all.take() else { return };
@@ -10341,7 +10354,10 @@ impl WaveApp {
             if !self.unsaved()
                 && let Some(p) = self.docs.parked().iter().position(|s| is_unsaved(&s.editor, &s.saved))
             {
-                let _ = self.switch_doc(if p < self.docs.current() { p } else { p + 1 });
+                // Refused: the close is off, rather than asking about the wrong document.
+                if let Err(e) = self.switch_doc(if p < self.docs.current() { p } else { p + 1 }) {
+                    (self.error, self.confirm_close) = (Some(e), false);
+                }
             }
         }
         if !self.confirm_close {
