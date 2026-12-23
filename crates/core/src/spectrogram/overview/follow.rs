@@ -65,15 +65,20 @@ impl Overview {
         self.near.contains(&true)
     }
 
-    /// Analyse the next provisional blocks (a chunk of them at most) and say whether any are left.
+    /// Analyse the next provisional blocks (a chunk of them at most) and say whether to call
+    /// again: some are left and this call reduced them. A call that analyses nothing answers
+    /// `false`, so a caller's loop ends.
     pub fn refine<S: Samples + ?Sized>(&mut self, samples: &S, p: &SpectrogramParams) -> bool {
         if !self.serves(samples.len(), p) {
             return false;
         }
+        let count = |near: &[bool]| near.iter().filter(|near| **near).count();
+        let before = count(&self.near);
         if let Some(first) = self.near.iter().position(|near| *near) {
             self.refresh_blocks(samples, p, first..first + CHUNK_BLOCKS);
         }
-        self.is_provisional()
+        let left = count(&self.near);
+        left > 0 && left < before
     }
 }
 

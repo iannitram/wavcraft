@@ -126,11 +126,11 @@ fn the_picture_after_a_delete_comes_from_the_moved_blocks_and_is_then_made_exact
     let c = second.columns;
     let alone = spectrogram::render(&audio, rate, c.start, c.end, c.cols, 48, &params);
     let exact = |p: &Picture| p.images[0].pixels.iter().zip(&alone).all(|(px, l)| *px == Color32::from_gray(*l));
-    let first = picture(&mut renderer, second, &after);
-    assert!(!exact(&first), "the first picture reuses the moved blocks");
-    let asked = Instant::now();
-    while !renderer.take().is_some_and(|p| p.job == second && exact(&p)) {
-        assert!(asked.elapsed() < Duration::from_secs(60), "the picture was never made exact");
-        std::thread::sleep(Duration::from_millis(2));
-    }
+    // One picture at a time, in the order sent: `take` keeps only the newest, which could already
+    // be the refined one. The time limit only ends a hung test.
+    renderer.ask(second, &after);
+    let next = || renderer.pictures.recv_timeout(Duration::from_secs(60)).expect("the worker sends a picture");
+    let first = next();
+    assert!(first.job == second && !exact(&first), "the first picture reuses the moved blocks");
+    while !exact(&next()) {}
 }
