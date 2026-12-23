@@ -2,9 +2,12 @@
 
 Every surface a release build shows, and the S6.1 capture that shows it. `tools/alpha/design-shots.py`
 takes the captures from `tools/alpha/design-surfaces.tsv`, which lists the same ids; each capture is
-`<id>.<scale>x.<theme>.png`. The test `apps/wavcraft/src/app/surface_tests.rs` fails, naming the
+`<id>.<scale>x.<theme>.png`. The test `apps/wavcraft/src/app/surface_tests/mod.rs` fails, naming the
 surface, when a panel, menu, window, effect or generator dialog, or Preferences page in the code is
 missing from either list, or when the two lists differ.
+
+To capture what a release ships, run `python3 tools/alpha/design-shots.py --build --out <folder>`: it
+builds with `--features whisper`, as `.github/workflows/release.yml` does.
 
 M5 hides the Multitrack, CD Layout, Video, Batch Process, Mix Paste, Diagnostics and VST3 surfaces, the
 Frequency Analysis panel and the out-of-v1 effects in a release build; they are not listed.

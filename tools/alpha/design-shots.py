@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """S6.1: a screenshot of every surface a release build shows, through the control channel.
 
-    python3 tools/alpha/design-shots.py --exe <release wavcraft binary> --out <folder>
+    python3 tools/alpha/design-shots.py (--build | --exe <release wavcraft binary>) --out <folder>
         [--only <regex on the surface id>] [--scale 1,2] [--theme light,dark] [--jobs N] [--list]
 
 The surfaces are the rows of design-surfaces.tsv beside this script. Each is captured at each scale
@@ -9,6 +9,8 @@ and theme in a fresh app (scratch HOME, silent audio) on a private X server, as
 <id>.<scale>x.<theme>.png, and manifest.json lists each with its name, the control lines that
 opened it and its file. A surface that cannot be opened, or whose picture is blank or the same as
 another surface's, has status "missing"; the exit code is 0 only when nothing is missing.
+--build first builds the app as release.yml does (cargo build --release -p wavcraft --features
+whisper) and captures that binary; the speech model prompt and transcript need that feature.
 A part run: --only 'menu\\.' --scale 1 --theme dark takes about a minute.
 
 Linux only: needs Xvfb, ImageMagick (import, convert, identify), libxkbcommon-x11 and a GL or
@@ -22,6 +24,15 @@ import argparse, concurrent.futures, json, math, os, queue, re, shutil, socket, 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WIDTH, HEIGHT = 1400, 1200  # the window, in points
 STATUS = 28  # the status bar's height, left out when two pictures are compared (it shows timings)
+ROOT = os.path.dirname(os.path.dirname(HERE))
+BUILD = ["cargo", "build", "--release", "-p", "wavcraft", "--features", "whisper"]  # as release.yml does
+
+
+def build():
+    """Build the release binary and give its path."""
+    subprocess.run(BUILD, cwd=ROOT, check=True)
+    target = os.path.join(ROOT, os.environ.get("CARGO_TARGET_DIR", "target"))
+    return os.path.join(target, "release", "wavcraft")
 
 
 def surfaces(path=os.path.join(HERE, "design-surfaces.tsv")):
@@ -65,20 +76,33 @@ class App:
                    WAVCRAFT_FAKE_INPUT="silence", WAVCRAFT_CONTROL_PORT=str(port), WAVCRAFT_CONTROL_TOKEN_FILE=token)
         env.pop("WAYLAND_DISPLAY", None)
         self.log = open(os.path.join(work, "stderr.log"), "a")
+        self.proc = self.sock = self.f = None
+        try:
+            self.start(exe, env, file, port, token)
+        except Exception as e:
+            self.log.flush()
+            with open(self.log.name, errors="replace") as f:
+                tail = f.read()[-300:]
+            self.close()
+            raise Failed(f"the app did not start: {type(e).__name__}: {e}; its log ends: {tail!r}") from e
+
+    def start(self, exe, env, file, port, token):
+        """Start the process and open its control connection."""
         self.proc = subprocess.Popen([exe] + ([file] if file else []), env=env, stdout=self.log, stderr=self.log)
         for _ in range(300):
             if self.proc.poll() is not None:
-                raise Failed(f"the app exited at start with {self.proc.returncode}: {open(self.log.name).read()[-300:]}")
+                raise Failed(f"the app exited at start with {self.proc.returncode}")
             try:
                 self.sock = socket.create_connection(("127.0.0.1", port), timeout=60)
                 break
             except OSError:
                 time.sleep(0.1)
         else:
-            self.close()
             raise Failed("no control channel")
         self.f = self.sock.makefile("rw", encoding="utf-8")
-        if self.ask("TOKEN " + open(token).read().strip()) != "OK":
+        with open(token) as f:
+            word = f.read().strip()
+        if self.ask("TOKEN " + word) != "OK":
             raise Failed("token refused")
 
     def ask(self, line):
@@ -114,9 +138,16 @@ class App:
         raise Failed("the app stayed busy")
 
     def close(self):
-        if self.proc.poll() is None:
-            self.proc.kill()
-        self.proc.wait(20)
+        for handle in (self.f, self.sock):
+            if handle:
+                try:
+                    handle.close()
+                except OSError:
+                    pass  # the app is gone
+        if self.proc:
+            if self.proc.poll() is None:
+                self.proc.kill()
+            self.proc.wait(20)
         self.log.close()
 
 
@@ -213,6 +244,7 @@ def start_display():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--exe")
+    ap.add_argument("--build", action="store_true", help="build with --features whisper, as release.yml does, and capture that")
     ap.add_argument("--out")
     ap.add_argument("--only", default="", help="regex on surface ids")
     ap.add_argument("--scale", default="1,2")
@@ -224,33 +256,30 @@ def main():
     if args.list:
         print("\n".join(r["id"] for r in rows))
         return 0
-    if not (args.exe and args.out and rows):
-        ap.error("--exe, --out and at least one selected surface are needed")
+    if not ((args.exe or args.build) and args.out and rows) or (args.exe and args.build):
+        ap.error("--exe or --build, --out and at least one selected surface are needed")
     scales = [int(s) for s in args.scale.split(",")]
     themes = args.theme.split(",")
     if not set(scales) <= {1, 2} or not set(themes) <= {"light", "dark"}:
         ap.error("--scale takes 1 and 2, --theme light and dark")
-    exe, out = os.path.abspath(args.exe), os.path.abspath(args.out)
+    exe, out = os.path.abspath(build() if args.build else args.exe), os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
-    scratch = tempfile.mkdtemp(prefix="design-shots.")
-    files = {"wav": os.path.join(scratch, "test.wav"), "second": os.path.join(scratch, "second.wav")}
-    write_wav(files["wav"], 5)
-    write_wav(files["second"], 2)
-    displays = [start_display() for _ in range(max(1, args.jobs))]
-    free = queue.Queue()
-    for _, d in displays:
-        free.put(d)
+    jobs = [(r, s, t) for r in rows for s in scales for t in themes]
+    # One entry per capture from the start, so the manifest lists them all whatever goes wrong.
+    entries = [{"id": r["id"], "name": r["name"], "scale": s, "theme": t, "commands": r["steps"],
+                "file": f"{r['id']}.{s}x.{t}.png", "status": "missing", "why": "not captured"} for r, s, t in jobs]
+    start = time.time()
+    scratch, files, displays, free = None, {}, [], queue.Queue()
 
-    def capture(job):
+    def capture(job, entry):
         row, scale, theme = job
-        entry = {"id": row["id"], "name": row["name"], "scale": scale, "theme": theme, "commands": row["steps"],
-                 "file": f"{row['id']}.{scale}x.{theme}.png", "status": "ok"}
         path = os.path.join(out, entry["file"])
         display = free.get()
         try:
             for attempt in (1, 2):
-                work = tempfile.mkdtemp(dir=scratch)
+                work = None
                 try:
+                    work = tempfile.mkdtemp(dir=scratch)
                     if os.path.exists(path):
                         os.remove(path)
                     open_surface(exe, work, display, scale, theme, row, files, path)
@@ -260,43 +289,60 @@ def main():
                     entry["status"] = "ok"
                     entry.pop("why", None)
                     break
-                except (Failed, OSError, subprocess.SubprocessError) as e:
+                except Exception as e:  # any failure is this capture's "missing", never the run's end
                     entry["status"], entry["why"] = "missing", f"{type(e).__name__}: {e}"
                 finally:
-                    shutil.rmtree(work, ignore_errors=True)
+                    if work:
+                        shutil.rmtree(work, ignore_errors=True)
         finally:
             free.put(display)
         print(f"{entry['status']:7} {entry['file']}" + (f"  {entry['why']}" if "why" in entry else ""), flush=True)
-        return entry
 
-    start = time.time()
     try:
-        jobs = [(r, s, t) for r in rows for s in scales for t in themes]
+        scratch = tempfile.mkdtemp(prefix="design-shots.")
+        files.update(wav=os.path.join(scratch, "test.wav"), second=os.path.join(scratch, "second.wav"))
+        write_wav(files["wav"], 5)
+        write_wav(files["second"], 2)
+        for _ in range(max(1, args.jobs)):
+            displays.append(start_display())
+            free.put(displays[-1][1])
         with concurrent.futures.ThreadPoolExecutor(len(displays)) as pool:
-            entries = list(pool.map(capture, jobs))
+            list(pool.map(capture, jobs, entries))
     finally:
         for proc, _ in displays:
             proc.kill()
             proc.wait()
-        shutil.rmtree(scratch, ignore_errors=True)
+        if scratch:
+            shutil.rmtree(scratch, ignore_errors=True)
+        missing = finish(rows, entries, out)
+        manifest = {"only": args.only, "scales": scales, "themes": themes, "captures": len(entries), "missing": missing,
+                    "surfaces": entries}
+        with open(os.path.join(out, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump(manifest, f, indent=1)
+    print(f"{len(entries) - missing}/{len(entries)} captured, {missing} missing, {time.time() - start:.0f} s")
+    return 1 if missing else 0
 
+
+def finish(rows, entries, out):
+    """Mark pictures that repeat another surface's as missing (and delete them); count the missing."""
     same = {r["id"]: r["same"] for r in rows}
     seen = {}
     for e in entries:
+        signature = e.pop("signature", None)
         if e["status"] != "ok":
             e["file"] = None
             continue
-        key = (e["scale"], e["theme"], e.pop("signature"))
+        key = (e["scale"], e["theme"], signature)
         first = seen.setdefault(key, e["id"])
         if first != e["id"] and same[e["id"]] != first and same[first] != e["id"] and not (same[first] and same[first] == same[e["id"]]):
             e["status"], e["why"] = "missing", f"the same picture as {first}"
             print(f"missing {e['file']}  {e['why']}", flush=True)
-    missing = sum(e["status"] != "ok" for e in entries)
-    manifest = {"only": args.only, "scales": scales, "themes": themes, "captures": len(entries), "missing": missing, "surfaces": entries}
-    with open(os.path.join(out, "manifest.json"), "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=1)
-    print(f"{len(entries) - missing}/{len(entries)} captured, {missing} missing, {time.time() - start:.0f} s")
-    return 1 if missing else 0
+            try:
+                os.remove(os.path.join(out, e["file"]))
+            except OSError as error:
+                e["why"] += f" (its file could not be deleted: {error})"
+            e["file"] = None
+    return sum(e["status"] != "ok" for e in entries)
 
 
 if __name__ == "__main__":
