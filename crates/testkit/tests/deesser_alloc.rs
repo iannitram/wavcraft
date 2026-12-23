@@ -1,5 +1,8 @@
 //! The default DeEsser must not allocate while the Effects Rack runs it on the audio thread. It
 //! lives here because `wavcraft-core` forbids the `unsafe` a counting allocator needs.
+
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(unsafe_code)]
 
 use std::alloc::{GlobalAlloc, Layout, System};

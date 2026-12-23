@@ -1,6 +1,9 @@
 //! Noise Reduction with a high Spectral Decay must not restart its gain state at chunk edges:
 //! the output of steady noise is the same however the range is cut into chunks.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 

@@ -1,6 +1,9 @@
 //! A tag length of gigabytes is refused before symphonia reserves room for it. Run under a memory
 //! cap (`ulimit -v`), a build without the check aborts here instead.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::sync::atomic::AtomicBool;
 
 use symphonia::core::checksum::Crc32;
