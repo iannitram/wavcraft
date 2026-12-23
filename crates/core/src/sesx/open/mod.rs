@@ -11,7 +11,7 @@ use soundcraft_model::{Clip, Route};
 
 use super::xml_read::{RawTrackKind, parse_sesx_xml};
 use super::{SesxPassthrough, err};
-use crate::multitrack::{MtError, Multitrack};
+use crate::multitrack::{MAX_SESSION_MEDIA_SAMPLES, MtError, Multitrack};
 use crate::session_file::MAX_SESSION_FILE_BYTES;
 use media::MediaLoader;
 use session::{build_base_session, import_xmp_markers};
@@ -22,6 +22,11 @@ use tracks::{build_audio_clip, populate_track, register_tracks};
 /// Missing or unreadable media files are left offline and reported in the returned message list
 /// rather than failing the open.
 pub fn open_sesx(path: &Path) -> Result<(Multitrack, Vec<String>), MtError> {
+    open_sesx_within(path, MAX_SESSION_MEDIA_SAMPLES)
+}
+
+/// [`open_sesx`] with room for `limit` samples of media; what does not fit opens offline.
+pub(crate) fn open_sesx_within(path: &Path, limit: u64) -> Result<(Multitrack, Vec<String>), MtError> {
     let path = std::path::absolute(path).map_err(|e| MtError(format!("bad path {}: {e}", path.display())))?;
     let meta = std::fs::metadata(&path).map_err(|e| MtError(format!("cannot read {}: {e}", path.display())))?;
     if meta.len() > MAX_SESSION_FILE_BYTES {
@@ -47,7 +52,7 @@ pub fn open_sesx(path: &Path) -> Result<(Multitrack, Vec<String>), MtError> {
         ..SesxPassthrough::default()
     };
 
-    let mut loader = MediaLoader::new(&sesx_dir, rate, &raw.files, &raw.tracks);
+    let mut loader = MediaLoader::new(&sesx_dir, rate, &raw.files, &raw.tracks, limit);
 
     // First pass: register all bus tracks so audio tracks can resolve their `trackOutput` bus routes.
     let (bus_xml_to_id, created_tracks) = register_tracks(&mut session, master_id, &raw.tracks);
