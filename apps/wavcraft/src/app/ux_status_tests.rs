@@ -70,6 +70,27 @@ fn amplitude_marks_that_would_print_over_each_other_are_left_out() {
     assert!(ruler_labels::amp_label_fits(0.5, 40.0, 10.0, true));
 }
 
+#[test]
+fn the_amplitude_ruler_prints_no_number_over_another() {
+    let ctx = egui::Context::default();
+    for height in [60.0, 90.0, 140.0, 300.0, 700.0] {
+        let lane = Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(60.0, height));
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            draw_amp_ruler(&ui.ctx().layer_painter(egui::LayerId::background()), lane, AmpScale::default(), AmpZoom::default());
+        });
+        out.textures_delta.clear();
+        let drawn = texts(&out.shapes);
+        assert!(!drawn.is_empty(), "{height}: no numbers");
+        for (i, (a, ra, _)) in drawn.iter().enumerate() {
+            for (b, rb, _) in drawn.iter().skip(i + 1) {
+                let over = ra.intersect(*rb);
+                // A text box is 2 points taller than its 10 point digits.
+                assert!(over.width() <= 0.0 || over.height() <= 2.0, "{height}: {a:?} {ra:?} over {b:?} {rb:?}");
+            }
+        }
+    }
+}
+
 fn fills(shape: &Shape, out: &mut Vec<Color32>) {
     match shape {
         Shape::Rect(r) => out.push(r.fill),
