@@ -53,11 +53,13 @@ impl WaveApp {
     fn transcript_held(&self) -> bool {
         let Some(doc) = self.transcript_run.running_on() else { return false };
         let appending = self.appending.as_ref().is_some_and(|a| matches!(a.to, AppendTo::Current { doc_id, .. } if doc_id == doc));
-        let working = self.running.is_some() || self.matcher.holds_work() || self.integrating.is_some() || self.rec.going_into_doc().is_some();
-        appending || (doc == self.doc_id && working)
+        // A take keeps to its document even while another one is shown.
+        let recording = self.rec.going_into_doc().is_some_and(|i| i.doc_id == doc) || self.integrating.as_ref().is_some_and(|i| i.doc_id == doc);
+        let working = self.running.is_some() || self.matcher.holds_work();
+        appending || recording || (doc == self.doc_id && working)
     }
 }
 
 #[cfg(test)]
 #[path = "transcript_land_tests.rs"]
-mod tests;
+pub(super) mod tests;
