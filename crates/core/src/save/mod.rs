@@ -24,6 +24,8 @@
 //! are written from the samples alone (they are lossy: the sample type is ignored there).
 
 #[cfg(unix)]
+mod access;
+#[cfg(unix)]
 mod acl;
 mod api;
 mod chunks;
