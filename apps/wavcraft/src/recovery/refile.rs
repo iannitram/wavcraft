@@ -28,11 +28,30 @@ impl Recovery {
     /// Bring the journal of a document that is not the current one up to date after it was saved
     /// to `path`. Nothing for a document that has no journal and none on the way.
     pub fn refile(&mut self, history: &History, path: &Path, kept: Option<KeptType>) {
-        let store = history.current().store();
-        let parked = self.take_refile(store.dir());
-        if parked.is_none() && !store.dir().join(JOURNAL_FILE).exists() {
+        let dir = history.current().store().dir();
+        if !self.refiles.iter().any(|r| r.dir == dir) && !dir.join(JOURNAL_FILE).exists() {
             return;
         }
+        self.hand_over(history, path, kept);
+    }
+
+    /// Write the journal of a parked document that just gained unsaved work (a finished
+    /// transcript), whether or not it has one yet. Nothing with Auto Save off.
+    pub fn journal_parked(&mut self, history: &History, path: &Path, kept: Option<KeptType>) {
+        if !self.enabled {
+            return;
+        }
+        // The window may not have left it yet: two writers must not share a folder.
+        if self.saver.as_ref().is_some_and(|(d, _)| d == history.current().store().dir()) {
+            self.stop();
+        }
+        self.hand_over(history, path, kept);
+    }
+
+    /// Hand `history` to the writer of its journal, parked from now on.
+    fn hand_over(&mut self, history: &History, path: &Path, kept: Option<KeptType>) {
+        let store = history.current().store();
+        let parked = self.take_refile(store.dir());
         let (saver, mut retry) = match parked {
             Some(r) => (r.saver, r.retry),
             None => (Autosaver::start(store), Retry::default()),

@@ -13,6 +13,7 @@ use std::sync::atomic::AtomicBool;
 use super::DocState;
 use super::edit::{self, Change, ChannelMask, Crossfades, Edit, PasteAt};
 use crate::io::{self, OpenError, OpenOptions};
+use crate::markers::Shift;
 use crate::space::FreeSpaceFn;
 
 /// The history label of an append.
@@ -68,8 +69,10 @@ pub fn append_files(
     }
     progress(1.0);
     if !report.added.is_empty() {
-        report.edit =
-            Some(Edit { state: cur, label: APPEND.to_string(), change: Change::LengthFrom { frame: base.len_frames() }, shifts: Vec::new() });
+        // Recorded, though nothing earlier moves: a scan started before the append folds across it.
+        let (at, len) = (base.len_frames(), cur.len_frames().saturating_sub(base.len_frames()));
+        let shifts = vec![Shift::Insert { at, len }];
+        report.edit = Some(Edit { state: cur, label: APPEND.to_string(), change: Change::LengthFrom { frame: at }, shifts });
     }
     report
 }

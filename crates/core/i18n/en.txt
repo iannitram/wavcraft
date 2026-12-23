@@ -92,6 +92,8 @@ button.cancel = Cancel
 button.clear = Clear
 button.save = Save
 button.dont_save = Don't Save
+transcript.dropped_closed = The transcript was not kept: its file was closed.
+transcript.dropped_step = The transcript was not kept: the step it was made from can no longer be reached.
 
 # Docked panels
 panel.open_first = Open a file first.

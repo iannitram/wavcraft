@@ -10,6 +10,7 @@ use wavcraft_core::doc::DocState;
 use wavcraft_core::doc::append::{APPEND, append_files, new_from_files};
 use wavcraft_core::doc::history::History;
 use wavcraft_core::io::{self, OpenError, OpenOptions};
+use wavcraft_core::markers::Shift;
 use wavcraft_core::store::{Store, StoreOptions};
 
 struct TempDir(PathBuf);
@@ -103,8 +104,12 @@ fn appended_files_follow_the_document_back_to_back_in_one_edit() {
     }
     // It is one history step, and undo gives the document back.
     let mut h = History::new(base.clone(), 1 << 30);
+    let start = h.current_id();
     h.push_edit(edit);
     assert_eq!(h.steps().len(), 2);
+    // A scan started before the append (a transcription) can still be folded across it.
+    let joined = Shift::Insert { at: 1_000, len: BLOCKS + 500 };
+    assert_eq!(h.shifts_since(start), Some(vec![joined]));
     h.undo();
     assert_eq!(h.current().len_frames(), 1_000);
 }
