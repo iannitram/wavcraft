@@ -45,6 +45,7 @@ pub mod autosave;
 pub mod batch;
 pub mod batch_cli;
 pub mod bundle;
+pub mod capped_read;
 pub mod cd;
 pub mod chanmap;
 pub mod channels;

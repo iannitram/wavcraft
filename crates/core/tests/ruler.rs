@@ -1,6 +1,9 @@
 //! Row C083: the multitrack time ruler as a pure model (`wavcraft_core::ruler`). Every expected value
 //! below was worked out by hand and checked against an independent python reference.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "ruler/format_labels.rs"]
 mod format_labels;
 #[path = "ruler/nice_step.rs"]

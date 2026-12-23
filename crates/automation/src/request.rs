@@ -5,6 +5,9 @@ use std::path::PathBuf;
 use crate::save_args::SaveArgs;
 
 /// One request on the control channel, in the form both backends act on.
+///
+/// Scripts and MCP can ask for nothing else: the window's other verbs, `UI` (which clicks its
+/// real widgets, for scripted captures) among them, stay on the control channel.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
     /// `OPEN <path>`: open a file as the document (the path runs to the end of the line).

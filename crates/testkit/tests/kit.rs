@@ -2,6 +2,9 @@
 //! WavCraft's own open path, and the ramp file reads back as its formula. Plus checks that each
 //! file holds what its name says.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "kit/signals.rs"]
 mod signals;
 

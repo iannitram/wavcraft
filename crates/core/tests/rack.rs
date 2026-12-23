@@ -1,5 +1,8 @@
 //! The Effects Rack applied to a document (f31): one undo step, labelled, range and channels.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::{ActionId, Editor};

@@ -1,6 +1,9 @@
 //! The user's shortcut overrides (roadmap A291): assign, conflicts, clear, restore defaults, the
 //! key file's round trip, and a broken key file being ignored.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::actions::ActionId;
 use wavcraft_core::shortcuts::{self, Command, Keymap, Overrides, Shortcut};
 

@@ -1,6 +1,9 @@
 //! Filters and EQ (f27, B056/B057/B060/B117): measured frequency response (a sine in, RMS out),
 //! DC removal, filter memory across the 64 K-frame chunks of `replace_range`, and per channel.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 

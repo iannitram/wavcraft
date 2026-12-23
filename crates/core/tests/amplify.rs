@@ -8,6 +8,9 @@
 //! Every case is `#[ignore]`d until E2 is built: the effect is not registered and its `process` is
 //! still a stub. Remove the attribute when Amplify lands.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 

@@ -66,6 +66,7 @@ pub(super) fn tools() -> Value {
                     "aiff": { "type": "string", "enum": ["aiff", "aifc", "sowt"], "description": "AIFF kind for this save." },
                     "quality": { "type": "number", "minimum": -1, "maximum": 10, "description": "Ogg Vorbis quality." },
                     "meta": { "type": "boolean", "description": "Include markers and other metadata." },
+                    "bitrate": { "type": "integer", "enum": [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], "description": "MP3 bit rate in kbps." },
                 },
             },
         },

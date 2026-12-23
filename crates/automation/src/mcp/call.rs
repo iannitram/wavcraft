@@ -89,6 +89,10 @@ fn save_request(args: &Map<String, Value>) -> Result<Request, String> {
     if let Some(meta) = bool_arg(args, "meta")? {
         rest.push_str(&format!(" meta={}", u8::from(meta)));
     }
+    if let Some(bitrate) = args.get("bitrate") {
+        let bitrate = bitrate.as_u64().ok_or("save bitrate must be an integer")?;
+        rest.push_str(&format!(" bitrate={bitrate}"));
+    }
     let (path, args) = SaveArgs::parse(rest.trim())?;
     Ok(Request::Save { path, args })
 }

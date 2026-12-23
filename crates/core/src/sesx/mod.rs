@@ -37,6 +37,7 @@ use crate::multitrack::MtError;
 
 pub use convert::{db_to_linear, hue_to_rgb, linear_to_db, rgb_to_hue};
 pub use open::open_sesx;
+pub(crate) use open::open_sesx_within;
 pub use write::save_sesx;
 
 /// Standard SESX XML session file extension.

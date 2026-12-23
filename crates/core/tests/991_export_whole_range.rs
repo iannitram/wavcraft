@@ -1,6 +1,9 @@
 //! #991: `save_slice` (Export Audio of Range Markers) writes `fmt `, `data` and the chunks the slice
 //! hands it, whether or not the slice happens to cover the whole document.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;

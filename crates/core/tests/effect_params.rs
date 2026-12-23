@@ -1,6 +1,9 @@
 //! Effect parameters (f14, B006/A154): the parameter description, parsing `key=value` settings,
 //! the Gain example effect, and Repeat Last Command carrying an effect's settings.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::io;
 use std::path::{Path, PathBuf};
 

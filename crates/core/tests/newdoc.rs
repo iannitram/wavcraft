@@ -1,5 +1,8 @@
 //! f30: new documents (empty, and from a clip), and the actions that make them.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 

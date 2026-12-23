@@ -3,6 +3,9 @@
 //! Positions are 0-based among the audio tracks. Ids, names, clips and mixer state belong to the
 //! track and travel with it; the selection is kept by id; non-audio tracks keep their slots.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::multitrack::soundcraft_model::{BitDepthSetting, ChannelFormat, TrackId, TrackKind};
 use wavcraft_core::multitrack::{MtError, Multitrack};
 

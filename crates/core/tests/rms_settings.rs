@@ -5,6 +5,9 @@
 //! - [0.75, 0.25] repeated has mean 0.5 and mean square 0.3125: RMS sqrt(0.3125) =
 //!   0.5590169943749475, and 0.25 once the mean is removed (0.3125 - 0.25 = 0.0625).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 

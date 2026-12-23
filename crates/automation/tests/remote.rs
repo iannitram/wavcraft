@@ -2,6 +2,9 @@
 //! It checks what goes on the wire and how replies are read; it does not run the app. The
 //! app-level check (the same steps through a running window, sample for sample) is still to do.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;

@@ -61,7 +61,7 @@
 //! - `CLOSE` → `OK count=<n>` (closes the current document); with unsaved changes `ERR …` unless `CLOSE discard`
 //! - `VIEWPORT <start frame> <frames per pixel>` → `OK view=…` (set the zoom and scroll, for scripted checks)
 //! - `ACTION view.sync.selection|zoom|playhead` toggles that View option (shown in `STATE` as `sync=`)
-//! - `QUIT` → `OK`, then the window closes; with unsaved changes in any document `ERR …` unless `QUIT discard`
+//! - `QUIT` → `OK`, then the window closes; with unsaved changes in any document `ERR …` unless `QUIT discard`; unsaved Multitrack session changes are not checked
 //! - `FILES` → `OK count=<shown> total=<n> current=<i> sort=<col:asc|desc|none> filter="…" | <row> doc=<i> current=<0|1> unsaved=<0|1> frames=<n> rate=<hz> ch=<n> bits=<b> format=<f> name=<n> path=<p> | …` (the Files panel's table); `FILES sort <col> asc|desc` (or `sort none`), `FILES filter <text>`, `FILES select <row>` (makes that row's document current), `FILES expand <row>` / `FILES collapse <row>` (a line `<row>.<ch> channel label=<n> active=<0|1>` follows an expanded file; each file row ends `expanded=<0|1>` before `size=`), `FILES select <row>.<ch>` (channels from 0: makes the file current and edits only that channel), `FILES reveal [row]` (answers the command Reveal would run; it is not run)
 //! - `SHORTCUTS` → `OK <command>=<chord>[|<chord>]…` for every command (`-` when it has none)
 //! - `SHORTCUT set <command> <chord> [reassign]` → `OK …`, or `ERR conflict: <chord> is already <command>`
@@ -87,5 +87,7 @@
 //! - `PREF reset` → `OK …` (Restore Preference Defaults; the old settings file stays as `settings.txt.reset-N`, never overwritten; custom shortcuts are kept); `PREF show` → `OK session_folder=… source=… saved_session_folder=…`
 //! - `ABOUT` → `OK notices_bytes=<n> commit=<sha7>` (opens Help › About)
 //! - `HELP shortcuts` → `OK rows=<n>` (opens Help › Keyboard Shortcuts; n is one row per bound chord in the list)
+//! - `UI state|find|click|hover|rclick|click_at|hover_at|rclick_at|key|size|open` → `OK …` (act on the drawn window as a pointer
+//!   would, by the text on screen, for scripted captures; see `app/ui_driver.rs`)
 //!
 //! Anything else, or an action that fails, answers `ERR <why>`.

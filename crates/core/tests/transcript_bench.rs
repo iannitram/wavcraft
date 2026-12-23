@@ -5,6 +5,9 @@
 //!
 //! It prints the milliseconds and asserts under 1,000 and exactly 1 new History step.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Instant;

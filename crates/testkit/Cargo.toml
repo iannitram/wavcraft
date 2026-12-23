@@ -46,4 +46,9 @@ unsafe_code = "deny"
 
 [lints.clippy]
 dbg_macro = "warn"
-todo = "warn"
+# The workspace's panic lints, repeated here because this crate sets its own lint table.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"

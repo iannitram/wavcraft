@@ -1,5 +1,8 @@
 //! Plate (b086): measured behaviour of the plate reverb through the effect seam and the stateful Run.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 

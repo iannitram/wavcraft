@@ -45,7 +45,9 @@ impl MtView {
                 let mt = self.mt.as_mut().ok_or_else(no_session)?;
                 let r = mt.save_to(&PathBuf::from(word(w, 1)))?;
                 self.message = None;
-                Ok(format!("OK exported={} offline={} path={}", r.exported, r.offline, r.path.display()))
+                let answer = format!("OK exported={} offline={} path={}", r.exported, r.offline, r.path.display());
+                self.mark_saved();
+                Ok(answer)
             }
             ("SESSION", "open") if w.len() == 2 => {
                 let offline = self.open_session(&PathBuf::from(word(w, 1)))?;

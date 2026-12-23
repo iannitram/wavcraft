@@ -1,5 +1,8 @@
 //! Convert Sample Type, Interpret Sample Rate and the conversion presets (roadmap A136, A160-A164).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

@@ -39,7 +39,7 @@ pub use open::{OpenOptions, open, open_into, open_raw};
 
 pub(crate) use aiff::{extended_to_f64, is_aiff};
 pub(crate) use error::{check_rate, malformed, unsupported};
-pub(crate) use symphonia::{check_container, format_from_codec, sample_format_of, sym_err};
+pub(crate) use symphonia::{check_container, counted_frames, format_from_codec, sample_format_of, sym_err};
 pub(crate) use wav::{Fmt, WAVE_FORMAT_IEEE_FLOAT, WAVE_FORMAT_PCM, be_u16, be_u32, fixed_str, is_wav, le_u32, le_u64, parse_fmt, tag};
 
 use aiff::{open_aiff, read_aiff_markers};

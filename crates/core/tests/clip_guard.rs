@@ -1,6 +1,9 @@
 //! B026: Amplify's clip guard and the headroom calculation ("Calculate Now"), on a document longer
 //! than one 64 K-frame chunk.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::doc::edit::{ChannelMask, Crossfades};

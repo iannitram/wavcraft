@@ -1,7 +1,10 @@
+mod assemble;
 mod build;
 mod edit;
+mod follow;
 mod query;
 mod refresh;
+mod runs;
 
 use std::sync::Arc;
 
@@ -38,8 +41,11 @@ pub struct Overview {
     /// One level per bin, block after block, in chunks of [`CHUNK_BLOCKS`] blocks (the last may be
     /// shorter). Only whole blocks are kept. A step shares the chunks it does not change.
     levels: Vec<Arc<Vec<u8>>>,
-    /// False blocks must be refreshed before contributing to a new picture.
+    /// True where the block equals a full build's.
     fresh: Vec<bool>,
+    /// True where the block is provisional (see `follow`): drawn until it is analysed again.
+    /// A block that is neither must be analysed before it contributes to a picture.
+    near: Vec<bool>,
 }
 
 impl Overview {

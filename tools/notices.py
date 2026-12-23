@@ -142,6 +142,10 @@ def dependencies(meta):
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice|unlicense|copyright|patents)", re.I)
 
 
+# Licence files of code a crate vendors below its top folder, which the search does not reach.
+VENDORED = {"libmimalloc-sys": "mimalloc/LICENSE"}
+
+
 def notice_files(folder, license_file=None):
     """Licence and notice files of a crate: top-level LICENSE*/COPYING*/NOTICE*..., files in a
     top-level LICENSES/ folder, the .txt files in a fonts/ folder, and the manifest's license-file."""
@@ -264,7 +268,7 @@ def render(rows):
         out.append(f"{name} {ver}\n{'-' * len(f'{name} {ver}')}")
         out.append(f"Licence: {expr}")
         out.append(f"Source: {repo or 'https://crates.io/crates/' + name + '/' + ver}")
-        files = notice_files(folder, lic_file)
+        files = notice_files(folder, lic_file or VENDORED.get(name))
         texts = [(f, read_text(os.path.join(folder, f))) for f in files]
         texts = [(f, t) for f, t in texts if t]
         if not texts:

@@ -33,6 +33,10 @@ dirs.workspace = true
 soundcraft-video.workspace = true
 arboard.workspace = true
 
+# #1699: see src/allocator.rs.
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+mimalloc.workspace = true
+
 [target.'cfg(windows)'.dependencies]
 # The token file's owner-only DACL (win_acl.rs). Already in Cargo.lock (0.61.2: wavcraft-testkit,
 # dirs-sys), so no new crate; these features add the Win32 security calls. MIT OR Apache-2.0.
@@ -45,7 +49,12 @@ unsafe_code = "deny"
 
 [lints.clippy]
 dbg_macro = "warn"
-todo = "warn"
+# The workspace's panic lints, repeated here because this crate sets its own lint table.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
 
 [dev-dependencies]
 yaml-rust2 = { version = "0.10", default-features = false }

@@ -1,5 +1,8 @@
 //! Item f102 (C322): a WavCraft document as a SoundCraft clip source.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use soundcraft_model::{ClipContent, SampleSource};
 use std::path::{Path, PathBuf};
 use wavcraft_core::doc::{Channel, DocState, Piece, SourceFormat};

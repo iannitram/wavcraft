@@ -1,6 +1,9 @@
 //! Generators through the editor (f21, A303/A304/A308): insert at the cursor, replace the
 //! selection, one undo step, streamed in chunks, repeatable noise.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::Editor;

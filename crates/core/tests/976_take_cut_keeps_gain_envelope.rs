@@ -1,6 +1,9 @@
 //! #976: the head and tail kept from a clip that a take covers in part play the gain the old clip
 //! played at every point (the gain envelope's value at the cut is kept), punched or not.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use soundcraft_model::time::Range;

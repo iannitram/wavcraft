@@ -13,6 +13,10 @@ impl Default for MtView {
     fn default() -> Self {
         MtView {
             mt: None,
+            saved_mark: None,
+            replacing: None,
+            close_answered: false,
+            close_answer: None,
             show: false,
             dialog: None,
             selected: None,

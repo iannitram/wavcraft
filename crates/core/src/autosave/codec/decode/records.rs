@@ -94,7 +94,7 @@ pub(super) fn apply_line(p: &mut Parsed, line: &str) -> Result<(), String> {
             let start = num(t.next())?;
             let end = num(t.next())?;
             let name = unesc(t.next().ok_or("a line is too short")?)?;
-            // Colour and description are not in the journal (the line format is fixed).
+            // Colour and description are in a `marker-style` extra record (the line format is fixed).
             p.mark_items.push((step, Marker { id, name, start, end, description: String::new(), color: 0 }));
         }
         Some("extra") => {

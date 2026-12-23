@@ -58,8 +58,15 @@ use wavcraft_core::store::default_sessions_root;
 use wavcraft_core::transport::{self, Follow, Mode, Scrub as DragTracker, Transport};
 use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit};
 
+mod autosave_status;
 mod check_fix;
+mod open_guard;
+mod record_start;
+mod session_prompt;
 mod spectral;
+mod surface_tests;
+mod ui_driver;
+mod ui_verbs;
 use wavcraft_core::workspaces::{self, Snapshot, Workspaces};
 use wavcraft_core::{
     AmpScale, AmpZoom, ChannelLayout, Clip, DocState, DocView, Document, FileFormat, GRAB_PX, History, NavPart, OpenError, SampleFormat, Selection,
@@ -802,6 +809,8 @@ pub struct WaveApp {
     check_run: CheckRun,
     /// The findings row check.next / check.prev or CHECK click last selected.
     check_row: Option<usize>,
+    /// The Before/After comparison of the last `CHECK fix` (K4.9).
+    ab: Option<check_fix::Ab>,
     /// Where the open file came from (kept while an edit leaves the document empty).
     doc_path: PathBuf,
     /// Names the current document (the save in flight belongs to one).
@@ -1276,6 +1285,7 @@ impl WaveApp {
             editor: None,
             check_run: CheckRun::default(),
             check_row: None,
+            ab: None,
             doc_path: PathBuf::new(),
             doc_id: 0,
             doc_serial: 0,
@@ -2937,6 +2947,13 @@ impl WaveApp {
     /// Open a multitrack session file (`.sesx` or `.wcsession`), switch to Multitrack view,
     /// populate the Files panel with the session's resolved media, and update Recent Files.
     fn open_multitrack_session(&mut self, path: &Path) {
+        if !self.mtv.defer_open(path) {
+            self.load_multitrack_session(path);
+        }
+    }
+
+    /// [`open_multitrack_session`](Self::open_multitrack_session) without asking about unsaved changes.
+    fn load_multitrack_session(&mut self, path: &Path) {
         match self.mtv.open_session(path) {
             Ok(offline) => {
                 self.mtv.show = true;
@@ -2998,14 +3015,11 @@ impl WaveApp {
 
     /// [`open`](Self::open), or with `raw` the headerless import (File › Import › Raw Data).
     fn open_as(&mut self, path: PathBuf, raw: Option<RawSpec>, ctx: &egui::Context) {
+        if let Some(why) = self.open_blocked() {
+            self.error = Some(why);
+            return;
+        }
         if let Some(old) = self.opening.take() {
-            old.cancel.store(true, Ordering::Relaxed);
-        }
-        if let Some(r) = self.running.take() {
-            r.job.cancel();
-        }
-        // A file being inserted belongs to the document that is being replaced.
-        if let Some(old) = self.inserting.take() {
             old.cancel.store(true, Ordering::Relaxed);
         }
         let (tx, rx) = channel();
@@ -3077,6 +3091,10 @@ impl WaveApp {
 
     fn finish_opening(&mut self) {
         let Some(Opening { path, result: rx, fresh, started, .. }) = &self.opening else { return };
+        // The file waits in the channel while an effect's result still has to land.
+        if self.open_blocked().is_some() {
+            return;
+        }
         let fresh = *fresh;
         let took = started.elapsed();
         let result = match rx.try_recv() {
@@ -3312,6 +3330,10 @@ impl WaveApp {
         if paths.is_empty() {
             return;
         }
+        if let Some(why) = self.open_blocked_for(&paths) {
+            self.error = Some(why);
+            return;
+        }
         if self.unsaved() {
             self.open_prompt = true;
         }
@@ -3323,6 +3345,12 @@ impl WaveApp {
     fn answer_open_prompt(&mut self, answer: &str, ctx: &egui::Context) -> Result<(), String> {
         if !self.open_prompt {
             return Err("no open prompt is up".to_string());
+        }
+        // "Don't Save" closes the document, which would cancel an effect started under the prompt.
+        if answer != "cancel"
+            && let Some(why) = self.open_blocked()
+        {
+            return Err(why);
         }
         self.open_prompt = false;
         match answer {
@@ -3385,7 +3413,7 @@ impl WaveApp {
     /// Start the next queued file when none is opening; report the failures when none is left.
     /// Waits while the open prompt is up or a save is running (the file opens after it).
     fn pump_open_queue(&mut self, ctx: &egui::Context) {
-        if self.opening.is_some() || self.open_prompt || self.saving.is_some() {
+        if self.opening.is_some() || self.open_prompt || self.saving.is_some() || self.open_blocked().is_some() {
             return;
         }
         self.open_after_save = false;
@@ -3423,6 +3451,9 @@ impl WaveApp {
         if self.saving.is_some() {
             return Err("wait for the save to finish".to_string());
         }
+        if let Some(why) = self.open_blocked() {
+            return Err(why);
+        }
         let to = if to_new {
             AppendTo::New
         } else {
@@ -3453,6 +3484,9 @@ impl WaveApp {
     }
 
     fn finish_appending(&mut self, ctx: &egui::Context) {
+        if self.open_blocked().is_some() {
+            return;
+        }
         let Some(a) = &self.appending else { return };
         let result = match a.result.try_recv() {
             Ok(r) => Some(r),
@@ -3613,6 +3647,9 @@ impl WaveApp {
         if i == self.docs.current() {
             return Ok(());
         }
+        if let Some(why) = self.switch_blocked() {
+            return Err(why);
+        }
         // One set of clipboards for all documents: a clip copied here can be pasted there.
         let clips = self.editor.as_mut().map(|e| (std::mem::take(&mut e.clipboards), e.current_clipboard));
         let from = self.doc_view();
@@ -3631,8 +3668,11 @@ impl WaveApp {
         self.halt_play();
         // The clipboard outlives the document it was copied from.
         let clips = self.editor.as_mut().map(|e| (std::mem::take(&mut e.clipboards), e.current_clipboard));
-        drop(self.take_slot());
-        self.recovery.stop();
+        if let Some(e) = self.take_slot().editor {
+            let dir = e.history.current().store().dir().to_path_buf();
+            drop(e);
+            self.recovery.close(&dir);
+        }
         self.check_run.forget();
         self.stats.forget();
         self.diag.forget();
@@ -3712,6 +3752,9 @@ impl WaveApp {
 
     /// File › New › Audio File: an empty untitled document.
     fn new_audio_file(&mut self, rate: u32, channels: usize, bits: u8, ctx: &egui::Context) -> Result<(), String> {
+        if let Some(why) = self.switch_blocked() {
+            return Err(why);
+        }
         let fmt = sample_format_for_bits(bits).ok_or_else(|| "the bit depth must be 16, 24 or 32 (float)".to_string())?;
         let state = newdoc::empty(&self.new_doc_options(), rate, channels, fmt).map_err(|e| e.to_string())?;
         self.add_document(state, ctx);
@@ -3725,6 +3768,9 @@ impl WaveApp {
     fn start_making(&mut self, what: &'static str, clip: Clip, ctx: &egui::Context) -> Result<(), String> {
         if self.making.is_some() {
             return Err("a new document is already being made".to_string());
+        }
+        if let Some(why) = self.switch_blocked() {
+            return Err(why);
         }
         let (tx, rx) = channel();
         let progress = Arc::new(AtomicU32::new(0));
@@ -3740,6 +3786,10 @@ impl WaveApp {
     }
 
     fn finish_making(&mut self, ctx: &egui::Context) {
+        // Work started meanwhile: the new document waits for it.
+        if self.switch_blocked().is_some() {
+            return;
+        }
         let Some(m) = &self.making else { return };
         let result = match m.result.try_recv() {
             Ok(r) => r,
@@ -3815,7 +3865,7 @@ impl WaveApp {
     /// Carries Close All on: closes documents from the first on, and stops at an unsaved one to
     /// ask. Called every frame; it waits for a prompt or a save in progress.
     fn pump_close_all(&mut self) {
-        if !self.close_all || self.confirm_close || self.saving.is_some() {
+        if !self.close_all || self.confirm_close || self.saving.is_some() || self.switch_blocked().is_some() {
             return;
         }
         loop {
@@ -3855,7 +3905,7 @@ impl WaveApp {
     }
 
     fn pump_save_all(&mut self, ctx: &egui::Context) {
-        if self.saving.is_some() || self.confirm_close {
+        if self.saving.is_some() || self.confirm_close || self.switch_blocked().is_some() {
             return;
         }
         let Some(mut run) = self.save_all.take() else { return };
@@ -4118,6 +4168,9 @@ impl WaveApp {
             self.save_recent();
             return Err(format!("{} is missing, so it was removed from Open Recent", path.display()));
         }
+        if let Some(why) = self.open_blocked_for(std::slice::from_ref(&path)) {
+            return Err(why);
+        }
         let ctx = self.ctx.clone();
         self.open(path.clone(), &ctx);
         Ok(path)
@@ -4157,6 +4210,9 @@ impl WaveApp {
     fn open_import(&mut self, k: usize) -> Result<(), String> {
         if k >= self.imports.len() {
             return Err(format!("no imported file {k}"));
+        }
+        if let Some(why) = self.open_blocked() {
+            return Err(why);
         }
         let imp = self.imports.remove(k);
         let ctx = self.ctx.clone();
@@ -4645,7 +4701,7 @@ impl WaveApp {
     /// history come back as they were at the last journal. Refused while another file has
     /// unsaved changes, or one is opening.
     fn recover_session(&mut self, index: usize, ctx: &egui::Context) -> Result<(), String> {
-        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() {
+        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() || self.open_blocked().is_some() {
             return Err("Wait for the current job to finish before recovering".to_string());
         }
         if self.unsaved() {
@@ -4653,12 +4709,13 @@ impl WaveApp {
         }
         let dir = self.recovery.offers.get(index).map(|o| o.dir.clone()).ok_or_else(|| format!("no recoverable session {index}"))?;
         let store = self.store_options();
-        let rec = wavcraft_core::autosave::recover(&dir, store).map_err(|e| format!("Could not recover: {e}"))?;
+        let mut rec = wavcraft_core::autosave::recover(&dir, store).map_err(|e| format!("Could not recover: {e}"))?;
         let cap = History::default_cap(&self.sessions.path);
         // The file last saved to. A journal from before that was recorded names only the file first
         // opened, which may not be this document's any more: with no path, the first save asks.
         let file = rec.file();
         let known = file.is_some();
+        let lost = std::mem::take(&mut rec.incomplete);
         let history = rec.into_history(cap).ok_or("Could not recover: the journal holds no steps")?;
         (self.doc_path, self.kept_type) = file.map_or_else(Default::default, |f| (f.path, f.kept));
         self.editor = Some(Editor::new(history));
@@ -4673,7 +4730,7 @@ impl WaveApp {
         self.fit_on_next_frame = true;
         self.recovery.remove(index);
         let how = if known { "File › Save keeps it" } else { "File › Save asks where to keep it" };
-        self.notice = Some(format!("Recovered the unsaved work ({how})"));
+        self.report_recovered(how, &lost);
         log::info!(target: "wavcraft", "recovery: restored the session in {}", dir.display());
         self.rebuild(ctx);
         self.edit_picture = Default::default();
@@ -4685,7 +4742,7 @@ impl WaveApp {
         if self.rec.is_active() {
             return Err("Stop recording before recovering a take".to_string());
         }
-        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() {
+        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() || self.open_blocked().is_some() {
             return Err("Wait for the current job to finish before recovering".to_string());
         }
         if self.unsaved() {
@@ -4898,6 +4955,7 @@ impl WaveApp {
             "match" => self.match_panel(ui),
             "files" => self.files_panel(ui),
             "findings" => {
+                self.ab_toggle(ui);
                 let Some(doc) = self.doc.as_ref() else {
                     ui.label("Run Episode Check to see findings.");
                     return;
@@ -6216,7 +6274,7 @@ impl WaveApp {
     }
 
     fn begin_recording(&mut self, fmt: wavcraft_core::record::RecFormat, max_secs: Option<u64>) -> Result<PathBuf, String> {
-        self.halt_play();
+        self.silence_for_take();
         self.player.set_muted(true);
         self.rec.monitor_default = self.settings.monitor_input;
         self.rec.input_device = self.settings.input_device.clone();
@@ -6284,7 +6342,7 @@ impl WaveApp {
         let pref_frames = rec_edit::offset_frames(self.offset_ms(), base.sample_rate());
         let limit = plan.limit_frames_with_offset(pref_frames).map(Max::Frames);
         let from = sel.start.saturating_sub(preroll_ms * u64::from(base.sample_rate()) / 1000);
-        self.halt_play();
+        self.silence_for_take();
         self.player.set_muted(!punch);
         self.rec.monitor_default = self.settings.monitor_input;
         self.rec.input_device = self.settings.input_device.clone();
@@ -6292,6 +6350,7 @@ impl WaveApp {
         match self.rec.start_with(fmt, limit, punch) {
             Ok(path) => {
                 self.rec.set_into(plan, base, self.doc_id, punch.then_some(from), fmt.rate);
+                self.sync_ab();
                 if punch {
                     // The preroll and the selection play from the original audio while the take waits.
                     self.player.play(from as usize, sel.end as usize);
@@ -6406,7 +6465,7 @@ impl WaveApp {
                 }
             }
         } else if open && take.frames > 0 {
-            self.open(take.path.clone(), ctx);
+            self.open_when_free(take.path.clone(), ctx);
             if take.error.is_none() {
                 self.notice = Some(format!("Recorded {}", take.path.display()));
             }
@@ -6593,6 +6652,7 @@ impl WaveApp {
 
     /// Hand the player the document to play (or none); playback ends.
     fn set_audio(&mut self, state: Option<DocState>) {
+        self.ab = None;
         self.transport.mode = Mode::Stopped;
         self.head_scrub = ScrubState::default();
         // A file's speaker mask and channel count say how it folds down to the device (A134).
@@ -6607,6 +6667,7 @@ impl WaveApp {
     /// nothing is playing or `frame` is outside what is played (before its start, or past its end),
     /// so the caller stops the play as before.
     fn carry_play_to(&mut self, frame: f64) -> bool {
+        self.ab_leave_before_for_new_play();
         let Some(plan) = self.player.playing_plan() else { return false };
         if frame < plan.start {
             return false;
@@ -6649,6 +6710,7 @@ impl WaveApp {
 
     /// Play from the cursor, or the selection, as the Loop and Skip Selection options say.
     fn start_play(&mut self) {
+        self.ab_leave_before_for_new_play();
         if self.rebuilding.is_some() {
             // The edited audio is not on the player yet, and the old buffer is the wrong one to play
             // (#377): the play starts when `finish_rebuild` hands the edited audio over.
@@ -6719,10 +6781,11 @@ impl WaveApp {
     /// Make the player run at the shuttle's speed, starting it if it is stopped.
     fn apply_shuttle(&mut self) {
         let speed = self.shuttle_speed();
-        let Some(doc) = &self.doc else { return };
         if speed == 0.0 {
             return;
         }
+        self.ab_leave_before_for_new_play();
+        let Some(doc) = &self.doc else { return };
         let (frames, backward, looping) = (doc.frames(), speed < 0.0, self.transport.looping);
         self.head_scrub.pos = None;
         let sel = self.selection.start()..self.selection.end();
@@ -6765,6 +6828,7 @@ impl WaveApp {
 
     /// Rewind (`dir` -1) or Fast Forward (1) one step: the playhead while playing, else the cursor.
     fn step_playhead(&mut self, dir: i8) {
+        self.ab_leave_before_for_new_play();
         let Some(doc) = &self.doc else { return };
         let (frames, step) = (doc.frames() as i64, (transport::STEP_SECS * f64::from(doc.sample_rate())) as i64);
         let delta = i64::from(dir) * step;
@@ -6781,6 +6845,7 @@ impl WaveApp {
     /// the selection, searched from where the playhead is. While playing or paused the play seeks
     /// there; when stopped the drawn playhead moves (`head_scrub.pos`) and the selection stays.
     fn move_playhead(&mut self, next: bool) {
+        self.ab_leave_before_for_new_play();
         let Some(doc) = self.doc.as_ref() else { return };
         let frames = doc.frames() as u64;
         // The markers the window shows are the open editor's current state.
@@ -6814,6 +6879,7 @@ impl WaveApp {
 
     /// Scrub: put the playhead at `frame` and play a short grain there, at the speed of the drag.
     fn scrub_to(&mut self, frame: usize) {
+        self.ab_leave_before_for_new_play();
         let Some(doc) = &self.doc else { return };
         let (frames, rate) = (doc.frames(), doc.sample_rate());
         if self.transport.mode != Mode::Stopped {
@@ -7217,6 +7283,7 @@ impl WaveApp {
         if id == ActionId::EpisodeCheck {
             let Some(state) = self.editor.as_ref().map(|e| e.history.current().clone()) else { return Err("no file is open".to_string()) };
             self.check_run.start(state, ctx);
+            self.sync_ab();
             return Ok(false);
         }
         if matches!(id, ActionId::CheckNext | ActionId::CheckPrev) {
@@ -8778,6 +8845,9 @@ impl WaveApp {
     fn start_preview(&mut self) -> Result<usize, String> {
         let Some(dialog) = self.effect_dialog.as_ref().filter(|d| d.generator) else { return Err("no generator dialog is open".to_string()) };
         let Some(doc) = self.doc.as_ref() else { return Err("no file is open".to_string()) };
+        if self.rec.is_active() {
+            return Err("stop recording to preview".to_string());
+        }
         let g = wavcraft_core::generate::all()[usize::from(dialog.index)];
         wavcraft_core::generate::validate(g, &dialog.values)?;
         let rate = doc.sample_rate();
@@ -9304,18 +9374,18 @@ impl WaveApp {
         if self.clip_edit.is_some() {
             return Err("a clip source is already open: Return to session first".into());
         }
-        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() {
+        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() || self.open_blocked().is_some() {
             return Err("busy: wait for the open, edit or save to finish".into());
         }
         if self.doc.is_some() && (self.unsaved() || self.doc_path.as_os_str().is_empty()) {
             return Err("save the open document first: opening the clip source replaces it".into());
         }
         let (source, name, wav) = self.mtv.clip_source_wav(track, i).map_err(|e| e.0)?;
-        let dir = std::env::temp_dir().join(format!("wavcraft-clip-source-{}-{}", std::process::id(), self.doc_id));
-        std::fs::create_dir_all(&dir).map_err(|e| format!("cannot make a folder for the source: {e}"))?;
-        let stem: String = name.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
+        let dir = wavcraft_core::save::create_private_dir(&std::env::temp_dir(), "wavcraft-clip-source")
+            .map_err(|e| format!("cannot make a folder for the source: {e}"))?;
+        let stem: String = name.chars().take(100).map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
         let path = dir.join(format!("{}.wav", stem.trim()));
-        if let Err(e) = std::fs::write(&path, wav) {
+        if let Err(e) = wavcraft_core::save::write_file_atomic(&path, &wav, true) {
             let _ = std::fs::remove_dir_all(&dir);
             return Err(format!("cannot write the source: {e}"));
         }
@@ -9331,7 +9401,7 @@ impl WaveApp {
     /// Multitrack view is shown and the document that was open before comes back.
     fn return_to_session(&mut self, ctx: &egui::Context) -> Result<String, String> {
         let Some(edit) = self.clip_edit.take() else { return Err("no clip source is open: CLIP edit <track> <i> first".into()) };
-        let busy = self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some();
+        let busy = self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() || self.open_blocked().is_some();
         let ready = !busy && self.doc.is_some() && self.doc_path == edit.path;
         if !ready {
             let why = if busy {
@@ -9389,6 +9459,7 @@ impl WaveApp {
     /// Show the current step: build its peaks (reading the store a chunk at a time) on a worker
     /// thread. No samples are copied; the views and the player read the step from the store.
     fn rebuild(&mut self, ctx: &egui::Context) {
+        self.sync_ab();
         self.edit_picture.begin();
         self.matcher.audio_changed();
         let Some(editor) = &self.editor else { return };
@@ -9432,6 +9503,7 @@ impl WaveApp {
         let channels = editor.channels.within(base.channel_count());
         let job = jobs::Job::spawn_replace(base, range, channels, label, editor.crossfades, Some(wake), producer);
         self.running = Some(Running { job, fix: None });
+        self.sync_ab();
         self.halt_play();
         self.error = None;
         self.notice = None;
@@ -9464,6 +9536,7 @@ impl WaveApp {
             convert::convert(doc, &settings, cancel, progress)
         });
         self.running = Some(Running { job, fix: None });
+        self.sync_ab();
         self.halt_play();
         self.error = None;
         self.notice = None;
@@ -9921,7 +9994,7 @@ impl WaveApp {
                     slot.doc_path = path.clone();
                     slot.kept_type = kept;
                     if let Some(e) = &slot.editor {
-                        crate::recovery::refile(&e.history, &path, kept);
+                        self.recovery.refile(&e.history, &path, kept);
                     }
                     if let Some(doc) = slot.doc.as_mut() {
                         doc.path = path.clone();
@@ -9961,7 +10034,7 @@ impl WaveApp {
                     self.remove_current();
                 } else if then_close {
                     // Not allow_close: another document may still have unsaved changes.
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    self.close_again(ctx);
                 }
             }
             Err(SaveError::Cancelled) => {
@@ -10295,7 +10368,10 @@ impl WaveApp {
             if !self.unsaved()
                 && let Some(p) = self.docs.parked().iter().position(|s| is_unsaved(&s.editor, &s.saved))
             {
-                let _ = self.switch_doc(if p < self.docs.current() { p } else { p + 1 });
+                // Refused: the close is off, rather than asking about the wrong document.
+                if let Err(e) = self.switch_doc(if p < self.docs.current() { p } else { p + 1 }) {
+                    (self.error, self.confirm_close) = (Some(e), false);
+                }
             }
         }
         if !self.confirm_close {
@@ -10335,7 +10411,7 @@ impl WaveApp {
                 let only_doc = std::mem::take(&mut self.closing_doc);
                 self.remove_current();
                 if !only_doc {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    self.close_again(ctx);
                 }
             }
             Some(_) => {
@@ -10880,6 +10956,7 @@ impl WaveApp {
                     let row_index = command.strip_prefix("fix ").and_then(|value| value.trim().parse::<usize>().ok());
                     self.check_fix(row_index, ctx)
                 }
+                command if command == "ab" || command.starts_with("ab ") => self.check_ab(command.trim_start_matches("ab")),
                 command if command == "pin" || command.starts_with("pin ") => {
                     let row_index = command.strip_prefix("pin ").and_then(|value| value.trim().parse::<usize>().ok());
                     self.select_and_play_finding("pin", row_index)
@@ -10914,9 +10991,10 @@ impl WaveApp {
                         Err(_) => "ERR CHECK verify <mp3>".to_string(),
                     }
                 }
-                _ => "ERR CHECK run|cancel|state|list|summary|click <row>|fix <row>|pin <row>|verify <mp3>".to_string(),
+                _ => "ERR CHECK run|cancel|state|list|summary|click <row>|fix <row>|ab before|after|pin <row>|verify <mp3>".to_string(),
             },
             "FILLERS" => self.control_fillers(rest, ctx),
+            "UI" => self.control_ui(rest, ctx),
             "RUN_SCRIPT" => {
                 let path = rest.trim();
                 if path.is_empty() {
@@ -11173,6 +11251,7 @@ impl WaveApp {
             // Play frames <from> <to> (scripted checks of playback from the store). With no
             // numbers, play from the selection (to its end, or the file's end for a cursor), as Space does.
             "PLAY" => {
+                self.ab_leave_before_for_new_play();
                 let mut it = rest.split_whitespace().map(str::parse::<usize>);
                 match (it.next(), it.next(), &self.doc) {
                     _ if rest.trim().is_empty() => match &self.doc {
@@ -11231,10 +11310,13 @@ impl WaveApp {
                 Err(_) => "ERR HOLD_BUSY <ms>".to_string(),
             },
             "OPEN" => match wavcraft_automation::Request::parse(line) {
-                Ok(wavcraft_automation::Request::Open(path)) => {
-                    self.open(path, ctx);
-                    "OK".to_string()
-                }
+                Ok(wavcraft_automation::Request::Open(path)) => match self.open_blocked_for(std::slice::from_ref(&path)) {
+                    Some(why) => format!("ERR {why}"),
+                    None => {
+                        self.scripted_open(path, ctx);
+                        "OK".to_string()
+                    }
+                },
                 Err(e) => format!("ERR {e}"),
                 _ => "ERR OPEN <path>".to_string(),
             },
@@ -11243,6 +11325,9 @@ impl WaveApp {
             "OPEN_PICK" if !rest.trim().is_empty() => {
                 let paths = split_paths(rest);
                 let n = paths.len();
+                if let Some(why) = self.open_blocked_for(&paths) {
+                    return format!("ERR {why}");
+                }
                 self.request_open(paths);
                 format!("OK queued={n} prompt={}", u8::from(self.open_prompt))
             }
@@ -11253,10 +11338,13 @@ impl WaveApp {
             },
             // IMPORT_RAW <path> rate=<hz> ch=<n> fmt=<s16le|s24be|f32le|u8|...> [offset=<bytes>]
             "IMPORT_RAW" => match parse_import_raw(rest) {
-                Ok((path, spec)) => {
-                    self.open_as(path, Some(spec), ctx);
-                    "OK".to_string()
-                }
+                Ok((path, spec)) => match self.open_blocked() {
+                    Some(why) => format!("ERR {why}"),
+                    None => {
+                        self.open_as(path, Some(spec), ctx);
+                        "OK".to_string()
+                    }
+                },
                 Err(e) => format!("ERR {e}"),
             },
             // Insert › Audio from File at the cursor (or over the selection); poll STATE until busy=0.
@@ -11348,6 +11436,9 @@ impl WaveApp {
             "OPEN_MANY" if !rest.trim().is_empty() => {
                 let paths = split_paths(rest);
                 let n = paths.len();
+                if let Some(why) = self.open_blocked_for(&paths) {
+                    return format!("ERR {why}");
+                }
                 self.open_many(paths);
                 format!("OK queued={n}")
             }
@@ -12762,6 +12853,7 @@ impl WaveApp {
             return Err("no file is open".to_string());
         }
         self.halt_play();
+        self.ab_leave_before_for_new_play();
         let Some(editor) = self.editor.as_ref() else { return Err("no file is open".to_string()) };
         let doc = editor.history.current();
         if self.playlist_ui.start(doc.markers(), doc.len_frames()) { Ok(()) } else { Err("the playlist has no range to play".to_string()) }
@@ -13438,6 +13530,10 @@ impl WaveApp {
                         self.new_audio = Some(NewAudio::default());
                         ui.close();
                     }
+                    if menus::bar::NEW_SESSION.offered_in(v1::RELEASE) && ui.button(menus::bar::NEW_SESSION.label()).clicked() {
+                        self.mtv.request_new_session();
+                        ui.close();
+                    }
                 });
                 let mac = cfg!(target_os = "macos");
                 let has_doc = self.editor.is_some() && self.saving.is_none();
@@ -13510,12 +13606,6 @@ impl WaveApp {
                     }
                 });
                 if menus::bar::NEW_SESSION.offered_in(v1::RELEASE) {
-                    ui.menu_button(menus::bar::NEW.label(), |ui| {
-                        if ui.button(menus::bar::NEW_SESSION.label()).clicked() {
-                            self.mtv.open_dialog();
-                            ui.close();
-                        }
-                    });
                     let has_session = self.mtv.mt.is_some();
                     if ui.add_enabled(has_session, egui::Button::new(menus::bar::SAVE_SESSION.label())).clicked() {
                         self.mtv.save_session_dialog(false);
@@ -13526,12 +13616,8 @@ impl WaveApp {
                         ui.close();
                     }
                     if ui.button(menus::bar::OPEN_SESSION.label()).clicked() {
-                        if let Some(p) = self.mtv.open_session_dialog() {
-                            self.mtv.show = true;
-                            self.cdv.show = false;
-                            self.workbench_center_tab = WorkbenchCenterTab::Editor;
-                            self.note_recent(&p);
-                            self.populate_files_from_session();
+                        if let Some(p) = MtView::pick_session_file() {
+                            self.open_multitrack_session(&p);
                         }
                         ui.close();
                     }
@@ -15751,7 +15837,9 @@ impl eframe::App for WaveApp {
         let unsaved = self.unsaved();
         self.recovery.configure(self.settings.autosave_enabled, self.settings.autosave_interval_secs);
         self.recovery.track(self.editor.as_ref(), &self.doc_path, self.kept_type, unsaved, ctx);
+        self.report_autosave(ctx);
         self.batch.poll();
+        self.sync_ab();
         self.playlist_ui.tick(&mut self.player);
         if self.playlist_ui.running() {
             ctx.request_repaint();
@@ -15843,6 +15931,7 @@ impl eframe::App for WaveApp {
             }
         }
         self.close_prompt(&ctx);
+        self.session_prompt(&ctx);
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
         self.transcript_confirm_window(&ctx);
@@ -17875,3 +17964,7 @@ mod s5_6_recovery_roots_tests;
 #[cfg(test)]
 #[path = "l5_5_find_tests.rs"]
 mod l5_5_find_tests;
+
+#[cfg(all(test, unix))]
+#[path = "app/clip_source_tests.rs"]
+mod clip_source_tests;

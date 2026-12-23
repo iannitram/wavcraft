@@ -1,0 +1,170 @@
+# The surfaces tools/alpha/design-shots.py captures; docs/design/surfaces.md lists the same ids.
+# Columns (tab separated): id, name, covers (| separated), steps ( ; separated), expect ( ; separated), same-picture-as.
+panel.editor	Editor (waveform and spectral), toolbar, Levels strip, status bar, Studio face	panel:editor|toolbar|view:both|face:studio|levels	-	Time Selection (T)	-
+panel.waveform	Waveform display alone	panel:waveform|view:waveform	PANEL close spectral	?PANELS=>spectral=0	-
+panel.spectral	Spectral Frequency Display alone	panel:spectral|view:spectral	PANEL close waveform	?PANELS=>waveform=0	-
+panel.rack	Effects Rack panel, docked	panel:rack	PANEL activate rack	?PANELS=>rack=1	panel.editor
+panel.history	History panel, docked	panel:history	ACTION effect.reverse ; PANEL activate history	?PANELS=>history=1	-
+panel.selection	Selection/View panel, docked	panel:selection	PANEL activate selection	?PANELS=>selection=1	panel.editor
+panel.playlist	Playlist panel, docked	panel:playlist	PANEL activate playlist	?PANELS=>playlist=1	-
+panel.properties	Properties panel, docked	panel:properties	PANEL activate properties	?PANELS=>properties=1	-
+panel.transport	Transport panel, docked	panel:transport	PANEL activate transport	?PANELS=>transport=1	-
+panel.time	Time panel, docked	panel:time	PANEL activate time	?PANELS=>time=1	-
+panel.zoom	Zoom panel, docked	panel:zoom	PANEL activate zoom	?PANELS=>zoom=1	-
+panel.tools	Tools panel, docked	panel:tools	PANEL activate tools	?PANELS=>tools=1	panel.editor
+panel.files	Files panel, docked	panel:files	PANEL activate files	?PANELS=>files=1	-
+panel.markers	Markers panel, docked	panel:markers	ACTION marker.add ; PANEL activate markers	?PANELS=>markers=1	-
+panel.match	Match Loudness panel, docked	panel:match	PANEL activate match	?PANELS=>match=1	-
+panel.findings	Episode Check panel, docked	panel:findings	PANEL activate findings	?PANELS=>findings=1	-
+panel.transcript	Transcript panel, docked	panel:transcript	PANEL activate transcript	?PANELS=>transcript=1	-
+float.rack	Effects Rack panel, floating	float:rack	PANEL float rack 300 200 520 460	?PANELS=>floating=rack	-
+float.history	History panel, floating	float:history	ACTION effect.reverse ; PANEL float history 300 200 520 460	?PANELS=>floating=history	-
+float.selection	Selection/View panel, floating	float:selection	PANEL float selection 300 200 520 460	?PANELS=>floating=selection	-
+float.playlist	Playlist panel, floating	float:playlist	PANEL float playlist 300 200 520 460	?PANELS=>floating=playlist	-
+float.properties	Properties panel, floating	float:properties	PANEL float properties 300 200 520 460	?PANELS=>floating=properties	-
+float.transport	Transport panel, floating	float:transport	PANEL float transport 300 200 520 460	?PANELS=>floating=transport	-
+float.time	Time panel, floating	float:time	PANEL float time 300 200 520 460	?PANELS=>floating=time	-
+float.zoom	Zoom panel, floating	float:zoom	PANEL float zoom 300 200 520 460	?PANELS=>floating=zoom	-
+float.tools	Tools panel, floating	float:tools	PANEL float tools 300 200 520 460	?PANELS=>floating=tools	-
+float.files	Files panel, floating	float:files	PANEL float files 300 200 520 460	?PANELS=>floating=files	-
+float.markers	Markers panel, floating	float:markers	ACTION marker.add ; PANEL float markers 300 200 520 460	?PANELS=>floating=markers	-
+float.match	Match Loudness panel, floating	float:match	PANEL float match 300 200 520 460	?PANELS=>floating=match	-
+float.findings	Episode Check panel, floating	float:findings	PANEL float findings 300 200 520 460	?PANELS=>floating=findings	-
+float.transcript	Transcript panel, floating	float:transcript	PANEL float transcript 300 200 520 460	?PANELS=>floating=transcript	-
+panel.levels.hidden	Levels strip hidden	-	METERS show 0	?PANELS=>levels=0	-
+panel.metadata	Metadata panel	-	UI click #0 View ; UI click Metadata panel	Metadata	-
+panel.maximized	A maximized panel	-	PANEL maximize history	Restore (`)	-
+editor.hud	Amplitude HUD over a selection	-	SELECT 48000 144000	Gain*	-
+editor.documents	Two documents open (document tabs)	-	!two	second.wav*	-
+editor.workbench	Workbench layout	-	PREF set layout_style workbench	Standard Layout	-
+face.podcast.record	Podcast face, Record step	face:podcast	FACE podcast ; STEP record	?STATE=>step=record	-
+face.podcast.clean	Podcast face, Clean step	face:podcast	FACE podcast ; STEP clean	?STATE=>step=clean	-
+face.podcast.check	Podcast face, Check step	face:podcast	FACE podcast ; STEP check	?STATE=>step=check	-
+face.podcast.publish	Podcast face, Publish step	face:podcast	FACE podcast ; STEP publish	?STATE=>step=publish	-
+state.empty	Empty: no file open	state:empty	!empty	Open	-
+state.disabled	Disabled entries: File menu with no file	state:disabled	!empty ; UI click #0 File	Quit	-
+state.busy	Busy: a job running	state:busy	SELECT 0 240000 ; JOB testslow 30000	?STATE=>busy=1	-
+state.error	Error: a file that cannot be opened	state:error	OPEN /nonexistent/missing.wav	/nonexistent/missing.wav*	panel.editor
+state.check.findings	Episode Check with a finished report	-	CHECK run ; !idle ; PANEL activate findings	?CHECK state=>running=0	-
+menu.file	File menu	menu:File	UI click #0 File	Quit	-
+menu.edit	Edit menu	menu:Edit	UI click #0 Edit	Add Marker	-
+menu.effects	Effects menu	menu:Effects	UI click #0 Effects	Show Effects Rack	-
+menu.favorites	Favorites menu	menu:Favorites	UI click #0 Favorites	Fade In…	-
+menu.view	View menu	menu:View	UI click #0 View	Frequency scale	-
+menu.window	Window menu	menu:Window	UI click #0 Window	Reset Panel Layout	-
+menu.help	Help menu	menu:Help	UI click #0 Help	About WavCraft…	-
+menu.file.open_recent	File > Open Recent	menu:Open Recent	UI click #0 File ; UI hover Open Recent	Clear Recent	-
+menu.file.open_append	File > Open Append	menu:Open Append	UI click #0 File ; UI hover Open Append	To New…	-
+menu.file.new	File > New	menu:New	UI click #0 File ; UI hover New	Audio File…	-
+menu.file.sample_type_on_save	File > Sample Type on Save	menu:Sample Type on Save	UI click #0 File ; UI hover Sample Type on Save	Keep the file's own	-
+menu.file.import	File > Import	menu:Import	UI click #0 File ; UI hover Import	Raw Data…	-
+menu.file.export	File > Export	menu:Export	UI click #0 File ; UI hover Export	File…	-
+menu.edit.select	Edit > Select	menu:Select	UI click #0 Edit ; UI hover Select	Select All	-
+menu.edit.enable_channels	Edit > Enable Channels	menu:Enable Channels	UI click #0 Edit ; UI hover Enable Channels	Select Channel by Drag Position	-
+menu.edit.snapping	Edit > Snapping	menu:Snapping	UI click #0 Edit ; UI hover Snapping	Snap to Markers	-
+menu.edit.preferences	Edit > Preferences	menu:Preferences	UI click #0 Edit ; UI hover Preferences	Appearance…	-
+menu.effects.generate	Effects > Generate	menu:Generate	UI click #0 Effects ; UI hover Generate	Tones…	-
+menu.effects.amplitude_and_compression	Effects > Amplitude and Compression	menu:Amplitude and Compression	UI click #0 Effects ; UI hover Amplitude and Compression	Amplify…	-
+menu.effects.delay_and_echo	Effects > Delay and Echo	menu:Delay and Echo	UI click #0 Effects ; UI hover Delay and Echo	Echo…	-
+menu.effects.diagnostics	Effects > Diagnostics	menu:Diagnostics	UI click #0 Effects ; UI hover Diagnostics	Delete Silence	-
+menu.effects.filter_and_eq	Effects > Filter and EQ	menu:Filter and EQ	UI click #0 Effects ; UI hover Filter and EQ	FFT Filter…	-
+menu.effects.modulation	Effects > Modulation	menu:Modulation	UI click #0 Effects ; UI hover Modulation	Phaser…	-
+menu.effects.noise_reduction_restoration	Effects > Noise Reduction / Restoration	menu:Noise Reduction / Restoration	UI click #0 Effects ; UI hover Noise Reduction / Restoration	Capture Noise Print	-
+menu.effects.reverb	Effects > Reverb	menu:Reverb	UI click #0 Effects ; UI hover Reverb	Plate…	-
+menu.effects.special	Effects > Special	menu:Special	UI click #0 Effects ; UI hover Special	Saturator…	-
+menu.effects.time_and_pitch	Effects > Time and Pitch	menu:Time and Pitch	UI click #0 Effects ; UI hover Time and Pitch	Pitch Shifter…	-
+menu.view.frequency_scale	View > Frequency scale	menu:Frequency scale	UI click #0 View ; UI hover Frequency scale	Linear	-
+menu.view.spectral_display	View > Spectral display	menu:Spectral display	UI click #0 View ; UI hover Spectral display	Resolution up	-
+menu.view.playback_resampling	View > Playback Resampling	menu:Playback Resampling	UI click #0 View ; UI hover Playback Resampling	High quality	-
+menu.view.zoom_to_time	View > Zoom to Time	menu:Zoom to Time	UI click #0 View ; UI hover Zoom to Time	Set Slot 1 from View	-
+menu.view.snapping	View > Snapping	menu:Snapping	UI click #0 View ; UI hover Snapping	Snap to Markers	-
+menu.view.time_display	View > Time Display	menu:Time Display	UI click #0 View ; UI hover Time Display	Samples*	-
+menu.view.language	View > Language	menu:Language	UI click #0 View ; UI hover Language	English	-
+menu.window.workspace	Window > Workspace	menu:Workspace	UI click #0 Window ; UI hover Workspace	Save as New Workspace	-
+context.editor	Right-click menu of the editor	context:editor	SELECT 48000 96000 ; UI rclick_at 560 180	Deselect All	-
+context.ruler	Right-click menu of the time ruler	context:ruler	UI rclick_at 560 80	Snap to Markers	-
+context.history	Right-click menu of the History panel	context:history	ACTION effect.reverse ; UI click History ; UI rclick_at 1150 700	#1 Redo	-
+context.history_row	Right-click menu of a History state	context:history_row	ACTION effect.reverse ; UI click History ; UI rclick Reverse	#1 Delete State	-
+context.panel_tab	Right-click menu of a panel tab	context:panel_tab	UI rclick History	Undock Panel (float)	-
+context.panel_button	A panel's menu button	menu:≡	UI click ≡	Close Panel	-
+context.history_button	History panel's menu button	-	ACTION effect.reverse ; UI click History ; UI click ≡	Close Panel	-
+context.files_row	Right-click menu of a file in the Files panel	context:files_row	UI click Files ; UI rclick test.wav	#1 Open…	-
+context.status	Status bar field menu	context:status	UI rclick_at 1100 1188	Show in the status bar	-
+context.zoom_preset	Right-click menu of a Zoom panel preset	context:zoom_preset	PANEL close rack ; UI click Zoom ; UI rclick 4	Set from current view	-
+menu.columns.files	Files panel Columns menu	menu:Columns	DIVIDER drag left 250 0 ; UI click Files ; UI click Columns	Title	-
+menu.columns.markers	Markers panel Columns menu	-	UI click Markers ; UI click Columns	description	-
+menu.rack.load	Effects Rack: Load rack menu	menu:Load rack	PRESET save rack Demo ; UI click Load rack	#0 Demo	-
+menu.rack.delete	Effects Rack: Delete rack menu	menu:Delete rack	PRESET save rack Demo ; UI click Delete rack	#0 Demo	-
+menu.rack.slot	Effects Rack: a slot's menu	menu:...	RACK set 1 gain ; UI click ...	Save preset	-
+menu.rack.picker	Effects Rack: slot effect picker	-	UI click #0 (empty)	DeEsser	-
+menu.window.delete_workspace	Window > Workspace > Delete Workspace	menu:Delete Workspace	WORKSPACE save Demo ; WORKSPACE switch Default ; UI click #0 Window ; UI hover Workspace ; UI hover Delete Workspace	Demo	-
+dialog.preferences.general	Preferences, General page	pref:General|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click General…	Cancel	-
+dialog.preferences.appearance	Preferences, Appearance page	pref:Appearance|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Appearance…	Cancel	-
+dialog.preferences.audio_channel_mapping	Preferences, Audio Channel Mapping page	pref:Audio Channel Mapping|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Audio Channel Mapping…	Cancel	-
+dialog.preferences.audio_hardware	Preferences, Audio Hardware page	pref:Audio Hardware|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Audio Hardware…	Cancel	-
+dialog.preferences.auto_save	Preferences, Auto Save page	pref:Auto Save|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Auto Save…	Cancel	-
+dialog.preferences.control_surface	Preferences, Control Surface page	pref:Control Surface|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Control Surface…	Cancel	-
+dialog.preferences.data	Preferences, Data page	pref:Data|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Data…	Cancel	-
+dialog.preferences.effects	Preferences, Effects page	pref:Effects|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Effects…	Cancel	-
+dialog.preferences.media_disk_cache	Preferences, Media & Disk Cache page	pref:Media & Disk Cache|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Media & Disk Cache…	Cancel	-
+dialog.preferences.memory	Preferences, Memory page	pref:Memory|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Memory…	Cancel	-
+dialog.preferences.markers_metadata	Preferences, Markers & Metadata page	pref:Markers & Metadata|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Markers & Metadata…	Cancel	-
+dialog.preferences.multitrack	Preferences, Multitrack page	pref:Multitrack|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Multitrack…	Cancel	-
+dialog.preferences.multitrack_clips	Preferences, Multitrack Clips page	pref:Multitrack Clips|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Multitrack Clips…	Cancel	-
+dialog.preferences.playback_and_recording	Preferences, Playback and Recording page	pref:Playback and Recording|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Playback and Recording…	Cancel	-
+dialog.preferences.spectral_displays	Preferences, Spectral Displays page	pref:Spectral Displays|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Spectral Displays…	Cancel	-
+dialog.preferences.time_display	Preferences, Time Display page	pref:Time Display|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Time Display…	Cancel	-
+dialog.preferences.video	Preferences, Video page	pref:Video|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Video…	Cancel	-
+dialog.preferences.loudness	Preferences, Loudness page	pref:Loudness|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Loudness…	Cancel	-
+dialog.shortcuts.editor	Keyboard Shortcuts editor	window:Keyboard Shortcuts	UI click #0 Edit ; UI click Keyboard Shortcuts…	Keyboard Shortcuts	-
+dialog.shortcuts.help	Keyboard Shortcuts list (Help)	window:Keyboard Shortcuts	HELP shortcuts	Keyboard Shortcuts	-
+dialog.about	About WavCraft	window:About WavCraft	ABOUT	About WavCraft	-
+dialog.convert	Convert Sample Type	window:Convert Sample Type	ACTION edit.convertSampleType	Convert Sample Type	-
+dialog.interpret	Interpret Sample Rate	window:Interpret Sample Rate	ACTION edit.interpretSampleRate	Interpret Sample Rate	-
+dialog.insert_silence	Insert Silence	window:Insert Silence	ACTION edit.insertSilence	Insert Silence	-
+dialog.tempo	Edit Tempo	window:Edit Tempo	ACTION view.editTempo	Edit Tempo	-
+dialog.frame_rate	Custom frame rate	window:Custom frame rate	ACTION view.time_display.custom	Custom frame rate	-
+dialog.new_audio	New Audio File	window:New Audio File	UI click #0 File ; UI hover New ; UI click Audio File…	New Audio File	-
+dialog.new_recording	New Recording	window:New Recording	UI click #0 File ; UI click New Recording…	New Recording	-
+dialog.mic_check	Mic Check	window:Mic Check	ACTION meter.input.micCheck	Mic Check	-
+dialog.metadata_display	Metadata Display	window:Metadata Display	METADATA open	Metadata Display	-
+dialog.restore_defaults	Restore Preference Defaults	window:Restore Preference Defaults	UI click #0 File ; UI click Restore Preference Defaults…	Restore Preference Defaults	-
+dialog.save_as	Save As / Export	window:Save As / Export	UI click #0 File ; UI click Save As…	Save As / Export	-
+dialog.raw_import	Import Raw Data	window:Import Raw Data	UI open rawimport {wav}	Import Raw Data	-
+dialog.unsaved_close	Unsaved changes, on closing	window:Unsaved changes	ACTION effect.reverse ; UI click #0 File ; UI click Close	Unsaved changes	-
+dialog.unsaved_open	Unsaved changes, on opening another file	window:Unsaved changes	ACTION effect.reverse ; OPEN_PICK {second}	Unsaved changes	dialog.unsaved_close
+dialog.clear_history	Clear History	window:Clear History	ACTION effect.reverse ; PANELMENU history run clear_history	Remove every step*	-
+dialog.speech_model	Download Speech Model	window:Download Speech Model	UI open speechmodel	Download Speech Model	-
+dialog.recovery	Recover unsaved work	window:Recover unsaved work	!crash	Recover unsaved work	-
+dialog.amplitude_stats	Amplitude/Loudness Statistics	window:Amplitude/Loudness Statistics	UI click #0 Window ; UI click Amplitude/Loudness Statistics	Measure	-
+dialog.sample_stats	Sample Statistics	window:Sample Statistics	ACTION stats.show	Sample Statistics	-
+dialog.effect.gain	Effect: Gain	effect:gain	EFFECT_DIALOG gain	?EFFECT_DIALOG=>open=gain	-
+dialog.effect.parametric_eq	Effect: Parametric Equalizer	effect:parametric_eq|window:Effect - Parametric Equalizer	EFFECT_DIALOG parametric_eq	?EFFECT_DIALOG=>open=parametric_eq	-
+dialog.effect.high_pass	Effect: High-Pass Filter	effect:high_pass	EFFECT_DIALOG high_pass	?EFFECT_DIALOG=>open=high_pass	-
+dialog.effect.low_pass	Effect: Low-Pass Filter	effect:low_pass	EFFECT_DIALOG low_pass	?EFFECT_DIALOG=>open=low_pass	-
+dialog.effect.notch	Effect: Notch Filter	effect:notch	EFFECT_DIALOG notch	?EFFECT_DIALOG=>open=notch	-
+dialog.effect.dynamics	Effect: Dynamics	effect:dynamics	EFFECT_DIALOG dynamics	?EFFECT_DIALOG=>open=dynamics	-
+dialog.effect.deesser	Effect: DeEsser	effect:deesser	EFFECT_DIALOG deesser	?EFFECT_DIALOG=>open=deesser	-
+dialog.effect.reverb	Effect: Reverb	effect:reverb	EFFECT_DIALOG reverb	?EFFECT_DIALOG=>open=reverb	-
+dialog.effect.delay	Effect: Delay	effect:delay	EFFECT_DIALOG delay	?EFFECT_DIALOG=>open=delay	-
+dialog.effect.plate	Effect: Plate	effect:plate	EFFECT_DIALOG plate	?EFFECT_DIALOG=>open=plate	-
+dialog.effect.pitch_shift	Effect: Pitch Shifter	effect:pitch_shift	EFFECT_DIALOG pitch_shift	?EFFECT_DIALOG=>open=pitch_shift	-
+dialog.effect.saturator	Effect: Saturator	effect:saturator	EFFECT_DIALOG saturator	?EFFECT_DIALOG=>open=saturator	-
+dialog.effect.fade_in	Effect: Fade In	effect:fade_in	EFFECT_DIALOG fade_in	?EFFECT_DIALOG=>open=fade_in	-
+dialog.effect.fade_out	Effect: Fade Out	effect:fade_out	EFFECT_DIALOG fade_out	?EFFECT_DIALOG=>open=fade_out	-
+dialog.effect.noise_reduction	Effect: Noise Reduction	effect:noise_reduction	EFFECT_DIALOG noise_reduction	?EFFECT_DIALOG=>open=noise_reduction	-
+dialog.effect.fft_filter	Effect: FFT Filter	effect:fft_filter	EFFECT_DIALOG fft_filter	?EFFECT_DIALOG=>open=fft_filter	-
+dialog.effect.phase_correction	Effect: Automatic Phase Correction	effect:phase_correction	EFFECT_DIALOG phase_correction	?EFFECT_DIALOG=>open=phase_correction	-
+dialog.effect.channel_mixer	Effect: Channel Mixer	effect:channel_mixer	EFFECT_DIALOG channel_mixer	?EFFECT_DIALOG=>open=channel_mixer	-
+dialog.effect.graphic_eq	Effect: Graphic EQ	effect:graphic_eq	EFFECT_DIALOG graphic_eq	?EFFECT_DIALOG=>open=graphic_eq	-
+dialog.effect.speech_leveler	Effect: Speech Volume Leveler	effect:speech_leveler	EFFECT_DIALOG speech_leveler	?EFFECT_DIALOG=>open=speech_leveler	-
+dialog.effect.time_shift	Effect: Time Shift	effect:time_shift	EFFECT_DIALOG time_shift	?EFFECT_DIALOG=>open=time_shift	-
+dialog.effect.normalize	Effect: Normalize	effect:normalize	EFFECT_DIALOG normalize	?EFFECT_DIALOG=>open=normalize	-
+dialog.effect.amplify	Effect: Amplify	effect:amplify	EFFECT_DIALOG amplify	?EFFECT_DIALOG=>open=amplify	-
+dialog.effect.echo	Effect: Echo	effect:echo	EFFECT_DIALOG echo	?EFFECT_DIALOG=>open=echo	-
+dialog.effect.analog_delay	Effect: Analog Delay	effect:analog_delay	EFFECT_DIALOG analog_delay	?EFFECT_DIALOG=>open=analog_delay	-
+dialog.effect.chorus	Effect: Chorus	effect:chorus	EFFECT_DIALOG chorus	?EFFECT_DIALOG=>open=chorus	-
+dialog.effect.flanger	Effect: Flanger	effect:flanger	EFFECT_DIALOG flanger	?EFFECT_DIALOG=>open=flanger	-
+dialog.effect.phaser	Effect: Phaser	effect:phaser	EFFECT_DIALOG phaser	?EFFECT_DIALOG=>open=phaser	-
+dialog.generate.tone	Generate Tones	generate:tone	GENERATE_DIALOG tone	Generate Tones	-
+dialog.generate.noise	Generate Noise	generate:noise	GENERATE_DIALOG noise	Generate Noise	-

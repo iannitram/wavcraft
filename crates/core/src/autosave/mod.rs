@@ -28,6 +28,9 @@
 //! samples give through [`Snapshot::with_extras`] and read back from
 //! [`Recovered::extras`]. Unknown keys and versions are carried, never dropped.
 //!
+//! Metadata, marker colours and descriptions and the transcript are records of the same kind, made
+//! by the journal itself and put back onto the states by [`recover`] (`codec/state`).
+//!
 //! The journal is plain text (see `encode`), versioned, with an FNV-1a checksum of everything
 //! before its last line, so a damaged one is refused rather than half-read.
 
