@@ -53,10 +53,31 @@ fn select_on(device: &cpal::Device, name: &str, want: RecFormat) -> Result<Suppo
     select(&ranges, default, name, want)
 }
 
-/// The configuration the input monitor opens: the one a first take on `device` would use.
+/// The configuration the input monitor opens: the device's own default while it is usable, since
+/// asking for another rate can change the hardware's (macOS). Else the default rate in a usable
+/// format, else what a first take would use.
+pub(super) fn monitor_select(
+    ranges: &[SupportedStreamConfigRange],
+    default: Result<SupportedStreamConfig, String>,
+    name: &str,
+) -> Result<SupportedStreamConfig, String> {
+    if let Ok(d) = &default {
+        if USABLE.contains(&d.sample_format()) {
+            return Ok(*d);
+        }
+        if let Some(c) = choose(ranges.iter().copied(), |c| c == d.channels(), d.sample_rate()) {
+            return Ok(c);
+        }
+    }
+    let channels = default.as_ref().ok().map(SupportedStreamConfig::channels);
+    select(ranges, || default, name, first_format(channels))
+}
+
+/// [`monitor_select`] on `device`'s own listing.
 pub(crate) fn input_config(device: &cpal::Device, name: &str) -> Result<SupportedStreamConfig, String> {
-    let channels = device.default_input_config().ok().map(|c| c.channels());
-    select_on(device, name, first_format(channels))
+    let ranges: Vec<_> = device.supported_input_configs().into_iter().flatten().collect();
+    let default = device.default_input_config().map_err(|e| format!("the input device has no usable format: {e}"));
+    monitor_select(&ranges, default, name)
 }
 
 /// Pick a supported stream configuration on `device` for `want` (see [`select`]) and return the

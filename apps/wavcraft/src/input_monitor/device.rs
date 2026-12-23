@@ -24,7 +24,7 @@ pub(super) fn open_device(tap: &Arc<InputTap>, wanted: Option<&str>) -> Result<(
     let host = cpal::default_host();
     let device = find_input(&host, wanted).ok_or("no audio input device")?;
     let name = crate::player::device_name(&device).unwrap_or_else(|| "input".to_string());
-    // The same choice as recording: the default format may be one no stream here can open.
+    // The device's default, unless no stream here can open its format.
     let supported = crate::rec_input::input_config(&device, &name)?;
     let config: cpal::StreamConfig = supported.into();
     let stream = match supported.sample_format() {

@@ -1,7 +1,7 @@
 use cpal::{SampleFormat, SupportedBufferSize, SupportedStreamConfig, SupportedStreamConfigRange};
 
 use super::first_format;
-use super::format::{choose, select};
+use super::format::{choose, monitor_select, select};
 
 #[test]
 fn the_first_take_has_the_mics_channel_count() {
@@ -55,4 +55,16 @@ fn an_unusable_default_format_gives_way_to_one_that_opens() {
     };
     assert_eq!(open(&[(2, I24), (2, I16)], 44_100), Ok((I16, 48_000)), "as a first take would");
     assert_eq!(open(&[(1, I16)], 48_000), Ok((I24, 48_000)), "nothing fits: the default is left to fail by name");
+}
+
+#[test]
+fn metering_keeps_the_devices_own_rate() {
+    use SampleFormat::{I16, I24};
+    let open = |format, ranges: &[(u16, SampleFormat)]| {
+        let default = Ok(SupportedStreamConfig::new(2, 44_100, SupportedBufferSize::Unknown, format));
+        let ranges: Vec<_> = listing(ranges).collect();
+        monitor_select(&ranges, default, "mic").map(|c| (c.sample_format(), c.sample_rate()))
+    };
+    assert_eq!(open(I16, &[(2, I16)]), Ok((I16, 44_100)), "48 kHz is listed and not asked for");
+    assert_eq!(open(I24, &[(2, I24), (2, I16)]), Ok((I16, 44_100)), "only the format has to change");
 }
