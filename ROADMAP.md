@@ -13,7 +13,7 @@ features:
 - repair: Noise print, Noise Reduction and Match Loudness (G1-G3)
 - markers: Markers and the Markers panel (H)
 - shell: Layout, panels, workspaces and shortcuts (I1-I3)
-- platform: Autosave, the three operating systems, notices, memory, CI and logging (I4-I7)
+- platform: Autosave, the desktop systems and Android, notices, memory, CI and logging (I4-I7)
 - recording: Record a take (J)
 - episode-check: Episode Check: findings, fixes and ready to publish (K)
 - transcript: Local transcription and text-based editing (L)
@@ -32,7 +32,7 @@ The plan from here to 1.0, rewritten 2026-11-11 from an audit of `main` at `11e4
 - **built, check not recorded**: the code is on `main`, but part of the Done check (a measurement, a test or a by-hand check) is not written down yet. The steps say which part.
 - **partial**: part of the item is on `main`; the steps build the rest.
 - **not started**: nothing of the item is on `main`.
-- A **step** is one change with one check. Its id is `<item>.<n>` (for example `C5.3`) and is the start of its issue's title. Stage 5b's and Stage 6's steps have no v1 item and are numbered `S5.<n>` and `S6.<n>` by stage (`D6` is the v1 item for zero-crossing adjust); the proposed Horizon items are numbered `P1` to `P6` (`P<m>.<n>`) and sit outside the 1.0 step totals until my ruling (Q13) so [SPEC.md](SPEC.md)'s approval holds. **Verify** names the test, measurement or by-hand check that proves it. A number dropped during the audit is not reused, so H1.2, J3.4 and F3.1 do not exist.
+- A **step** is one change with one check. Its id is `<item>.<n>` (for example `C5.3`) and is the start of its issue's title. Stage 5b's, Stage 5c's and Stage 6's steps have no v1 item and are numbered `S5.<n>` (5b is `S5.1` to `S5.8`, 5c starts at `S5.9`) and `S6.<n>` by stage (`D6` is the v1 item for zero-crossing adjust); the proposed Horizon items are numbered `P1` to `P6` (`P<m>.<n>`) and sit outside the 1.0 step totals until my ruling (Q13) so [SPEC.md](SPEC.md)'s approval holds. **Verify** names the test, measurement or by-hand check that proves it. A number dropped during the audit is not reused, so H1.2, J3.4 and F3.1 do not exist.
 - **By**: `script` means an automated test or tool proves it; `hand` means someone runs the app; `hand, me` means only I can do it (by ear, or on a machine only I have). An operating system after it means the step needs that system.
 - Sizes (`easy`, `medium`, `hard`) and kinds follow the pipeline's rubric. Each step gets one issue on the `1.0` milestone with one `feature:` label from the block above; the Issue column is filled when it is filed (at `112beaa` on 2026-12-09, 32 of the 125 step rows name an issue that is open on GitHub; of the other 93, 42 are the owner's own hand checks and 51 are listed under Next up, "Still needs an issue"). A step's issue is filed before an agent takes it (AGENTS.md rule 2).
 - **Start in** (under each item with steps left) names the files, functions and tests its steps touch, checked at `928fa0b` (the tree is unchanged since `44bbfd5` except for `docs/checklists/I4.md`, `docs/checklists/L4.md` and `apps/wavcraft/src/j6_9_state_tests.rs`). The code map's [Index by v1 item](docs/code-map.md#index-by-v1-item) lists every file per item.
@@ -43,7 +43,7 @@ The plan from here to 1.0, rewritten 2026-11-11 from an audit of `main` at `11e4
 
 **75 items** (v1.md's 74 plus L0, the speech-to-text choice)**:** complete 31 · built, check not recorded 30 · partial 14 · not started 0.
 
-**90 steps remain for 1.0** (81 under the v1 items, plus Stage 5b's 2 ship-readiness steps and Stage 6's 7 design-pass steps)**:** 73 easy, 13 medium, 4 hard. 14 are proved by a script, 76 by hand (42 of those only by me). 28 steps were finished by the train 2026-12-09 (#1738) and train b, and 11 more merged later the same day (`main` at `112beaa`): `L1.17`, `L1.18`, `L1.20`, `L2.6`, `L4.4`, `M1.3`, `M2.7`, `K5.6`, `S5.1`, `S5.4` and `S5.8`; their rows are gone. Five more steps moved without finishing: `L1.19` (its core half), `M1.4` (code merged, its by-hand look left), `S5.6` (the worker count only), `A3.7` (headless dialog tests recorded) and `H2.8` (part A, the `MARKER type` control verb). Open issues on the `1.0` milestone: 113 at `112beaa` (read from GitHub). On 2026-12-23, 35 more step rows left the tables, each checked against its issue and the code on `main`: `B1.5`, `D5.1`, `E1.2`, `F1.7`, `G1.2`, `H2.8`, `I1.2`, `J1.5`, `K3.7`, `K4.4`, `K4.6`, `K5.3`, `K5.4`, `L1.9`, `L1.11`, `L1.13`, `L1.19`, `L2.4`, `L3.5`, `L4.5`, `L5.5`, `M1.5` to `M1.11`, `M2.8`, `M4.6` and `S5.2`, plus `K4.5`, `K4.9`, `S6.1` and `S6.2`, which finish with this change. Six Horizon feature groups (`P1` to `P6`, 13 steps) are proposed separately below for owner ruling Q13.
+**103 steps remain for 1.0** (81 under the v1 items, plus Stage 5b's 2 ship-readiness steps, Stage 5c's 13 Android steps and Stage 6's 7 design-pass steps)**:** 76 easy, 19 medium, 8 hard. 21 are proved by a script, 82 by hand (43 of those only by me). The Android version joined 1.0 on 2026-12-23 by my decision (Q14 in [docs/v1/questions-and-answers.md](docs/v1/questions-and-answers.md)). 28 steps were finished by the train 2026-12-09 (#1738) and train b, and 11 more merged later the same day (`main` at `112beaa`): `L1.17`, `L1.18`, `L1.20`, `L2.6`, `L4.4`, `M1.3`, `M2.7`, `K5.6`, `S5.1`, `S5.4` and `S5.8`; their rows are gone. Five more steps moved without finishing: `L1.19` (its core half), `M1.4` (code merged, its by-hand look left), `S5.6` (the worker count only), `A3.7` (headless dialog tests recorded) and `H2.8` (part A, the `MARKER type` control verb). Open issues on the `1.0` milestone: 113 at `112beaa` (read from GitHub). On 2026-12-23, 35 more step rows left the tables, each checked against its issue and the code on `main`: `B1.5`, `D5.1`, `E1.2`, `F1.7`, `G1.2`, `H2.8`, `I1.2`, `J1.5`, `K3.7`, `K4.4`, `K4.6`, `K5.3`, `K5.4`, `L1.9`, `L1.11`, `L1.13`, `L1.19`, `L2.4`, `L3.5`, `L4.5`, `L5.5`, `M1.5` to `M1.11`, `M2.8`, `M4.6` and `S5.2`, plus `K4.5`, `K4.9`, `S6.1` and `S6.2`, which finish with this change. Six Horizon feature groups (`P1` to `P6`, 13 steps) are proposed separately below for owner ruling Q13.
 
 | Stage | Items | Complete | Steps left | Done when |
 |---|---|---|---|---|
@@ -57,6 +57,7 @@ The plan from here to 1.0, rewritten 2026-11-11 from an audit of `main` at `11e4
 | Alongside: the MP3 encoder | 1 | 0 | 4 | a 1-hour episode exports to MP3 and passes A3's Done check. |
 | Stage 5: Platform checks | 2 | 1 | 4 | the app is built, launched and checked by hand on Windows, Linux and the 8 GB Mac, and every hand step in the earlier stages that names a machine is recorded. |
 | Stage 5b: Ship and release readiness | - | partial (S5.1 to S5.5 and S5.8 done) | 2 (S5.6, S5.7) | release bundles build in CI on all three systems with `--features whisper`, `notices.py --check` and CLI/MCP smoke checks green, and the 3-hour soak passes. |
+| Stage 5c: Android | - | not started (added 2026-12-23) | 13 (S5.9 to S5.21) | the Android app opens, records, cleans and exports a real episode on a real Android device, passes its memory and crash checks, and a signed package builds in CI. |
 | Stage 6: Design pass | - | partial (S6.1 and S6.2 done; S6.3 to S6.8 audited and their "must" findings fixed; 46 "should" and "could" rows and one half-done row left for later; S6.9 is mine) | 7 (S6.3 to S6.9), plus the `design-pass` issues the audits file | every panel, menu, dialog, face and state is audited for beauty and function, every `design-pass` issue is closed or moved after 1.0, and I sign off on S6.9 |
 | Stage R: Codebase hardening, hotspot refactor & annotations | - | in progress (Waves 1–115: `1,914` `.rs` files, `1,814 / 1,914` = `94.78%` `<= 160` lines; `100%` of non-test `crates/*` production `src/` files `<= 160` lines; `craft-stage`, `craft-log`, `wavcraft-automation`, and `wavcraft-testkit` at `100.0%` `<= 160` lines; `apps/wavcraft` at `99.66%`; `multitrack.rs` `R2.6` & `effect_bodies.rs` `R1.15` decomposed) | see [docs/roadmap-stage-r.md](docs/roadmap-stage-r.md) | zero CI/whisper build gaps, zero RT/slice/NaN/I7 bugs, all >800L UI and >1,000L core hotspots decomposed, and instructional `///` annotations + `docs/code-map.md` current |
 
@@ -260,18 +261,22 @@ These steps are not done, have no open issue and no pull request, and an agent (
   - `A3.7` (medium, hand; no open blocker): Left: the by-eye look in a debug build; the same choices are checked headless and recorded (#1748, #1754)...
   - `A3.12` (medium, hand; no open blocker): Left: the by-ear check on a 32 kbps export (the browser run is recorded, #1749)...
 
+- **Stage 5c:** `S5.9` to `S5.20`, in order. Only `S5.9` and then `S5.10` can start now; `S5.11` waits for a ruling (Q14).
+
 ### Waits on me
 
 **Rulings and leave:**
 
+- **Open for owner ruling (Q14, Stage 5c):** the Android test device, phones as well as tablets, GitHub release only or Google Play too, and the one `unsafe` attribute Android's entry function needs (`S5.11`).
 - **Open for owner ruling (Q13):** which of the six Horizon proposals (`P1` Block-Anchored Words, `P2` Ghost Cuts, `P3` Retake Finder & Live Take Markers, `P4` Spectral Find Similar, `P5` Comfort Room Tone / Dual-Mono Guard / Show Profiles, `P6` Verified Publish Package & Producer Cut Map) enter 1.0 versus 1.1.
 - **Ruled on 2026-11-16 (Q11, Q12 in [docs/v1/questions-and-answers.md](docs/v1/questions-and-answers.md)):** Alt+5 opens Match Loudness (`G3.4`); F8 is Add Marker and finding keys moved to F6/Shift+F6 (`I3.3`, #1583); `G2.9` measures at 50 %; DeClipper is allowed as `K4.6`'s release fix; "the 8 GB Mac" is the M1 Mac mini (`I5.4` #1592 done; `H3.2` and `B2.9` #1590 run there).
 
-**Hand checks only I can do (by ear, or on my machine — 42 steps):**
+**Hand checks only I can do (by ear, or on my machine — 43 steps):**
 
 - Windows build machine (10): `A6.2`, `C5.7`, `C5.10`, `H3.3`, `E6.6`, `G2.2`, `G2.10`, `C6.1`, `I1.4`, `I5.2`.
 - Linux handheld or the 64 GB Linux tablet (21): `C5.8`, `C5.11`, `H3.4`, `J1.6`, `J2.2`, `J3.5`, `J4.5`, `J5.1`, `J6.5`, `J6.6`, `J7.1`, `E6.5`, `C6.2`, `K2.4`, `K4.10`, `L1.16`, `L2.9`, `L5.7`, `M4.7`, `I5.3`, `I5.5`.
 - Mac (7): `C5.9`, `J6.7`, `J6.8`, `E6.7`, `M1.12`, `A3.8`, `I5.6`. (`H3.2` is an agent `hand, mac` run on the M1 Mac mini per Q12.)
+- Android device (1): `S5.21`.
 - Any machine (4): `G2.8` (my two recordings), `L2.7` (a hand-labelled clip), `A3.9` (the ABX run), `S6.9` (my final Stage 6 sign-off).
 
 **Script runs that need one of my machines:** `G2.9`, `B2.7`, `I4.4`, `J6.4` and `J6.9` Left on the Windows build machine; `N1.7` Left (#1634) and `M2.6` on a Linux handheld / the 64 GB Linux tablet; `B2.9` (#1590) on the M1 Mac mini. (`K1.9` on the 64 GB Linux tablet is done, #1601; `I4.2` (#1703) and `L4.7` (#1702) were done on 2026-12-09.)
@@ -286,7 +291,7 @@ These open issues have no v1 item step row of their own (except #60, which S5.8 
 - **#60:** one-channel Paste near the end of a file (Audition 26.5 checked 2026-10-23: pasting past the end lengthens the file and pads the other channel with silence; pasting over a range keeps the whole clip). Aligned by `S5.8` (#1700, merged 2026-12-09: `paste` in `doc/edit.rs` and `crates/core/tests/s5_8_paste_eof.rs`); the issue is still open and can close.
 - **#69:** hand-test of the viewer fixes and a real episode, listed on B1, C1 and C5. `docs/checklists/69-hand-test.md` has every box unticked, and its item 2 ("Space never toggles playback") is out of date since C5.5 and C5.6 (`S5.8`, #1700, changed only the commit in its Preconditions heading; the item 2 wording is still out of date).
 - **#59:** walk the v1 list against my real Audition use. Only I can do it; `v1.md` was confirmed unchanged on 2026-10-26.
-- **#1337:** an outside request for Android and iOS apps modelled on another editor, and a mobile remote. Not v1 (the platforms are Mac, Windows and Linux); it waits on my label.
+- **#1337:** an outside request for Android and iOS apps modelled on another editor, and a mobile remote. An Android version is part of 1.0 since 2026-12-23 (Stage 5c); iOS and the remote are not v1 and wait on my label.
 - **#1627:** reuse: write FLAC with craft-libs' `craft_audio` encoder in place of our own `flac_enc.rs` (closed on GitHub; no step row).
 - **#1708, #1631, #1630, #1555:** outside suggestions with no milestone (open sound control, Matroska, a spectral editing tool, components that could help: FaderFrame, already adopted for `align.rs`). Not v1; they wait on my label.
 - **#1219 (closed 2026-11-12 by #1318):** Space on a focused button in a floated panel. Its run in a real floated OS window is still owed.
@@ -1060,6 +1065,39 @@ Added 2026-11-26 from the codebase audit: the build, packaging, OS desktop integ
 | S5.6 | Code merged in part (#1743, #1698): the session store moved to the app-data folder and the clean-up button is there; `sessions::worker_threads(num_cpus)` gives `(num_cpus - 2).max(1)` but nothing calls it yet. Left: the worker cap. Protect live crash-recovery journals and block stores from OS temp/cache cleaners (move default session store to persistent app-local data on macOS/Linux or mark `.active` lock heartbeat, surface `sessions.rs` disk usage and a `Clean up old sessions` button in Preferences > Data, and cap background `rayon` worker threads to `(num_cpus - 2).max(1)` so concurrent Transcribe + Episode Check never starves audio playback). | Tests in `crates/core/tests/sweep.rs` and `settings.rs`: an open or unrecovered session is never swept, `Clean up old sessions` reclaims orphaned stores and reports freed MB, and the background pool leaves at least one core free on multi-core hosts. | medium | state | script | none | #1698 |
 | S5.7 | Add an end-to-end 3-hour golden soak script (`tools/alpha/soak-3h.py`): open a 3-hour 48 kHz stereo WAV, run 50 edits + Noise Reduction on a selection + 3-slot Effects Rack + Match Loudness (`-16 LUFS` / `-1 dBTP`) + fake Transcribe + filler removal + Episode Check + Save WAV & MP3 + reopen parity check, asserting peak RSS `< 1536 MB` and `underruns=0`. | `python3 tools/alpha/soak-3h.py --exe <release build> --seconds 120` passes in CI/dev, and the full 3-hour `--seconds 10800` run passes on the Windows build machine and records its figures in `docs/baseline.md`. The full run passes on Linux (peak 1176 MB, 2026-12-23); the last Windows run failed (1642 MB) and a new one is owed. | medium | wiring | script | B4.5, K3.3, L1.12, L4.4 | #1699 |
 
+### Stage 5c: Android
+
+Added 2026-12-23 by my decision: an Android version is part of 1.0. It is the same app and engine built for Android, not a second code base, and it keeps the v1 list: the Podcast face for the whole job on a touch screen, with what v1.md puts after 1.0 still left out. The command line, the MCP server and scripts (N) stay on the desktop systems. iOS and a mobile remote (the rest of #1337) are not part of 1.0.
+
+**Done when** the Android app opens, records, cleans and exports a real episode on a real Android device, passes its memory and crash checks, and a signed package builds in CI.
+
+**Where it stands (checked 2026-12-23 in the code and the pinned crates; nothing has run on Android yet):**
+
+- **Ready:** `eframe` 0.36 starts on Android through `NativeOptions::android_app`, and `cpal` 0.18 plays and records through AAudio, which needs Android 8.0 (API 26) or later.
+- **C code:** a compile check of `wavcraft-core` for `aarch64-linux-android` stops at the bundled Ogg C library, which needs the Android NDK's compiler. The Rust crates it reached before that compiled; the rest is unknown until S5.9.
+- **No Android support:** `rfd` (file dialogs) and `arboard` (clipboard).
+- **Folders:** about 20 places ask `dirs` for the settings, data, cache, music or home folder. On Android the app has to use the folders the system gives it.
+- **Shape of the app:** `apps/wavcraft` is only an executable. Android loads a library.
+- **`unsafe`:** Android's entry function needs one `#[unsafe(no_mangle)]` attribute, and the workspace forbids `unsafe`. S5.11 needs my ruling on that one exception.
+
+**Open for owner ruling (Q14):** which device is the test device; phones as well as tablets; a package on the GitHub release only, or Google Play too; and the `unsafe` exception. Until I rule, the steps assume Android 8.0 or later on 64-bit ARM, phones and tablets, and a package on the GitHub release only.
+
+| Step | What | Verify | Size | Kind | By | Blocked by | Issue |
+|---|---|---|---|---|---|---|---|
+| S5.9 | Make `wavcraft-core` compile for `aarch64-linux-android` with the NDK, and add that check to `.github/workflows/check.yml`. Turn off by target only what cannot build there and is out of v1 (Ogg export, plugin hosting). | The new CI job runs `cargo clippy --locked -p wavcraft-core --target aarch64-linux-android -- -D warnings` and is green; the desktop jobs are unchanged. | easy | wiring | script | none | |
+| S5.10 | Split `apps/wavcraft` into a library with the app and a thin `main.rs`, and put `rfd`, `arboard` and window-only code behind small platform modules, so that the library compiles for Android. No change on the desktop. | `cargo test --workspace` passes on all three systems with no test removed; the CI job of S5.9 also checks the `wavcraft` library for Android. | medium | wiring | script | S5.9 | |
+| S5.11 | Add `apps/wavcraft-android`: the entry function, the manifest (name, icon, landscape and portrait) and the packaging. It is the only crate that may hold the one `unsafe` attribute; everything else keeps `forbid`. | CI builds a debug package, installs it on an emulator and starts it; the log shows the first frame drawn and no crash. | hard | wiring | script | S5.10, my ruling on the `unsafe` exception | |
+| S5.12 | One place that gives the settings, data, cache and recordings folders, used by every `dirs` call. On Android it returns the app's own folders; on the desktop the paths stay as they are. | A test pins today's desktop paths; a check fails on a `dirs::` call outside that module; on the emulator settings and an open session survive a restart. | medium | state | script | S5.11 | |
+| S5.13 | Open, Save As, Export and the transcript exports through Android's own file picker, and "Open with" from other apps. Read and write in pieces, never the whole file in memory, and never leave a half-written file at the target. | On a device: open a 1-hour episode from the phone's storage and from a cloud folder, save over it and export an MP3 to another folder; the results equal a desktop save of the same edit. Cancelling the picker changes nothing. | hard | state | hand, android | S5.12 | |
+| S5.14 | Text copy and paste through Android's clipboard; audio Copy and Paste stay inside the app. | On a device: copy a transcript line into another app and paste a name into a marker; copy and paste audio between two open files. | easy | wiring | hand, android | S5.11 | |
+| S5.15 | Playback on Android: pause for a phone call or another player, follow a change to headphones or Bluetooth, and stop cleanly when the output goes away. | On a device: play an episode for 10 minutes with no dropouts; a call pauses it; plugging in and pulling out headphones never crashes or goes silent for good. | medium | state | hand, android | S5.11 | |
+| S5.16 | Recording on Android: ask for the microphone, say what to do when it is refused, and keep recording with the screen off through a foreground service with a notification that can stop the take. | On a device: a 10-minute take with the screen off is 10:00 within 2 s with 0 dropped; a refused permission shows a message and no crash; a USB microphone can be chosen where the device offers it. | hard | state | hand, android | S5.12, S5.15 | |
+| S5.17 | The app's life on Android: write the recovery journal when the app goes to the background, rebuild the drawing surface on return, and offer recovery after the system has ended the app. | On the emulator, by script: edit, send to the background, kill the process, start again; Recover brings back every edit. Turning the device 20 times loses nothing. | medium | state | script | S5.12 | |
+| S5.18 | Touch and small screens: Podcast face and Large controls on first start, a long press for every right-click menu, pinch to zoom and two fingers to scroll, room for the on-screen keyboard, Android's Back closing the open dialog first, and panels that open inside the window instead of floating out of it. | On a phone and a tablet, in both directions: every Podcast step (Record, Check, Transcribe, Fix, Export) is done by touch alone, nothing is cut off, and no typed field is hidden by the keyboard. | hard | ui | hand, android | S5.13, S5.14 | |
+| S5.19 | Memory and speed on Android: a block cache sized to the device, and a check of a 1-hour episode against a limit below the one at which the system ends the app. Measure Transcribe, and refuse with a clear message on a device that cannot hold the model. | `tools/alpha/android-episode.py` runs open, 50 edits, Match Loudness, Episode Check, save and reopen on a connected device, prints peak memory and times, and passes; the figures are in `docs/baseline.md`. | medium | wiring | script, android | S5.13, S5.17 | |
+| S5.20 | Build the signed Android package in `.github/workflows/release.yml`, with its SHA-256 sum, version and notices. The signing key stays in the repository's secrets, never in the code. | A run of the workflow gives a package that `apksigner verify` accepts and that installs over the version before it; `notices.py --check` covers the Android libraries. | medium | wiring | script | S5.11, my signing key | |
+| S5.21 | My check on a real Android device: record, clean and export a real episode, start to finish, in the Podcast face. | I write the device type, Android version, commit, date and what I saw into an Android section of `docs/checklists/I5.md`. No episode name goes in the file. | easy | docs | hand, me, android | S5.13 to S5.20 | |
+
 ### Stage 6: Design pass (the last stage before 1.0)
 
 When every stage above is done, the Project Manager runs the design skill on the running build, screen by screen, against the one design system all my apps share. Each difference that matters (layout, spacing, type, colour, components, states) is filed as an issue labelled `design-pass` and `kind:ui`, linked to its mockup under `docs/design/<date>/`. M3's named sizes and spacing must be in first, so the pass changes values in one place.
@@ -1069,7 +1107,7 @@ When every stage above is done, the Project Manager runs the design skill on the
 - **Beauty:** alignment and spacing on M3's named metrics, type sizes and weights, colour and contrast against the shared design system (light and dark), icon and glyph consistency, visual hierarchy (what the eye lands on first), and density at 100 % and 200 % scale.
 - **Function:** Audition's names for menus, panels and commands (AGENTS.md rule 7), every control reachable by keyboard and shown with its shortcut, sensible defaults, clear disabled and busy states, error text that says what to do, no dead or duplicate entries, and nothing that needs hunting for (Stage 4's Done when).
 
-Like the rest of Stage 6, these steps wait for every stage above (R04): S6.1 is blocked by Stages 1 to 5b, so the surfaces it captures are in their 1.0 form (Stage 4b's K1.7 changes the menus and toolbar, and M1 to M4 add the Episode Map and the faces), and the audits come after it, so the clean-up is not redone. Each finding becomes its own `design-pass` issue (one change, one check), filed from the audit report rather than listed here.
+Like the rest of Stage 6, these steps wait for every stage above (R04): S6.1 is blocked by Stages 1 to 5b (Android's screens, from Stage 5c, are audited when S5.18 is done and before S6.9), so the surfaces it captures are in their 1.0 form (Stage 4b's K1.7 changes the menus and toolbar, and M1 to M4 add the Episode Map and the faces), and the audits come after it, so the clean-up is not redone. Each finding becomes its own `design-pass` issue (one change, one check), filed from the audit report rather than listed here.
 
 | Step | What | Verify | Size | Kind | By | Blocked by | Issue |
 |---|---|---|---|---|---|---|---|
@@ -1171,12 +1209,14 @@ Everything outside v1.md's sections A to N: multitrack sessions and the mixer, C
 
 ## Mac, PC and Linux
 
+Android joins these three for 1.0; its plan and what differs there are in [Stage 5c](#stage-5c-android).
+
 - **Code skeleton:** the tree the code map describes: one Cargo workspace, the app in `apps/wavcraft`, the engine in `crates/core`, the same code on all three systems.
 - **Memory target:** an 8 GB Mac. All audio lives in the on-disk store; RAM holds a bounded cache; undo costs disk, not RAM (I7, [docs/v1/architecture.md](docs/v1/architecture.md)).
 - **Platform-specific code:** audio output and input through `cpal` (WASAPI on Windows, CoreAudio on macOS, ALSA/PipeWire on Linux), including recording devices, their unplug handling (J5) and the macOS microphone permission prompt (J6); file dialogs through `rfd`; free disk space through `sysinfo` and `rustix`; folder access rules on Windows (`apps/wavcraft/src/win_acl.rs`). The code map's "Mac, PC and Linux" section lists every site.
 - **Machines:** Windows (the build machine; no microphone, so recording is tested there with a fake input), Linux (the 64 GB Linux tablet and a SteamOS handheld in Desktop Mode; the real microphone tests), macOS on Apple Silicon (the M1 Mac mini first, then the 8 GB Mac, which is the memory target; the M1 Mac mini has 8 GB too, and I7's Mac figures were measured on it). The steps use these names: the Windows build machine, the 64 GB Linux tablet, a Linux handheld (the tablet or the SteamOS handheld), the M1 Mac mini, the 8 GB Mac.
 - **CI:** `.github/workflows/check.yml` runs `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` on Linux, Windows and macOS runners, on every push to `main` and every pull request. It cannot play or record audio or open a window, which is why the hand steps exist.
-- **Steps that need one system:** linux 37, mac 11, windows 25. The "By" column names it.
+- **Steps that need one system:** linux 37, mac 11, windows 25, android 7. The "By" column names it.
 
 ## Open-source pieces
 
