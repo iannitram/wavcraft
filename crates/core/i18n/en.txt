@@ -113,6 +113,13 @@ work.timed_record = the timed recording
 work.save = Save
 work.save_all = Save All
 work.batch = Batch Process
+work.diagnostics = the Diagnostics scan
+work.sample_stats = the Sample Statistics scan
+work.loudness_stats = the Amplitude/Loudness Statistics measurement
+work.freq_scan = the Frequency Analysis scan
+work.match_scan = the Match Loudness scan
+work.vst3_scan = the VST3 plugin scan
+work.mic_check = Mic Check
 
 # Docked panels
 panel.open_first = Open a file first.

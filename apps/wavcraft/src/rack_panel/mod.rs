@@ -58,6 +58,8 @@ pub struct RackPanel {
     pub requests: Vec<Request>,
     /// A VST3 scan running in the background (f128).
     scan: Option<std::sync::mpsc::Receiver<wavcraft_core::vst3::ScanReport>>,
+    /// How many scans have been started.
+    scans: u64,
     /// The last finished scan's skipped bundles.
     skipped: Vec<String>,
 }
@@ -74,6 +76,7 @@ impl RackPanel {
             presets: Presets::default_location(),
             requests: Vec::new(),
             scan: None,
+            scans: 0,
             skipped: Vec::new(),
         }
     }

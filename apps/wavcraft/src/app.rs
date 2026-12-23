@@ -15964,6 +15964,7 @@ impl eframe::App for WaveApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
         self.stats.poll();
+        self.poll_hidden_scans();
         self.poll_transcript();
         self.track_transcript_word();
         self.recovery.poll();

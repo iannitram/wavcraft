@@ -75,7 +75,20 @@ impl MetersUi {
         }
     }
 
-    fn poll(&mut self) {
+    /// The running measurement's stop flag, which also tells one from another.
+    pub fn scan_flag(&self) -> Option<Arc<AtomicBool>> {
+        self.running.as_ref().map(|r| r.cancel.clone())
+    }
+
+    /// Stop the running measurement and drop its result.
+    pub fn cancel_scan(&mut self) {
+        if let Some(r) = self.running.take() {
+            r.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Take a finished measurement's result.
+    pub fn poll(&mut self) {
         let Some(r) = &self.running else { return };
         let outcome = match r.result.try_recv() {
             Ok(Ok(m)) => Ok(m),

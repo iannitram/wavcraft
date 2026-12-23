@@ -61,6 +61,11 @@ impl MatchUi {
         self.finished.as_ref().map(|f| f.cancel.clone()).or_else(|| job.map(|j| j.cancel.clone()))
     }
 
+    /// The stop flag of a Scan under way.
+    pub fn scan_flag(&self) -> Option<Arc<AtomicBool>> {
+        self.job.as_ref().filter(|j| matches!(j.work, Work::Scan(..))).map(|j| j.cancel.clone())
+    }
+
     /// A new file, or the audio changed: the old scan means nothing now.
     pub fn new_file(&mut self) {
         self.scan = None;

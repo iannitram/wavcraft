@@ -24,7 +24,18 @@ impl RackPanel {
             let _ = tx.send(wavcraft_core::vst3::scan_with(&exe, &dirs, wavcraft_core::vst3::BUNDLE_TIMEOUT));
         });
         self.scan = Some(rx);
+        self.scans += 1;
         Ok(())
+    }
+
+    /// Which scan is running, counted from the first.
+    pub fn scan_serial(&self) -> Option<u64> {
+        self.scan.as_ref().map(|_| self.scans)
+    }
+
+    /// Stop waiting for the running scan; its worker processes end with their timeout.
+    pub fn drop_scan(&mut self) {
+        self.scan = None;
     }
 
     /// Take a finished scan's result, if there is one.

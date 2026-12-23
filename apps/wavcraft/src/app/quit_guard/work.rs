@@ -16,6 +16,7 @@ pub(super) enum Token {
     Progress(Arc<AtomicU32>),
     At(Instant),
     File(PathBuf),
+    Serial(u64),
 }
 
 impl PartialEq for Token {
@@ -25,6 +26,7 @@ impl PartialEq for Token {
             (Token::Progress(a), Token::Progress(b)) => Arc::ptr_eq(a, b),
             (Token::At(a), Token::At(b)) => a == b,
             (Token::File(a), Token::File(b)) => a == b,
+            (Token::Serial(a), Token::Serial(b)) => a == b,
             _ => false,
         }
     }
@@ -56,7 +58,8 @@ impl Work {
 }
 
 impl WaveApp {
-    /// What is running now.
+    /// What is running now. Only what the user started is named: scans and refreshes the app
+    /// starts by itself (recovery, peaks, the spectral picture, the check summary) are not.
     pub(in crate::app) fn quit_work(&self) -> Work {
         let mut work = Work::default();
         let flag = |f: &Arc<AtomicBool>| Token::Flag(f.clone());
@@ -74,6 +77,13 @@ impl WaveApp {
         if let Some(m) = &self.making {
             work.add(m.what.to_string(), Some(Token::Progress(m.progress.clone())));
         }
+        work.add(tr("work.diagnostics"), self.diag.scan_flag().map(Token::Flag));
+        work.add(tr("work.sample_stats"), self.stats.scan_flag().map(Token::Flag));
+        work.add(tr("work.loudness_stats"), self.meters.scan_flag().map(Token::Flag));
+        work.add(tr("work.freq_scan"), self.freq.scan_flag().map(Token::Flag));
+        work.add(tr("work.match_scan"), self.matcher.scan_flag().map(Token::Flag));
+        work.add(tr("work.vst3_scan"), self.rack.scan_serial().map(Token::Serial));
+        work.add(tr("work.mic_check"), self.mic.as_ref().map(|m| Token::At(m.started)));
         for (on, key) in [(self.saving.is_some(), "work.save"), (self.save_all.is_some(), "work.save_all"), (self.batch.running(), "work.batch")] {
             if on {
                 work.writing.push(tr(key));
@@ -104,7 +114,7 @@ impl WaveApp {
         if let Some(r) = self.running.take() {
             r.job.cancel();
         }
-        if self.matcher.holds_work() {
+        if self.matcher.holds_work() || self.matcher.scan_flag().is_some() {
             self.matcher.new_file();
         }
         if let Some(i) = self.inserting.take() {
@@ -118,5 +128,21 @@ impl WaveApp {
         self.integrating = None;
         self.making = None;
         self.rec.disarm();
+        self.diag.cancel();
+        self.stats.cancel();
+        self.meters.cancel_scan();
+        self.freq.cancel_scan();
+        self.rack.drop_scan();
+        self.mic = None;
+    }
+
+    /// Take the results of the scans that are otherwise read only while their panel is drawn, so
+    /// a finished one is not named as running.
+    pub(in crate::app) fn poll_hidden_scans(&mut self) {
+        self.meters.poll();
+        self.rack.poll_scan();
+        if let Some(e) = &self.editor {
+            self.freq.poll(e.history.current());
+        }
     }
 }

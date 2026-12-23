@@ -60,6 +60,11 @@ impl StatsPanel {
         self.job.is_some()
     }
 
+    /// The running scan's stop flag, which also tells one scan from another.
+    pub fn scan_flag(&self) -> Option<Arc<AtomicBool>> {
+        self.job.as_ref().map(|j| j.cancel.clone())
+    }
+
     /// Take a finished scan's result (call every frame).
     pub fn poll(&mut self) {
         let Some(job) = &self.job else { return };

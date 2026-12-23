@@ -35,6 +35,11 @@ impl DiagPanel {
         self.running = Some(Running { rx, cancel });
     }
 
+    /// The running scan's stop flag, which also tells one scan from another.
+    pub fn scan_flag(&self) -> Option<Arc<AtomicBool>> {
+        self.running.as_ref().map(|r| r.cancel.clone())
+    }
+
     /// Cancels any active diagnostics scan by setting its atomic cancel flag and detaching the worker handle.
     pub fn cancel(&mut self) {
         if let Some(r) = self.running.take() {
