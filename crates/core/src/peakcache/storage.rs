@@ -2,6 +2,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use crate::capped_read::read_capped;
 use crate::document::WavePeaks;
 
 use super::codec::{decode, encode};
@@ -14,15 +15,7 @@ use super::{EXT, MAX_PEAK_FILE_BYTES};
 /// [`Miss::Corrupt`].
 pub fn load(dir: &Path, key: &Key, channels: usize, frames: u64) -> Result<Vec<WavePeaks>, Miss> {
     let path = dir.join(key.file_name());
-    let meta = match fs::metadata(&path) {
-        Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Miss::Absent),
-        Err(_) => return Err(Miss::Corrupt),
-    };
-    if meta.len() > MAX_PEAK_FILE_BYTES {
-        return Err(Miss::Corrupt);
-    }
-    let bytes = match fs::read(&path) {
+    let bytes = match read_capped(&path, MAX_PEAK_FILE_BYTES) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Miss::Absent),
         Err(_) => return Err(Miss::Corrupt),

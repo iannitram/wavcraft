@@ -33,7 +33,7 @@ fn long_clean() -> (Vec<f32>, Vec<f32>) {
 }
 
 /// Add mains hum (the fundamental and harmonics 2x to 5x) to `ch` from `from` to `to` seconds.
-fn add_hum(ch: &mut [f32], hz: f64, from: f64, to: f64) {
+pub(crate) fn add_hum(ch: &mut [f32], hz: f64, from: f64, to: f64) {
     let first = frame(from) as usize;
     for (i, x) in ch[first..frame(to) as usize].iter_mut().enumerate() {
         let t = (first + i) as f64 / f64::from(RATE);
