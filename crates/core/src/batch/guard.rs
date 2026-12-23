@@ -48,7 +48,9 @@ fn identity(p: &Path) -> Option<Identity> {
         std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
     }
     #[cfg(not(unix))]
-    p.canonicalize().ok()
+    {
+        p.canonicalize().ok()
+    }
 }
 
 /// Whether names differing only in case are taken for one file before either exists.
