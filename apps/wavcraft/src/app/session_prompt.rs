@@ -66,11 +66,24 @@ impl WaveApp {
         let Some(next) = self.mtv.replacing.take() else { return };
         match answer {
             Answer::Cancel => return,
-            Answer::Save if !self.mtv.save_before_replace() => {
-                self.error.clone_from(&self.mtv.message);
-                return;
+            Answer::Save => {
+                // Only what this save says is an error: an older message must not replace one.
+                let earlier = self.mtv.message.take();
+                if !self.mtv.save_before_replace() {
+                    match &self.mtv.message {
+                        Some(failed) => self.error = Some(failed.clone()),
+                        None => self.mtv.message = earlier,
+                    }
+                    return;
+                }
             }
-            Answer::Save | Answer::Discard => {}
+            // A recorder is never left running into the session that takes this one's place.
+            Answer::Discard => {
+                if let Err(e) = self.mtv.stop_for_replace() {
+                    self.error = Some(e.to_string());
+                    return;
+                }
+            }
         }
         match next {
             Replace::Quit => {
