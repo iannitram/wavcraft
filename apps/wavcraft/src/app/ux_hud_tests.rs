@@ -82,6 +82,30 @@ fn a_maximised_panel_has_no_hud() {
     assert!(!texts(&settle(&mut app)).iter().any(|(t, ..)| t == HINT));
 }
 
+/// Pointer to `from`, press, move to `to`, release, at 1280x800.
+fn drag(app: &mut WaveApp, from: egui::Pos2, to: egui::Pos2) {
+    let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let steps = [egui::Event::PointerMoved(from), press(from, true), egui::Event::PointerMoved(to), press(to, false)];
+    for event in steps {
+        frame(app, vec2(1280.0, 800.0), vec![event]);
+    }
+    frame(app, vec2(1280.0, 800.0), Vec::new());
+}
+
+fn click(app: &mut WaveApp, pos: egui::Pos2) {
+    drag(app, pos, pos);
+}
+
+#[test]
+fn a_drag_on_the_gain_text_moves_it() {
+    let scratch = Scratch::new("hud-drag-text");
+    let mut app = selected(&scratch);
+    let from = at(&texts(&settle(&mut app)), "Gain 0.0 dB").center();
+    let before = hud_rect(&app);
+    drag(&mut app, from, from + vec2(60.0, 80.0));
+    assert!((hud_rect(&app).min - before.min - vec2(60.0, 80.0)).length() < 1.5, "{before:?} then {:?}", hud_rect(&app));
+}
+
 #[test]
 fn hide_unticks_show_hud_and_show_hud_brings_it_back() {
     let scratch = Scratch::new("hud-hide");
@@ -89,15 +113,16 @@ fn hide_unticks_show_hud_and_show_hud_brings_it_back() {
     let path = scratch.0.join("settings.txt");
     app.settings_path = Some(path.clone());
     let button = at(&texts(&settle(&mut app)), "Hide").center();
-    let press = |pressed| egui::Event::PointerButton { pos: button, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-    let size = vec2(1280.0, 800.0);
-    for events in [vec![egui::Event::PointerMoved(button)], vec![press(true)], vec![press(false)], Vec::new()] {
-        frame(&mut app, size, events);
-    }
+    click(&mut app, button);
     assert!(!app.settings.show_hud, "Hide turns View > Show HUD off");
     assert!(Settings::load(&path).to_text().contains("show_hud = off"), "and that is saved");
     assert!(!texts(&settle(&mut app)).iter().any(|(t, ..)| t == HINT));
-    app.set_show_hud(true);
+    // Back through the menu, in a window the size of a small laptop's.
+    let view = at(&texts(&settle(&mut app)), "View").center();
+    click(&mut app, view);
+    let row = at(&texts(&settle(&mut app)), "Show HUD");
+    assert!(row.bottom() <= 800.0, "View > Show HUD is below a 1280x800 window: {row:?}");
+    click(&mut app, row.center());
+    assert!(app.settings.show_hud, "the menu row ticks it");
     assert!(texts(&settle(&mut app)).iter().any(|(t, ..)| t == HINT), "back again");
-    assert!(menus::bar::SHOW_HUD.label() == "Show HUD");
 }

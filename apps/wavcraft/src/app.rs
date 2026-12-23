@@ -13739,6 +13739,12 @@ impl WaveApp {
                     let r = self.return_to_session(ui.ctx()).map(|_| ());
                     self.report(r);
                 }
+                // Up here, not by Metadata panel: the menu is taller than a small window and does not
+                // scroll, and this row is the way back from the HUD's Hide.
+                let mut hud = self.settings.show_hud;
+                if ui.checkbox(&mut hud, menus::bar::SHOW_HUD.label()).changed() {
+                    self.set_show_hud(hud);
+                }
                 ui.separator();
                 self.frequency_scale_menu(ui);
                 self.spectral_menu(ui);
@@ -13824,10 +13830,6 @@ impl WaveApp {
                     let _ = self.run_action(ActionId::TimeCustom, ui.ctx());
                 }
                 ui.checkbox(&mut self.show_metadata, menus::bar::METADATA_PANEL.label());
-                let mut hud = self.settings.show_hud;
-                if ui.checkbox(&mut hud, menus::bar::SHOW_HUD.label()).changed() {
-                    self.set_show_hud(hud);
-                }
                 ui.separator();
                 for (id, label) in [
                     (ActionId::ViewSyncSelection, menus::bar::SYNC_SELECTION.label()),
@@ -14462,7 +14464,8 @@ impl WaveApp {
                     ui.checkbox(&mut self.hud.only_for_selection, "Show only for selections");
                 } else {
                     ui.horizontal(|ui| {
-                        ui.label(format!("Gain {:.1} dB", self.hud.gain_db));
+                        // Not selectable, so a drag on it moves the HUD.
+                        ui.add(egui::Label::new(format!("Gain {:.1} dB", self.hud.gain_db)).selectable(false));
                         if ui.button(if self.hud.pinned { "Unpin" } else { "Pin" }).clicked() {
                             self.hud.pinned = !self.hud.pinned;
                         }
