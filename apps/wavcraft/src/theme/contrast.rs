@@ -6,6 +6,7 @@ use egui::Color32;
 /// The least contrast a graphic needs against its ground (WCAG 1.4.11).
 const GRAPHIC: f32 = 3.0;
 
+/// The WCAG relative luminance of an opaque colour.
 fn luminance(c: Color32) -> f32 {
     let linear = |v: u8| {
         let s = f32::from(v) / 255.0;
