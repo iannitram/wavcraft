@@ -58,6 +58,29 @@ fn an_empty_window_offers_only_what_works() {
     assert!(win.shows("Open or drop an audio file here, or press Record."));
 }
 
+/// With no file the greyed Spectral button looks the same whether or not the panel is shown.
+#[test]
+fn an_empty_window_does_not_light_the_spectral_button() {
+    let mut win = Win::empty("ux-empty-spectral");
+    // The boxes drawn behind the button's text.
+    let mut boxes = |shown: bool| {
+        win.app.set_panel("spectral", shown);
+        win.draw();
+        let shapes = win.frame(Vec::new()).shapes;
+        let text = shapes.iter().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Spectral" => Some(t.pos),
+            _ => None,
+        });
+        let at = text.expect("the button is drawn");
+        let behind = |c: &egui::epaint::ClippedShape| match &c.shape {
+            egui::Shape::Rect(r) if r.rect.contains(at) => Some((r.fill, r.stroke)),
+            _ => None,
+        };
+        shapes.iter().filter_map(behind).collect::<Vec<_>>()
+    };
+    assert_eq!(boxes(true), boxes(false), "drawn lit");
+}
+
 /// menus-22: at 800 x 600 the right-hand group takes its own row instead of covering buttons.
 #[test]
 fn the_toolbar_does_not_overlap_in_a_small_window() {

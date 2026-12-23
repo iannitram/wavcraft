@@ -3856,6 +3856,9 @@ impl WaveApp {
         if self.saving.is_some() || self.making.is_some() || self.save_all.is_some() {
             return Err("wait for the save to finish".to_string());
         }
+        if let Some(why) = self.edit_lock() {
+            return Err(why.to_string());
+        }
         if interactive {
             self.close_all = true;
             return Ok(());
@@ -4033,8 +4036,8 @@ impl WaveApp {
         if self.editor.is_none() {
             return Err("no file is open".to_string());
         }
-        if self.saving.is_some() {
-            return Err("wait for the save to finish".to_string());
+        if let Some(why) = self.close_blocked() {
+            return Err(why);
         }
         if self.unsaved() {
             self.closing_doc = true;
@@ -7500,6 +7503,10 @@ impl WaveApp {
                 self.step_freq_scale(id);
                 return Ok(false);
             }
+            // The Podcast face has no spectral display, so Shift+D leaves Studio's as it is.
+            ActionId::ViewSpectralToggle if self.face == settings::Face::Podcast => {
+                return Err("the Podcast face has no Spectral Frequency Display".to_string());
+            }
             ActionId::ViewSpectralToggle => {
                 let shown = self.panels.is_shown("spectral");
                 self.set_panel("spectral", !shown);
@@ -8203,7 +8210,7 @@ impl WaveApp {
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         let mut chosen = None;
         self.toolbar_rows(ui, |app, ui| {
-            let shown = app.panels.is_shown("spectral");
+            let shown = app.editor.is_some() && app.panels.is_shown("spectral");
             for e in menus::toolbar() {
                 match e {
                     Entry::Sep => {
@@ -12674,7 +12681,7 @@ impl WaveApp {
             // Close the current document; with unsaved changes `ERR …` unless `CLOSE discard`.
             "CLOSE" if self.unsaved() && rest != "discard" => "ERR unsaved changes: SAVE first, or CLOSE discard".to_string(),
             "CLOSE" if self.editor.is_none() => "ERR no file is open".to_string(),
-            "CLOSE" if self.saving.is_some() => "ERR wait for the save to finish".to_string(),
+            "CLOSE" if self.close_blocked().is_some() => format!("ERR {}", self.close_blocked().unwrap_or_default()),
             "CLOSE" => {
                 self.remove_current();
                 format!("OK count={}", self.docs.len(self.editor.is_some()))
@@ -14022,6 +14029,12 @@ impl WaveApp {
         let fields = self.settings.status_fields;
         let free = if self.doc.is_some() && fields.is_shown(StatusField::FreeSpace) { Some(self.free_space_now()) } else { None };
         ui.horizontal(|ui| {
+            // Progress and the recording line take the bar; a refusal made meanwhile still shows.
+            if (self.running.is_some() || self.rec.status_text().is_some())
+                && let Some(e) = &self.error
+            {
+                ui.colored_label(theme::pal().cursor, e);
+            }
             if let Some((text, warn)) = self.rec.status_text() {
                 ui.colored_label(if warn { theme::pal().cursor } else { theme::pal().text }, text);
             } else if let Some(o) = &self.opening {
@@ -15982,8 +15995,8 @@ impl eframe::App for WaveApp {
         for command in pressed {
             if let Err(e) = self.run_command(command, &ctx) {
                 // A key that can't act now (no file open, a save running) is not an error to show,
-                // except a failed save, which the old key handler reported.
-                if matches!(command, Command::Save | Command::SaveAs) {
+                // except a failed save, which the old key handler reported, and a refused Close.
+                if matches!(command, Command::Save | Command::SaveAs) || (command == Command::Close && self.editor.is_some()) {
                     self.error = Some(e);
                 }
             }
@@ -16626,9 +16639,11 @@ fn command_key_pass(ctx: &egui::Context, keymap: &Keymap, typing: bool, other_fo
             if k.alt {
                 mods |= egui::Modifiers::ALT;
             }
-            // Play/Stop and the JKL shuttle must not act again on auto-repeat during a long press.
-            let no_repeat =
-                matches!(command, Command::PlayStop | Command::Action(ActionId::ShuttleBack | ActionId::ShuttleStop | ActionId::ShuttleForward));
+            // Play/Stop, Close and the JKL shuttle must not act again on auto-repeat during a long press.
+            let no_repeat = matches!(
+                command,
+                Command::PlayStop | Command::Close | Command::Action(ActionId::ShuttleBack | ActionId::ShuttleStop | ActionId::ShuttleForward)
+            );
             // egui matches a pattern without Alt even while Alt is held, so Alt+J/K/L would run the shuttle.
             let shuttle = matches!(command, Command::Action(ActionId::ShuttleBack | ActionId::ShuttleStop | ActionId::ShuttleForward));
             let alt_press =
