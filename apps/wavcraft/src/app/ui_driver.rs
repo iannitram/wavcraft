@@ -6,10 +6,18 @@
 //! `UI click_at|hover_at|rclick_at <x> <y>` (points); `UI key <name>`; `UI size <w> <h>` (points);
 //! `UI open rawimport <path>` (the Import Raw Data dialog, whose menu entry asks the system first);
 //! `UI open speechmodel` (the model download prompt, which needs the `whisper` feature).
+//!
+//! The drawn text is copied only for [`KEEP`] passes after a `UI` line (and while input is queued).
+//! An idle window draws nothing, so the last copy stays good; one that kept drawing drops it, and
+//! the next `find` or click then asks to be sent again. Scripts and MCP cannot send these verbs
+//! (`wavcraft_automation::Request::parse`).
 
 use std::collections::VecDeque;
 
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, ViewportCommand, ViewportId, pos2};
+
+/// How many passes after a `UI` line the drawn text is still copied.
+const KEEP: u32 = 120;
 
 /// Injects queued input into the main window and remembers the text its last pass drew.
 #[derive(Default)]
@@ -17,6 +25,10 @@ pub(super) struct UiDriver {
     queue: VecDeque<Event>,
     texts: Vec<(String, Rect)>,
     frames: u64,
+    /// Passes still to copy the drawn text of.
+    keep: u32,
+    /// Whether `texts` is what the last pass drew.
+    current: bool,
 }
 
 impl egui::Plugin for UiDriver {
@@ -38,10 +50,15 @@ impl egui::Plugin for UiDriver {
     /// Keep the visible text of the pass; the main window's output comes after any child's.
     fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
         self.texts.clear();
+        self.frames += 1;
+        self.current = self.keep > 0 || !self.queue.is_empty();
+        if !self.current {
+            return;
+        }
+        self.keep = self.keep.saturating_sub(1);
         for clipped in &output.shapes {
             collect(&clipped.shape, clipped.clip_rect, &mut self.texts);
         }
-        self.frames += 1;
     }
 }
 
@@ -95,8 +112,13 @@ impl UiDriver {
             "rclick" => Some(PointerButton::Secondary),
             _ => None,
         };
+        self.keep = KEEP;
+        if !self.current {
+            ctx.request_repaint(); // draw a pass, so that asking again finds the text
+        }
         let answer = match verb {
             "state" => return format!("OK pending={} frame={}", self.queue.len(), self.frames),
+            "find" | "click" | "rclick" | "hover" if !self.current => Err("the screen text is not read yet: ask again".to_string()),
             "find" | "click" | "rclick" | "hover" => self.find(arg).ok_or_else(|| format!("no text {arg:?} on screen")),
             "click_at" | "rclick_at" | "hover_at" => pair().ok_or_else(|| format!("UI {verb} <x> <y>")),
             "size" => {
