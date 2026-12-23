@@ -53,7 +53,23 @@ fn mark(mt: &Multitrack) -> SavedMark {
 impl MtView {
     /// Remember the session as it is now as the one with nothing to lose.
     pub(in crate::multitrack_ui) fn mark_saved(&mut self) {
-        self.saved_mark = self.mt.as_ref().map(|mt| Box::new(mark(mt)));
+        self.saved_mark = self.current_mark();
+    }
+
+    /// The session as it is now, to tell later whether it has changed.
+    pub(in crate::multitrack_ui) fn current_mark(&self) -> Option<Box<SavedMark>> {
+        self.mt.as_ref().map(|mt| Box::new(mark(mt)))
+    }
+
+    /// The New Multitrack Session dialog's OK: the dialog is not modal, so a change made behind it
+    /// is asked about before the session is replaced. Whether OK must wait (the prompt is then up).
+    pub(in crate::multitrack_ui) fn defer_create(&mut self) -> bool {
+        let changed = self.dialog.as_ref().is_some_and(|d| d.opened_on != self.current_mark());
+        let defer = changed && self.has_unsaved_changes();
+        if defer {
+            self.replacing = Some(Replace::NewSession);
+        }
+        defer
     }
 
     /// Whether the session differs from the one last made, opened or saved, or is recording.
@@ -116,3 +132,6 @@ impl MtView {
         self.save_session_dialog(false)
     }
 }
+
+#[cfg(test)]
+mod tests;

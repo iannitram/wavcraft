@@ -28,6 +28,8 @@ pub struct MtView {
     pub(in crate::multitrack_ui) saved_mark: Option<Box<SavedMark>>,
     /// What waits for the answer to the session's Save / Don't Save / Cancel prompt.
     pub replacing: Option<Replace>,
+    /// The prompt was just answered for a window close, which is not to ask about it again.
+    pub close_answered: bool,
     /// The Multitrack editor is the one shown (otherwise the Waveform editor).
     pub show: bool,
     pub(in crate::multitrack_ui) dialog: Option<NewDialog>,

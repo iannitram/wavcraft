@@ -15,6 +15,7 @@ impl Default for MtView {
             mt: None,
             saved_mark: None,
             replacing: None,
+            close_answered: false,
             show: false,
             dialog: None,
             selected: None,
