@@ -14,6 +14,8 @@ mod rates_and_extras;
 mod recovery;
 #[path = "autosave/safety.rs"]
 mod safety;
+#[path = "autosave/state_kept.rs"]
+mod state_kept;
 
 use std::path::{Path, PathBuf};
 
