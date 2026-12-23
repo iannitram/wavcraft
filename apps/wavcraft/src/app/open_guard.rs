@@ -22,7 +22,7 @@ impl WaveApp {
     fn work_to_wait_for(&self) -> Option<String> {
         let wait = match &self.running {
             Some(r) => format!("{} to finish, or cancel it", r.job.label()),
-            None if self.matcher.animating() => "Match Loudness to finish, or cancel it".to_string(),
+            None if self.matcher.holds_work() => "Match Loudness to finish, or cancel it".to_string(),
             None if self.inserting.is_some() => "Insert Audio from File to finish".to_string(),
             None => return None,
         };
