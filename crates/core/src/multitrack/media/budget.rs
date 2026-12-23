@@ -10,8 +10,8 @@ use super::{MAX_IMPORT_SAMPLES, fit_channels, resample_model_buffer};
 use crate::multitrack::{ModelBuffer, MtError, err};
 
 /// The most samples (frames times channels) all the media of one opened session may hold in RAM:
-/// 1 GiB of `f32`, four clips of the largest size.
-pub const MAX_SESSION_MEDIA_SAMPLES: u64 = 4 * MAX_IMPORT_SAMPLES;
+/// 4 GiB of `f32`, sixteen clips of the largest size, about three hours of 48 kHz stereo.
+pub const MAX_SESSION_MEDIA_SAMPLES: u64 = 16 * MAX_IMPORT_SAMPLES;
 
 /// The room left for a session's media while it is opened.
 pub(crate) struct MediaBudget {
@@ -39,16 +39,20 @@ impl MediaBudget {
     }
 
     /// Read `path` for a session at `rate` Hz, fitted to `want` channels when given. Its size is
-    /// worked out from the header, checked and charged before the audio is decoded. The charge
+    /// worked out from the header and checked before anything is decoded, then again from the
+    /// counted length and charged before the audio is decoded. The charge
     /// stays even when the caller then discards the audio, so the budget bounds the work of an
     /// open (decoding and resampling) as well as what it keeps.
     pub(crate) fn read(&mut self, path: &Path, rate: u32, want: Option<ChannelFormat>) -> Result<ModelBuffer, MtError> {
         let mut charged = 0;
-        let audio = read_audio_file_checked(path, |info| {
+        let audio = read_audio_file_checked(path, |info, counted| {
             check_upsampling(info.sample_rate, rate).map_err(|e| MtError(format!("{}: {e}", path.display())))?;
             let channels = want.map_or(u64::from(info.channels), |f| f.channels() as u64);
             let frames = (u128::from(info.frames) * u128::from(rate)).div_ceil(u128::from(info.sample_rate.max(1)));
             let need = u64::try_from(frames).unwrap_or(u64::MAX).saturating_mul(channels);
+            if !counted {
+                return self.room(need, path);
+            }
             self.charge(need, path)?;
             charged = need;
             Ok(())

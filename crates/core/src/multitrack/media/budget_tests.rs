@@ -6,7 +6,7 @@ use soundcraft_audio_io::{AudioBuffer, BitDepth, EncodeOptions, FileFormat};
 use soundcraft_model::BitDepthSetting;
 
 use super::convert::read_audio_file_checked;
-use crate::multitrack::{MtError, Multitrack};
+use crate::multitrack::{MAX_SESSION_MEDIA_SAMPLES, MtError, Multitrack};
 
 struct Scratch(PathBuf);
 
@@ -135,11 +135,26 @@ fn a_compressed_file_that_understates_its_length_is_measured_before_decoding() {
     bytes[22..26].copy_from_slice(&1000u32.to_be_bytes());
     std::fs::write(&path, &bytes).unwrap();
     assert_eq!(soundcraft_audio_io::probe(&bytes, Some("flac")).unwrap().frames, 1000);
-    let mut seen = 0;
-    let refused = read_audio_file_checked(&path, |info| {
-        seen = info.frames;
+    // The header's length is asked about first; once it passes, the counted length, before the
+    // audio is decoded.
+    let mut seen = Vec::new();
+    let refused = read_audio_file_checked(&path, |info, counted| {
+        seen.push(info.frames);
+        if counted { Err(MtError("no".to_string())) } else { Ok(()) }
+    });
+    assert!(refused.is_err());
+    assert_eq!(seen, [1000, 100_000]);
+    // A header that already does not fit costs no counting pass.
+    let mut seen = Vec::new();
+    let refused = read_audio_file_checked(&path, |info, _| {
+        seen.push(info.frames);
         Err(MtError("no".to_string()))
     });
     assert!(refused.is_err());
-    assert_eq!(seen, 100_000);
+    assert_eq!(seen, [1000]);
+}
+
+#[test]
+fn a_session_may_hold_three_hours_of_48_khz_stereo() {
+    const { assert!(MAX_SESSION_MEDIA_SAMPLES >= 3 * 3600 * 48_000 * 2) };
 }
