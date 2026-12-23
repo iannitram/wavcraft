@@ -24,6 +24,8 @@ pub struct Checked {
 /// The Episode Check run: at most one scan at a time, and the last report.
 #[derive(Default)]
 pub struct CheckRun {
+    /// The document ([`WaveApp::doc_id`](crate::WaveApp)) the last scan was started on.
+    pub doc: u64,
     job: Option<Job>,
     checked: Option<Checked>,
     error: Option<String>,

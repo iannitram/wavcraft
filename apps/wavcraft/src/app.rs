@@ -72,6 +72,7 @@ mod offered;
 mod open_guard;
 mod panel_choice;
 mod record_start;
+mod refusal;
 mod ruler_labels;
 mod session_prompt;
 mod spectral;
@@ -633,7 +634,6 @@ pub(crate) enum Tool {
 struct HudState {
     gain_db: f64,
     pinned: bool,
-    only_for_selection: bool,
     drag_start_db: Option<f64>,
     last_drag_rect: Option<Rect>,
     place: hud_place::HudPlacement,
@@ -1329,7 +1329,7 @@ impl WaveApp {
             new_audio: None,
             close_all: false,
             save_all: None,
-            hud: HudState { only_for_selection: true, ..HudState::default() },
+            hud: HudState::default(),
             show_mixer: false,
             mixer: MixerModel::new(),
             snap_frames: true,
@@ -3371,7 +3371,13 @@ impl WaveApp {
                 }
             },
             // Drops the current document's edits (as Close does); the files open after it.
-            "discard" => self.remove_current(),
+            "discard" => {
+                if let Some(why) = self.close_blocked() {
+                    self.open_queue.clear();
+                    return Err(why);
+                }
+                self.remove_current();
+            }
             "cancel" => self.open_queue.clear(),
             _ => {
                 self.open_prompt = true;
@@ -3682,10 +3688,15 @@ impl WaveApp {
             drop(e);
             self.recovery.close(&dir);
         }
-        self.check_run.forget();
+        // Work on another document goes on.
+        if !self.check_run.running() || self.check_run.doc == self.doc_id {
+            self.check_run.forget();
+        }
         self.stats.forget();
         self.diag.forget();
-        self.transcript_run.cancel();
+        if self.transcript_run.running_on() == Some(self.doc_id) {
+            self.transcript_run.cancel();
+        }
         self.matcher.new_file();
         self.renderer.clear();
         if let Some(j) = self.running.take() {
@@ -3694,7 +3705,7 @@ impl WaveApp {
         if let Some(j) = self.inserting.take() {
             j.cancel.store(true, Ordering::Relaxed);
         }
-        if let Some(j) = self.appending.take() {
+        if let Some(j) = self.appending.take_if(|a| matches!(a.to, AppendTo::Current { doc_id, .. } if doc_id == self.doc_id)) {
             j.cancel.store(true, Ordering::Relaxed);
         }
         self.integrating = None;
@@ -3868,6 +3879,9 @@ impl WaveApp {
         if n > 0 {
             return Err(format!("{n} document(s) have unsaved changes: SAVE them first, or CLOSE discard each"));
         }
+        if let Some(work) = self.background_work(None) {
+            return Err(format!("Wait for {work} to finish, or cancel it"));
+        }
         while self.editor.is_some() {
             self.remove_current();
         }
@@ -3877,7 +3891,8 @@ impl WaveApp {
     /// Carries Close All on: closes documents from the first on, and stops at an unsaved one to
     /// ask. Called every frame; it waits for a prompt or a save in progress.
     fn pump_close_all(&mut self) {
-        if !self.close_all || self.confirm_close || self.saving.is_some() || self.switch_blocked().is_some() {
+        // Close All waits for work on any document: every one of them is to be closed.
+        if !self.close_all || self.confirm_close || self.close_blocked().is_some() || self.background_work(None).is_some() {
             return;
         }
         loop {
@@ -5004,10 +5019,11 @@ impl WaveApp {
                 let channels = current.as_ref().map_or_else(|| checked.state.channel_count(), |c| c.channel_count());
                 let summary = wavcraft_core::check::summary::Summary::new(&fresh.unwrap_or(checked.loudness), channels, &checked.report)
                     .with_mp3(mp3, channels);
+                let stale = self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current()));
+                let summary = summary.with_stale(stale);
                 let selection = self.selection.start() as u64..self.selection.end() as u64;
                 let current = rows.iter().position(|row| row.range == selection);
                 let fixes = check_fix::fix_labels(&checked.report);
-                let stale = self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current()));
                 let can_fix = self.fix_blocked().is_none();
                 if stale {
                     ui.small("Stale: scan again");
@@ -5960,6 +5976,14 @@ impl WaveApp {
         }
         if done {
             ui.close();
+        }
+    }
+
+    /// Escape answers a delete question before anything else sees it: it does not also drop a
+    /// spectral selection or close a menu.
+    fn delete_escape(&mut self, ctx: &egui::Context) {
+        if self.pending_delete.is_some() && !ctx.text_edit_focused() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
+            self.pending_delete = None;
         }
     }
 
@@ -7367,6 +7391,7 @@ impl WaveApp {
         if id == ActionId::EpisodeCheck {
             let Some(state) = self.editor.as_ref().map(|e| e.history.current().clone()) else { return Err("no file is open".to_string()) };
             self.check_run.start(state, ctx);
+            self.check_run.doc = self.doc_id;
             self.sync_ab();
             return Ok(false);
         }
@@ -10138,6 +10163,10 @@ impl WaveApp {
                         ty.describe(),
                         label
                     ));
+                } else if then_close && let Some(why) = self.close_blocked() {
+                    self.closing_doc = false;
+                    self.close_all = false;
+                    self.error = Some(why);
                 } else if then_close && std::mem::take(&mut self.closing_doc) {
                     self.remove_current();
                 } else if then_close {
@@ -10517,9 +10546,15 @@ impl WaveApp {
             Some(1) => {
                 self.confirm_close = false;
                 let only_doc = std::mem::take(&mut self.closing_doc);
-                self.remove_current();
-                if !only_doc {
-                    self.close_again(ctx);
+                // A recording or a job may have started while the question was up.
+                if let Some(why) = self.close_blocked() {
+                    self.error = Some(why);
+                    self.close_all = false;
+                } else {
+                    self.remove_current();
+                    if !only_doc {
+                        self.close_again(ctx);
+                    }
                 }
             }
             Some(_) => {
@@ -12773,7 +12808,8 @@ impl WaveApp {
             // Close the current document; with unsaved changes `ERR …` unless `CLOSE discard`.
             "CLOSE" if self.unsaved() && rest != "discard" => "ERR unsaved changes: SAVE first, or CLOSE discard".to_string(),
             "CLOSE" if self.editor.is_none() => "ERR no file is open".to_string(),
-            "CLOSE" if self.close_blocked().is_some() => format!("ERR {}", self.close_blocked().unwrap_or_default()),
+            "CLOSE" if rest != "discard" && self.close_blocked().is_some() => format!("ERR {}", self.close_blocked().unwrap_or_default()),
+            "CLOSE" if self.discard_blocked().is_some() => format!("ERR {}", self.discard_blocked().unwrap_or_default()),
             "CLOSE" => {
                 self.remove_current();
                 format!("OK count={}", self.docs.len(self.editor.is_some()))
@@ -14127,7 +14163,8 @@ impl WaveApp {
         let free = if self.doc.is_some() && fields.is_shown(StatusField::FreeSpace) { Some(self.free_space_now()) } else { None };
         ui.horizontal(|ui| {
             // Progress and the recording line take the bar; a refusal made meanwhile still shows.
-            if (self.running.is_some() || self.rec.status_text().is_some())
+            let behind = self.transcript_run.running() || self.check_run.running() || self.appending.is_some();
+            if (self.running.is_some() || behind || self.rec.status_text().is_some())
                 && let Some(e) = &self.error
             {
                 ui.colored_label(theme::pal().cursor, e);
@@ -14523,14 +14560,16 @@ impl WaveApp {
         if !self.editor_shows("waveform") && !self.editor_shows("spectral") {
             return;
         }
-        if !actions::hud_visible(!self.settings.show_hud, self.hud.only_for_selection, !self.selection.is_empty()) {
+        if !actions::hud_visible(!self.settings.show_hud, self.settings.hud_only_selection, !self.selection.is_empty()) {
             return;
         }
         let default_pos = self.editor_screen_rect.map_or_else(
             || ctx.content_rect().min + vec2(theme::metrics().amplitude_hud_inset, theme::metrics().amplitude_hud_inset),
             |editor| hud_place::amplitude_hud_default_rect(editor, self.toolbar_rect, amplitude_hud_size()).min,
         );
-        let follow = self.editor_screen_rect.and_then(|editor| self.hud.place.follow(editor, self.hud.pinned, default_pos));
+        let drawn = ctx.memory(|m| m.area_rect("amplitude-hud"));
+        let follow = self.editor_screen_rect.and_then(|editor| self.hud.place.follow((self.face, editor), self.hud.pinned, default_pos, drawn));
+        let mut only = self.settings.hud_only_selection;
         let mut apply_hud_gain: Option<f64> = None;
         // Just above the panels and under every window, so dialogs cover it (dialogs-03).
         let id = egui::Id::new("amplitude-hud");
@@ -14577,7 +14616,7 @@ impl WaveApp {
                             self.set_show_hud(false);
                         }
                     });
-                    ui.checkbox(&mut self.hud.only_for_selection, "Show only for selections");
+                    ui.checkbox(&mut only, "Show only for selections");
                 } else {
                     ui.horizontal(|ui| {
                         // Not selectable, so a drag on it moves the HUD.
@@ -14609,12 +14648,16 @@ impl WaveApp {
                     if drag.double_clicked() {
                         self.hud.gain_db = 0.0;
                     }
-                    ui.checkbox(&mut self.hud.only_for_selection, "Show only for selections");
+                    ui.checkbox(&mut only, "Show only for selections");
                 }
             });
         });
         if shown.response.dragged() {
             self.hud.place.user_moved();
+        }
+        if only != self.settings.hud_only_selection {
+            self.settings.hud_only_selection = only;
+            self.persist_settings();
         }
         if let Some(db) = apply_hud_gain
             && let Some(idx) = wavcraft_core::effects::all().iter().position(|e| e.id() == "gain")
@@ -16049,6 +16092,7 @@ impl eframe::App for WaveApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.check_run.poll();
+        self.expire_refusal();
         self.apply_look(&ctx);
         if self.rec.is_active() {
             // Closing the window ends the take cleanly; a kill is covered by the header.
@@ -16075,6 +16119,7 @@ impl eframe::App for WaveApp {
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
         self.transcript_confirm_window(&ctx);
+        self.delete_escape(&ctx);
         // An open menu keeps the keys: none of them reaches the file behind it.
         let menu_open = menu_scroll::holds_keys(&ctx);
         if !menu_open {
@@ -18118,9 +18163,13 @@ mod l5_5_find_tests;
 mod clip_source_tests;
 
 #[cfg(test)]
+mod ux_close_tests;
+#[cfg(test)]
 mod ux_dialog_tests;
 #[cfg(test)]
 mod ux_effect_tests;
+#[cfg(test)]
+mod ux_hud_place_tests;
 #[cfg(test)]
 mod ux_hud_tests;
 #[cfg(test)]

@@ -21,9 +21,28 @@ impl WaveApp {
     /// Why the current document cannot be closed now: a save, a recording going into it or work on
     /// it would be lost, or an effect dialog would be left over another file.
     pub(super) fn close_blocked(&self) -> Option<String> {
+        let behind = || self.background_work(Some(self.doc_id)).map(|work| format!("Wait for {work} to finish, or cancel it"));
+        self.discard_blocked().or_else(behind)
+    }
+
+    /// [`close_blocked`](Self::close_blocked) for `CLOSE discard`, which already says to drop what
+    /// runs behind the document.
+    pub(super) fn discard_blocked(&self) -> Option<String> {
         let saving = || self.saving.is_some().then(|| "wait for the save to finish".to_string());
         let dialog = || self.effect_dialog.is_some().then(|| "Close the effect dialog first".to_string());
         saving().or_else(|| self.edit_lock().map(str::to_string)).or_else(|| self.switch_blocked()).or_else(dialog)
+    }
+
+    /// The Transcribe, Episode Check or Open Append running on document `doc` (`None`: on any).
+    pub(super) fn background_work(&self, doc: Option<u64>) -> Option<&'static str> {
+        let on = |id: u64| doc.is_none_or(|d| d == id);
+        if self.transcript_run.running_on().is_some_and(on) {
+            Some("Transcribe")
+        } else if self.check_run.running() && on(self.check_run.doc) {
+            Some("Run Episode Check")
+        } else {
+            self.appending.as_ref().is_some_and(|a| matches!(a.to, AppendTo::Current { doc_id, .. } if on(doc_id))).then_some("Open Append")
+        }
     }
 
     /// The work under way on the current document whose result must not be lost.

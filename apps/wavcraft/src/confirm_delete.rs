@@ -13,7 +13,7 @@ pub(crate) enum Doomed {
 /// Draw "Delete <name>?" with Delete and Cancel, `body` being the key of the question. Returns
 /// `Some(true)` for Delete, `Some(false)` for Cancel or Escape and `None` while it is unanswered.
 pub(crate) fn confirm_delete(ctx: &egui::Context, body: &str, name: &str) -> Option<bool> {
-    let mut choice = (!ctx.text_edit_focused() && ctx.input(|i| i.key_pressed(egui::Key::Escape))).then_some(false);
+    let mut choice = (!ctx.text_edit_focused() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))).then_some(false);
     egui::Window::new(tr("dialog.delete")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).show(
         ctx,
         |ui| {

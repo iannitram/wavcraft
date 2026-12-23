@@ -109,6 +109,8 @@ fn record_on_transport_cancels_a_timed_take_as_shift_space_does() {
     let runs = draw(&mut app, SIZE, &mut body);
     click(&mut app, SIZE, at(&runs, "\u{25cf} Record"), &mut body);
     assert!(!app.rec.is_armed() && !app.rec.is_active(), "cancelled, and no take started");
+    // Without a device a take that was tried leaves only its failure here.
+    assert_eq!(app.error, None, "no take was even tried");
 }
 
 #[test]

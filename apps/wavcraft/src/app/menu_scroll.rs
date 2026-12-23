@@ -6,6 +6,8 @@ use crate::theme;
 pub(super) fn scrolling<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let m = theme::metrics();
     let room = (ui.ctx().content_rect().bottom() - ui.cursor().top() - m.space_l).max(m.control_height);
+    // A solid bar, drawn whenever rows are cut off; egui's floating one shows only under the pointer.
+    ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
     // A popup offers only egui's default area height, so ask for the room under the menu.
     egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, body).inner
 }

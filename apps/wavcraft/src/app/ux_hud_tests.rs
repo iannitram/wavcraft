@@ -65,11 +65,12 @@ fn it_follows_the_editor_until_it_is_dragged() {
 
     let mut place = hud_place::HudPlacement::default();
     let (one, two) = (Rect::from_min_size(pos2(0.0, 0.0), vec2(9.0, 9.0)), Rect::from_min_size(pos2(1.0, 1.0), vec2(9.0, 9.0)));
-    assert_eq!(place.follow(one, false, one.min), Some(one.min));
-    assert_eq!(place.follow(one, false, one.min), None, "the same editor");
-    assert_eq!(place.follow(two, true, two.min), None, "pinned");
+    let (one, two) = ((settings::Face::Studio, one), (settings::Face::Studio, two));
+    assert_eq!(place.follow(one, false, one.1.min, None), Some(one.1.min));
+    assert_eq!(place.follow(one, false, one.1.min, None), None, "the same editor");
+    assert_eq!(place.follow(two, true, two.1.min, None), None, "pinned");
     place.user_moved();
-    assert_eq!(place.follow(one, false, one.min), None, "dragged");
+    assert_eq!(place.follow(one, false, one.1.min, None), None, "dragged, and not drawn yet");
 }
 
 #[test]

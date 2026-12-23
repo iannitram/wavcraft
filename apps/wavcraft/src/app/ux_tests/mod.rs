@@ -5,6 +5,7 @@
 mod faces;
 mod keys;
 mod menus;
+mod scroll;
 
 use std::path::PathBuf;
 

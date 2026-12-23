@@ -57,7 +57,9 @@ impl Win {
 fn close_and_the_synchronise_rows_are_listed_once() {
     let mut win = Win::with_file("ux-once");
     win.size = egui::vec2(1280.0, 1400.0);
-    win.draw();
+    // The Files panel has a Close button of its own: only the menus' rows are counted.
+    win.ask("PANEL close files");
+    assert!(!win.shows("Close"), "no Close is on screen before the menu opens");
     win.click("#0 File");
     assert!(win.shows("Close") && !win.shows("#1 Close"));
     win.click("#0 View");
