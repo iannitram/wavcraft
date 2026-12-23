@@ -5,7 +5,7 @@ use wavcraft_core::DocState;
 use wavcraft_core::loudness::Loudness;
 use wavcraft_core::match_loudness::{MATCH_TO, MatchResult, MatchTo, Target};
 
-use super::worker::Job;
+use super::worker::{Job, Work};
 
 /// A finished Run, for the app to push on the history if the document is still the one it ran on.
 pub struct Finished {
@@ -91,6 +91,12 @@ impl MatchUi {
     /// taken, so the host keeps repainting and the document is kept in the window.
     pub fn animating(&self) -> bool {
         self.job.is_some() || self.finished.is_some()
+    }
+
+    /// Whether switching documents now would lose work: a run, or its result not yet applied.
+    /// A scan changes nothing, so it may simply be cancelled.
+    pub fn holds_work(&self) -> bool {
+        self.finished.is_some() || self.job.as_ref().is_some_and(|j| matches!(j.work, Work::Run(..)))
     }
 
     /// Check a running scan or run without drawing (the panel may be hidden).
