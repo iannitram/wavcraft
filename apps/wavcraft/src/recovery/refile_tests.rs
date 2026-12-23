@@ -91,7 +91,8 @@ fn a_document_made_current_again_takes_over_its_unwritten_journal() {
 fn a_recovered_journal_leaves_the_message_of_one_that_still_fails() {
     let (dir_a, a, tmp_a) = blocked("line-a");
     let (dir_b, b, tmp_b) = blocked("line-b");
-    // The second fails in its own words: the journal's place is taken, not the temporary's.
+    // The second fails in its own words, except on Windows, which says "Access is denied" to both:
+    // the journal's place is taken, not the temporary's.
     let journal_b = b.history.current().store().dir().join(JOURNAL_FILE);
     std::fs::remove_dir(tmp_b).unwrap();
     std::fs::remove_file(&journal_b).unwrap();
@@ -115,7 +116,9 @@ fn a_recovered_journal_leaves_the_message_of_one_that_still_fails() {
     both(&mut r);
     r.tell(&mut line);
     let second = line.clone().expect("the second failure is shown");
-    assert_ne!(first, second);
+    if cfg!(unix) {
+        assert_ne!(first, second);
+    }
 
     std::fs::remove_dir(&journal_b).unwrap();
     r.retry_now();
