@@ -17957,6 +17957,6 @@ mod s5_6_recovery_roots_tests;
 #[path = "l5_5_find_tests.rs"]
 mod l5_5_find_tests;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "app/clip_source_tests.rs"]
 mod clip_source_tests;
