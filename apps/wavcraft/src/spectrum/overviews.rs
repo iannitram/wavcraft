@@ -16,6 +16,9 @@ pub(super) struct Overviews {
     params: SpectrogramParams,
     pub(super) channels: Vec<Overview>,
     state: DocState,
+    /// A refine call analysed nothing: calling again would only spin, so it is left alone until
+    /// the next edit.
+    stalled: bool,
 }
 
 /// A reader of each channel of `state`.
@@ -27,7 +30,7 @@ impl Overviews {
     /// Analyse all of `state` for `job`.
     pub(super) fn build(job: &Job, state: &DocState) -> Overviews {
         let channels = sources(state).iter().map(|samples| Overview::build_from(samples, &job.params)).collect();
-        Overviews { generation: job.generation, params: job.params, channels, state: state.clone() }
+        Overviews { generation: job.generation, params: job.params, channels, state: state.clone(), stalled: false }
     }
 
     /// Whether these were built from a file like `state` with `job`'s analysis. The frequency
@@ -56,19 +59,47 @@ impl Overviews {
         }
         self.state = state.clone();
         self.generation = generation;
+        self.stalled = false;
     }
 
-    /// Whether any channel has provisional blocks left.
+    /// Whether any channel has provisional blocks that refining can still work on.
     pub(super) fn is_provisional(&self) -> bool {
-        self.channels.iter().any(Overview::is_provisional)
+        !self.stalled && self.channels.iter().any(Overview::is_provisional)
     }
 
-    /// Analyse one more chunk of provisional blocks and say whether any are left.
+    /// Analyse one more chunk of provisional blocks and say whether to call again.
     pub(super) fn refine(&mut self) -> bool {
         let sources = sources(&self.state);
-        if let Some((overview, samples)) = self.channels.iter_mut().zip(&sources).find(|(o, _)| o.is_provisional()) {
-            overview.refine(samples, &self.params);
-        }
+        let next = self.channels.iter_mut().zip(&sources).find(|(o, _)| o.is_provisional());
+        // Progress: the channel has more to do after this call, or it is finished.
+        let progress = next.is_some_and(|(overview, samples)| overview.refine(samples, &self.params) || !overview.is_provisional());
+        self.stalled = !progress;
         self.is_provisional()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use wavcraft_core::{AudioBuffer, Document};
+
+    use super::*;
+    use crate::spectrum::Job;
+    use wavcraft_core::spectrogram::Columns;
+
+    #[test]
+    fn refining_that_gets_nowhere_is_not_asked_for_again() {
+        let wave: Vec<f32> = (0..400_000u32).map(|i| (i as f32 * 0.37).sin()).collect();
+        let before = Document::from_buffer(AudioBuffer { sample_rate: 8_000, channels: vec![wave] }).unwrap().state;
+        let all = wavcraft_core::doc::edit::ChannelMask::ALL;
+        let none = wavcraft_core::doc::edit::Crossfades::NONE;
+        let after = wavcraft_core::doc::edit::delete(&before, 100_000..101_443, all, none).unwrap().state;
+        let params = SpectrogramParams { fft_size: 256, ..SpectrogramParams::default() };
+        let job = Job { generation: 1, columns: Columns::covering(0.0, 400_000.0, 4_096.0, &params), rows: 48, params };
+        let mut held = Overviews::build(&job, &before);
+        held.follow(&after, 2);
+        assert!(held.is_provisional());
+        // Samples that are not the ones described: nothing can be analysed from them.
+        held.state = before;
+        assert!(!held.refine() && !held.is_provisional());
     }
 }
