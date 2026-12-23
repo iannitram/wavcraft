@@ -7,6 +7,7 @@ use wavcraft_core::settings::Face;
 use wavcraft_core::shortcuts::Command;
 
 use super::WaveApp;
+use crate::menu_edges::Edged;
 
 /// The groups in menu order, each the prefixes of its action names.
 const GROUPS: [&[&str]; 5] = [
@@ -43,10 +44,14 @@ impl WaveApp {
                 let clicked = match a.id {
                     ActionId::SnapFrames | ActionId::ViewSpectralToggle => {
                         let mut on = if a.id == ActionId::SnapFrames { self.snap_frames } else { self.panels.is_shown("spectral") };
-                        ui.add_enabled(enabled, egui::Checkbox::new(&mut on, atoms)).clicked()
+                        ui.add_enabled(enabled, Edged(egui::Checkbox::new(&mut on, atoms))).clicked()
                     }
-                    ActionId::ChannelsLayered => ui.add_enabled(enabled, egui::RadioButton::new(layout == ChannelLayout::Layered, atoms)).clicked(),
-                    ActionId::ChannelsStacked => ui.add_enabled(enabled, egui::RadioButton::new(layout == ChannelLayout::Stacked, atoms)).clicked(),
+                    ActionId::ChannelsLayered => {
+                        ui.add_enabled(enabled, Edged(egui::RadioButton::new(layout == ChannelLayout::Layered, atoms))).clicked()
+                    }
+                    ActionId::ChannelsStacked => {
+                        ui.add_enabled(enabled, Edged(egui::RadioButton::new(layout == ChannelLayout::Stacked, atoms))).clicked()
+                    }
                     _ => ui.add_enabled(enabled, egui::Button::new(label).shortcut_text(keys)).clicked(),
                 };
                 if clicked {

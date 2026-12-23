@@ -123,7 +123,7 @@ fn the_mixer_panel_is_gated_behind_multitrack() {
     let checkbox: Vec<usize> = lines
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.contains("ui.checkbox(&mut self.show_mixer, menus::bar::MIXER_PANEL.label())"))
+        .filter(|(_, l)| l.contains("ui.menu_checkbox(&mut self.show_mixer, menus::bar::MIXER_PANEL.label())"))
         .map(|(i, _)| i)
         .collect();
     assert_eq!(checkbox.len(), 1, "expected exactly one Mixer panel checkbox, found lines {checkbox:?}");

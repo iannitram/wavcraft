@@ -7,6 +7,7 @@ use wavcraft_core::settings::SpecWindow;
 use wavcraft_core::shortcuts::Command;
 
 use super::super::WaveApp;
+use crate::menu_edges::EdgedUi;
 
 /// Decibel ranges the View menu offers (inside the preference's limits).
 const RANGES_DB: [u32; 7] = [40, 60, 80, 100, 120, 140, 160];
@@ -19,7 +20,7 @@ impl WaveApp {
             let current = self.freq_axis().scale();
             for (scale, name) in [(Scale::Linear, "Linear"), (Scale::LogPartial, "Logarithmic (above 1 kHz)"), (Scale::LogFull, "Logarithmic (full)")]
             {
-                if ui.radio(current == scale, name).clicked() {
+                if ui.menu_radio(current == scale, name).clicked() {
                     let axis = self.freq_axis().with_scale_kind(scale, self.rate());
                     self.set_freq_axis(axis);
                     ui.close();
@@ -58,14 +59,14 @@ impl WaveApp {
             ui.label(format!("FFT size {}", self.settings.spec_resolution));
             ui.separator();
             for w in SpecWindow::ALL.iter().copied() {
-                if ui.radio(self.settings.spec_window == w, w.name()).clicked() {
+                if ui.menu_radio(self.settings.spec_window == w, w.name()).clicked() {
                     self.settings.spec_window = w;
                     self.spectral_changed();
                 }
             }
             ui.separator();
             for db in RANGES_DB {
-                if ui.radio(self.settings.spec_db_range == db, format!("{db} dB range")).clicked() {
+                if ui.menu_radio(self.settings.spec_db_range == db, format!("{db} dB range")).clicked() {
                     self.settings.spec_db_range = db;
                     self.spectral_changed();
                 }

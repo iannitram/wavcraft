@@ -4,6 +4,7 @@ use crate::check_panel::CheckRun;
 use crate::confirm_delete::{Doomed, confirm_delete};
 use crate::empty_run::empty_run;
 use crate::float_size::float_size;
+use crate::menu_edges::{Edged, EdgedUi};
 use crate::meta_labels;
 use crate::theme;
 use crate::transcript_panel::{Finder, FinderAction};
@@ -3872,6 +3873,10 @@ impl WaveApp {
             return Err(why.to_string());
         }
         if interactive {
+            // Refused as Close is, not left pending to close everything when the work ends.
+            if let Some(why) = self.close_blocked().or_else(|| self.background_wait()) {
+                return Err(why);
+            }
             self.close_all = true;
             return Ok(());
         }
@@ -3879,8 +3884,8 @@ impl WaveApp {
         if n > 0 {
             return Err(format!("{n} document(s) have unsaved changes: SAVE them first, or CLOSE discard each"));
         }
-        if let Some(work) = self.background_work(None) {
-            return Err(format!("Wait for {work} to finish, or cancel it"));
+        if let Some(why) = self.background_wait() {
+            return Err(why);
         }
         while self.editor.is_some() {
             self.remove_current();
@@ -4418,7 +4423,7 @@ impl WaveApp {
                 for c in files::Col::ALL {
                     let mut on = cols.contains(&c);
                     // At least one column stays.
-                    if ui.add_enabled(!on || cols.len() > 1, egui::Checkbox::new(&mut on, c.title())).changed() {
+                    if ui.add_enabled(!on || cols.len() > 1, Edged(egui::Checkbox::new(&mut on, c.title()))).changed() {
                         if on {
                             cols.push(c);
                         } else {
@@ -5933,7 +5938,7 @@ impl WaveApp {
                     label = format!("{label}    {keys}");
                 }
             }
-            if ui.radio(name == current, label).clicked() && name != current {
+            if ui.menu_radio(name == current, label).clicked() && name != current {
                 result = self.workspace_command(&format!("switch {name}"));
                 done = true;
             }
@@ -13158,7 +13163,7 @@ impl WaveApp {
             }
             ui.separator();
             let mut on = self.settings.context_channel_editing;
-            if ui.checkbox(&mut on, menus::bar::SELECT_CHANNEL.label()).changed() {
+            if ui.menu_checkbox(&mut on, menus::bar::SELECT_CHANNEL.label()).changed() {
                 self.settings.context_channel_editing = on;
                 if let Err(e) = self.save_settings() {
                     log::warn!(target: "wavcraft", "{e}");
@@ -13392,7 +13397,7 @@ impl WaveApp {
         let sel = self.selection_range();
         let mut chosen: Option<(ActionId, bool)> = None;
         let mut rack_shown = self.panels.is_shown("rack");
-        if ui.checkbox(&mut rack_shown, menus::bar::EFFECTS_RACK.label()).clicked() {
+        if ui.menu_checkbox(&mut rack_shown, menus::bar::EFFECTS_RACK.label()).clicked() {
             self.set_panel("rack", rack_shown);
             if rack_shown {
                 self.layout.activate("rack");
@@ -13711,15 +13716,15 @@ impl WaveApp {
                     }
                 }
                 ui.menu_button(menus::bar::SAMPLE_TYPE.label(), |ui| {
-                    ui.radio_value(&mut self.save_type, None, menus::bar::KEEP_SAMPLE_TYPE.label());
+                    ui.menu_radio_value(&mut self.save_type, None, menus::bar::KEEP_SAMPLE_TYPE.label());
                     for ty in [SampleType::Int16, SampleType::Int24, SampleType::Int32, SampleType::Float32] {
-                        ui.radio_value(&mut self.save_type, Some(ty), ty.describe());
+                        ui.menu_radio_value(&mut self.save_type, Some(ty), ty.describe());
                     }
                     ui.label(menus::bar::FLAC_NOTE.label());
                 });
                 let mut meta = self.include_meta;
                 if ui
-                    .add_enabled(has_doc, egui::Checkbox::new(&mut meta, menus::bar::INCLUDE_METADATA.label()))
+                    .add_enabled(has_doc, Edged(egui::Checkbox::new(&mut meta, menus::bar::INCLUDE_METADATA.label())))
                     .on_hover_text("Applies to Save and Save As for this file (WAV); off writes only the audio")
                     .changed()
                 {
@@ -13831,7 +13836,7 @@ impl WaveApp {
                 ui.menu_button(menus::bar::MULTITRACK.label(), |ui| {
                     let has = self.mtv.mt.as_ref().is_some_and(|m| m.clip_count() > 0);
                     let norm = self.mtv.mix_normalize.then_some(-1.0);
-                    ui.checkbox(&mut self.mtv.mix_normalize, menus::bar::NORMALIZE_MIXDOWN.label());
+                    ui.menu_checkbox(&mut self.mtv.mix_normalize, menus::bar::NORMALIZE_MIXDOWN.label());
                     if ui.add_enabled(has, egui::Button::new(menus::bar::MIXDOWN_SESSION.label())).clicked() {
                         if let Err(e) = self.start_mixdown(false, norm, ui.ctx()) {
                             self.error = Some(e);
@@ -13872,7 +13877,7 @@ impl WaveApp {
                     // The interface's face (M1.4): Studio or Podcast, a radio choice like the toolbar's switch.
                     let mut face_choice = None;
                     for (face, label) in faces::FACE_SWITCH {
-                        if ui.radio(self.face == face, label).clicked() {
+                        if ui.menu_radio(self.face == face, label).clicked() {
                             face_choice = Some(face);
                         }
                     }
@@ -13881,15 +13886,15 @@ impl WaveApp {
                         self.report(r);
                     }
                     ui.separator();
-                    let mut switched = ui.radio_value(&mut self.mtv.show, false, menus::bar::WAVEFORM_EDITOR.label()).clicked();
+                    let mut switched = ui.menu_radio_value(&mut self.mtv.show, false, menus::bar::WAVEFORM_EDITOR.label()).clicked();
                     if menus::bar::MULTITRACK_EDITOR.offered_in(v1::RELEASE) {
-                        switched |= ui.radio_value(&mut self.mtv.show, true, menus::bar::MULTITRACK_EDITOR.label()).clicked();
+                        switched |= ui.menu_radio_value(&mut self.mtv.show, true, menus::bar::MULTITRACK_EDITOR.label()).clicked();
                     }
                     if switched {
                         self.cdv.show = false;
                     }
                     if menus::bar::CD_LAYOUT.offered_in(v1::RELEASE) {
-                        ui.radio_value(&mut self.cdv.show, true, menus::bar::CD_LAYOUT.label());
+                        ui.menu_radio_value(&mut self.cdv.show, true, menus::bar::CD_LAYOUT.label());
                     }
                     if self.clip_edit.is_some() && ui.button(menus::bar::RETURN_TO_SESSION.label()).clicked() {
                         let r = self.return_to_session(ui.ctx()).map(|_| ());
@@ -13897,7 +13902,7 @@ impl WaveApp {
                     }
                     // Up here, so that the way back from the HUD's Hide is in sight in a small window.
                     let mut hud = self.settings.show_hud;
-                    if ui.checkbox(&mut hud, menus::bar::SHOW_HUD.label()).changed() {
+                    if ui.menu_checkbox(&mut hud, menus::bar::SHOW_HUD.label()).changed() {
                         self.set_show_hud(hud);
                     }
                     ui.separator();
@@ -13908,7 +13913,7 @@ impl WaveApp {
                         for q in [Quality::High, Quality::Fast] {
                             let label = if q == Quality::High { menus::bar::HIGH_QUALITY.label() } else { menus::bar::FAST.label() };
                             if ui
-                                .radio(self.settings.playback_quality == q, label)
+                                .menu_radio(self.settings.playback_quality == q, label)
                                 .on_hover_text("Used when the file's sample rate differs from the output device's")
                                 .clicked()
                             {
@@ -13953,7 +13958,7 @@ impl WaveApp {
                     ui.menu_button(menus::bar::TIME_DISPLAY.label(), |ui| {
                         for f in TimeFormat::ALL {
                             let shown = if matches!(f, TimeFormat::Custom(_)) { TimeFormat::Custom(self.settings.custom_fps) } else { f };
-                            if ui.radio(self.time_format.name() == f.name(), shown.menu_with_rate()).clicked() {
+                            if ui.menu_radio(self.time_format.name() == f.name(), shown.menu_with_rate()).clicked() {
                                 if matches!(f, TimeFormat::Custom(_)) {
                                     open_custom = true;
                                 } else {
@@ -13969,7 +13974,7 @@ impl WaveApp {
                     if open_custom {
                         let _ = self.run_action(ActionId::TimeCustom, ui.ctx());
                     }
-                    ui.checkbox(&mut self.show_metadata, menus::bar::METADATA_PANEL.label());
+                    ui.menu_checkbox(&mut self.show_metadata, menus::bar::METADATA_PANEL.label());
                     ui.separator();
                     for (id, label) in [
                         (ActionId::ViewSyncSelection, menus::bar::SYNC_SELECTION.label()),
@@ -13982,7 +13987,7 @@ impl WaveApp {
                             ActionId::ViewSyncZoom => s.zoom,
                             _ => s.playhead,
                         };
-                        if ui.checkbox(&mut on, label).changed() {
+                        if ui.menu_checkbox(&mut on, label).changed() {
                             self.toggle_sync(id);
                         }
                     }
@@ -14009,7 +14014,8 @@ impl WaveApp {
                 for p in offered {
                     let mut shown = self.panels.is_shown(p.id);
                     // The Editor is always shown (A029): its entry is a fixed tick, and below it maximises.
-                    if ui.add_enabled(panels::is_closable(p.id), egui::Checkbox::new(&mut shown, p.title)).changed() && self.choose_panel(p.id, shown)
+                    if ui.add_enabled(panels::is_closable(p.id), Edged(egui::Checkbox::new(&mut shown, p.title))).changed()
+                        && self.choose_panel(p.id, shown)
                     {
                         ui.close();
                     }
@@ -14020,15 +14026,15 @@ impl WaveApp {
                     ui.close();
                 }
                 if menus::bar::MIXER_PANEL.offered_in(v1::RELEASE) {
-                    ui.checkbox(&mut self.show_mixer, menus::bar::MIXER_PANEL.label());
+                    ui.menu_checkbox(&mut self.show_mixer, menus::bar::MIXER_PANEL.label());
                 }
                 let mut levels = self.meters.show_levels;
-                if ui.checkbox(&mut levels, menus::bar::LEVELS.label()).changed() {
+                if ui.menu_checkbox(&mut levels, menus::bar::LEVELS.label()).changed() {
                     self.set_show_levels(levels);
                 }
                 let mut on = self.meter_input;
                 if ui
-                    .checkbox(&mut on, menus::bar::METER_INPUT.label())
+                    .menu_checkbox(&mut on, menus::bar::METER_INPUT.label())
                     .on_hover_text("Show the input device's level in the Levels panel while nothing plays. Nothing is recorded.")
                     .changed()
                 {
@@ -14038,8 +14044,8 @@ impl WaveApp {
                     self.mic_dialog.get_or_insert(MicDialog { secs: 5.0, result: None });
                     ui.close();
                 }
-                ui.checkbox(&mut self.meters.show_stats, menus::bar::AMPLITUDE_STATS.label());
-                ui.add_enabled_ui(self.editor.is_some(), |ui| ui.checkbox(&mut self.stats.show, menus::bar::SAMPLE_STATS.label()));
+                ui.menu_checkbox(&mut self.meters.show_stats, menus::bar::AMPLITUDE_STATS.label());
+                ui.add_enabled_ui(self.editor.is_some(), |ui| ui.menu_checkbox(&mut self.stats.show, menus::bar::SAMPLE_STATS.label()));
                 ui.separator();
                 ui.menu_button(menus::bar::WORKSPACE.label(), |ui| self.workspace_menu(ui));
                 if ui.button(menus::bar::RESET_PANELS.label()).clicked() {
@@ -14056,7 +14062,7 @@ impl WaveApp {
                     if ui.add_enabled(self.video.is_some(), egui::Button::new(menus::bar::DETACH_VIDEO.label())).clicked() {
                         self.drop_video();
                     }
-                    ui.checkbox(&mut self.show_video, menus::bar::VIDEO_PANEL.label());
+                    ui.menu_checkbox(&mut self.show_video, menus::bar::VIDEO_PANEL.label());
                 });
             }
             ui.menu_button(menus::bar::HELP.label(), |ui| {
@@ -14082,7 +14088,7 @@ impl WaveApp {
                 }
                 let mut m = self.player.metronome();
                 let mut changed = ui
-                    .checkbox(&mut m.on, menus::bar::METRONOME.label())
+                    .menu_checkbox(&mut m.on, menus::bar::METRONOME.label())
                     .on_hover_text("A click on each beat of the document's tempo, in the playback only")
                     .changed();
                 if m.on {
@@ -14149,7 +14155,7 @@ impl WaveApp {
             ui.label("Show in the status bar");
             for field in StatusField::ALL {
                 let mut shown = self.settings.status_fields.is_shown(field);
-                if ui.checkbox(&mut shown, field.label()).changed() {
+                if ui.menu_checkbox(&mut shown, field.label()).changed() {
                     self.settings.status_fields.set(field, shown);
                     changed = true;
                 }
@@ -15717,7 +15723,7 @@ impl WaveApp {
         let current_scale = self.settings.amp_scale;
         ruler_resp.context_menu(|ui| {
             for s in AmpScale::ALL {
-                if ui.radio(current_scale == s, s.menu()).clicked() {
+                if ui.menu_radio(current_scale == s, s.menu()).clicked() {
                     chosen_scale = Some(s);
                     ui.close();
                 }
@@ -16910,7 +16916,7 @@ fn snap_items(ui: &mut egui::Ui, snap: &SnapSettings, keymap: &Keymap) -> Option
             text.push_right(egui::Atom::grow());
             text.push_right(egui::RichText::new(keys).weak());
         }
-        if ui.checkbox(&mut on, text).changed() {
+        if ui.menu_checkbox(&mut on, text).changed() {
             chosen = Some(a.id);
         }
     }
@@ -18163,6 +18169,8 @@ mod l5_5_find_tests;
 mod clip_source_tests;
 
 #[cfg(test)]
+mod ux_close_all_tests;
+#[cfg(test)]
 mod ux_close_tests;
 #[cfg(test)]
 mod ux_dialog_tests;
@@ -18172,6 +18180,8 @@ mod ux_effect_tests;
 mod ux_hud_place_tests;
 #[cfg(test)]
 mod ux_hud_tests;
+#[cfg(test)]
+mod ux_menu_edges_tests;
 #[cfg(test)]
 mod ux_probe_tests;
 #[cfg(test)]

@@ -9,6 +9,7 @@ use wavcraft_core::settings::{MarkerColumns, Settings};
 
 use super::state::{MarkersUi, PanelOut};
 use super::time_edit::Edge;
+use crate::menu_edges::EdgedUi;
 
 /// What a Start or End cell needs to know about its row and the input.
 #[derive(Clone, Copy)]
@@ -55,7 +56,7 @@ impl MarkersUi {
             ui.menu_button("Columns", |ui| {
                 for (i, name) in MarkerColumns::NAMES.iter().enumerate() {
                     let mut on = settings.marker_columns.get(i);
-                    if ui.checkbox(&mut on, *name).changed() {
+                    if ui.menu_checkbox(&mut on, *name).changed() {
                         settings.marker_columns.set(i, on);
                         out.columns_changed = true;
                     }

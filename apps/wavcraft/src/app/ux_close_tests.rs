@@ -7,7 +7,7 @@ use super::ux_probe_tests::{Scratch, at, frame, settle, texts, with_tone};
 use super::*;
 
 /// Full frames until `done`.
-fn until(app: &mut WaveApp, done: impl Fn(&WaveApp) -> bool) {
+pub(super) fn until(app: &mut WaveApp, done: impl Fn(&WaveApp) -> bool) {
     let started = Instant::now();
     while !done(app) {
         frame(app, egui::vec2(1280.0, 800.0), Vec::new());
@@ -17,7 +17,7 @@ fn until(app: &mut WaveApp, done: impl Fn(&WaveApp) -> bool) {
 }
 
 /// Start a Transcribe with the fake engine on the current document.
-fn transcribe(app: &mut WaveApp) {
+pub(super) fn transcribe(app: &mut WaveApp) {
     let ctx = app.ctx.clone();
     let editor = app.editor.as_ref().expect("a document");
     app.transcript_run.start_with(editor.history.current().clone(), app.doc_id, editor.history.current_id(), &ctx, true);

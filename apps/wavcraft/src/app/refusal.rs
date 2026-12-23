@@ -14,9 +14,11 @@ impl WaveApp {
     fn still_awaited(&self, message: &str) -> Option<bool> {
         let message = message.to_lowercase();
         let (_, wait) = message.split_once("wait for ")?;
-        let saving = self.saving.is_some() || self.save_all.is_some() || self.making.is_some();
+        // "The save" is also said while an edit is being rebuilt, and "the file being opened or
+        // added" while a new document is being made: each holds its message.
+        let saving = self.saving.is_some() || self.save_all.is_some() || self.making.is_some() || self.rebuilding.is_some();
         let recording = self.rec.going_into_doc().is_some() || self.integrating.is_some();
-        let opening = self.opening.is_some() || !self.open_queue.is_empty() || self.appending.is_some();
+        let opening = self.opening.is_some() || !self.open_queue.is_empty() || self.appending.is_some() || self.making.is_some();
         let starts = |start: &str| wait.starts_with(start);
         Some(if starts("match loudness") {
             self.matcher.holds_work()
@@ -45,7 +47,6 @@ impl WaveApp {
                 || self.rec.is_active()
                 || self.running.is_some()
                 || self.inserting.is_some()
-                || self.rebuilding.is_some()
                 || self.batch_write.is_some()
                 || self.matcher.animating()
                 || self.transcript_run.running()

@@ -5,6 +5,11 @@ use std::path::{Path, PathBuf};
 
 use super::*;
 
+/// The refusal that names background `work` (read back by `refusal.rs`).
+fn still_running(work: &str) -> String {
+    format!("Wait for {work} to finish, or cancel it")
+}
+
 impl WaveApp {
     /// Why a file cannot take over the window now: an effect or another job whose result would be
     /// lost is running. An insert has no Cancel button, so it is only waited for.
@@ -21,8 +26,13 @@ impl WaveApp {
     /// Why the current document cannot be closed now: a save, a recording going into it or work on
     /// it would be lost, or an effect dialog would be left over another file.
     pub(super) fn close_blocked(&self) -> Option<String> {
-        let behind = || self.background_work(Some(self.doc_id)).map(|work| format!("Wait for {work} to finish, or cancel it"));
+        let behind = || self.background_work(Some(self.doc_id)).map(still_running);
         self.discard_blocked().or_else(behind)
+    }
+
+    /// The refusal for background work on any document (Close All closes every one of them).
+    pub(super) fn background_wait(&self) -> Option<String> {
+        self.background_work(None).map(still_running)
     }
 
     /// [`close_blocked`](Self::close_blocked) for `CLOSE discard`, which already says to drop what
