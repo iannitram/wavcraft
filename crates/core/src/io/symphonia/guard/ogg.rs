@@ -1,5 +1,10 @@
 //! Ogg: every comment or picture packet of every stream, wherever it is in the file, since
 //! symphonia reads one as tags wherever it meets it. Pages are taken as symphonia takes them.
+//!
+//! So the whole file is read and checksummed, on purpose. Its Vorbis and FLAC mappers parse a
+//! comment on any audio page, not only among the headers. A body cannot be skipped on its lacing
+//! values either: only the checksum says the page is real, and symphonia looks for the next page
+//! inside a damaged one.
 
 mod page;
 
