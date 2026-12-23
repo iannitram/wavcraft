@@ -3,6 +3,9 @@
 //! Run with:
 //! `cargo test --release -p wavcraft-testkit --test m2_episode_map_bench -- --ignored --nocapture`
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;

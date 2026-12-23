@@ -1,6 +1,9 @@
 //! Mix Paste (f22): every mode, the volumes, invert, crossfade and loops, checked sample by sample
 //! on small synthetic clips, plus the history step and the streaming path.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;

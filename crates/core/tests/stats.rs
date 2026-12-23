@@ -1,6 +1,9 @@
 //! Amplitude statistics on a document (A313, A316): the streamed scan over a piece table, with
 //! exact expected values on a synthetic signal, a selection, cancel and progress.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 

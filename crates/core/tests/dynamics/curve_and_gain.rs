@@ -1,5 +1,8 @@
 //! Static curve, steady-state levels, and attack/release time-constant tests for Dynamics.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use super::{RATE, amp, db, params, peak, run, sine};
 use wavcraft_core::effects::dynamics::static_curve;
 

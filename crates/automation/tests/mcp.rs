@@ -1,5 +1,8 @@
 //! The MCP handler's wire behaviour: one line in, one line out, answered without a window.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use serde_json::{Value, json};
 use wavcraft_automation::mcp::handle;
 use wavcraft_automation::{Backend, Request};
@@ -71,4 +74,27 @@ fn an_unknown_method_is_error_minus_32601() {
 fn the_id_is_echoed() {
     assert_eq!(reply(r#"{"jsonrpc":"2.0","id":42,"method":"tools/list"}"#)["id"], 42);
     assert_eq!(reply(r#"{"jsonrpc":"2.0","id":"abc-1","method":"tools/list"}"#)["id"], "abc-1");
+}
+
+#[test]
+fn ping_answers_an_empty_result() {
+    let res = reply(r#"{"jsonrpc":"2.0","id":11,"method":"ping"}"#);
+    assert_eq!(res["id"], 11);
+    assert_eq!(res["result"], json!({}), "{res}");
+    assert!(res.get("error").is_none(), "{res}");
+}
+
+#[test]
+fn initialize_echoes_a_supported_version() {
+    let req = json!({"jsonrpc": "2.0", "id": 12, "method": "initialize",
+        "params": {"protocolVersion": "2025-03-26"}});
+    assert_eq!(reply(&req.to_string())["result"]["protocolVersion"], "2025-03-26");
+}
+
+#[test]
+fn initialize_answers_the_newest_version_for_an_unknown_one() {
+    let req = json!({"jsonrpc": "2.0", "id": 13, "method": "initialize",
+        "params": {"protocolVersion": "1999-01-01"}});
+    let res = reply(&req.to_string());
+    assert_eq!(res["result"]["protocolVersion"], "2025-06-18", "{res}");
 }

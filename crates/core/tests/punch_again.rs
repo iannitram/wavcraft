@@ -1,5 +1,8 @@
 //! Punch Again (C041): the last completed punch range is remembered and re-armed on a `Punch`.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use soundcraft_model::time::Range;
 use wavcraft_core::mtpunch::PunchAgain;
 use wavcraft_core::mtrecord::Punch;

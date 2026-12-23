@@ -1,6 +1,9 @@
 //! Task 03 acceptance tests 8-11: streamed open of the kit files (and other layouts) against
 //! `soundcraft-audio-io`'s whole-file decode, the ramp oracle, cancel, and damaged files.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "open/damaged.rs"]
 mod damaged;
 #[path = "open/encodings.rs"]

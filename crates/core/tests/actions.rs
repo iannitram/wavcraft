@@ -1,6 +1,9 @@
 //! Task 07, first part: the action table and the Editor that runs it, without a window.
 //! Numbers in the test names refer to task 07's acceptance tests.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::{ActionId, Editor};

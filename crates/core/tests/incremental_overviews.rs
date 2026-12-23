@@ -1,6 +1,9 @@
 //! An edit and a history traversal use the same overview path. Shifted waveform
 //! blocks retain their source grid; FFT blocks explicitly report whether they are fresh.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "incremental_overviews/bounded_reads.rs"]
 mod bounded_reads;
 #[path = "incremental_overviews/history_and_undo.rs"]

@@ -5,6 +5,9 @@
 //! The four states share a store: block A holds 4 frames (16 bytes on disk), B 2 frames (8 bytes),
 //! C 3 frames (12 bytes), D 3 frames (12 bytes). "Open" is A, then E1 is B, E2 is C, E3 is D.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 

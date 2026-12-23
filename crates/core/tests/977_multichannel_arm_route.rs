@@ -1,6 +1,9 @@
 //! #977: arming a track of n channels at input c sets the route "In c" for one channel and
 //! "In c-(c+n-1)" for two or more, and the record plan still takes n consecutive inputs.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use soundcraft_model::{BitDepthSetting, ChannelFormat, TrackId};
 use wavcraft_core::mtrecord::input_label;
 use wavcraft_core::multitrack::Multitrack;

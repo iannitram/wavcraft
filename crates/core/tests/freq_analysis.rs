@@ -1,6 +1,9 @@
 //! Frequency Analysis (roadmap A309-A312): the spectrum of a moment or a range, in dB with 0 dB
 //! a full-scale sine, on synthetic audio.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f32::consts::TAU;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

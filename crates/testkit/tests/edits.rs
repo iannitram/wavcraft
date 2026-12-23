@@ -2,6 +2,9 @@
 //! on `lr-different`), and test 10, the long test (`#[ignore]`: run it explicitly, in release,
 //! through the build gate, with the 3-hour kit file present).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "edits/channels_and_long.rs"]
 mod channels_and_long;
 #[path = "edits/ramp.rs"]

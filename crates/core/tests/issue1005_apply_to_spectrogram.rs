@@ -1,6 +1,9 @@
 //! Locked tests for #1005: `Settings::apply_to_spectrogram` sets the window once, its doc
 //! comment says so, and the window preference reaches the analysis parameters.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::SpectrogramParams;
 use wavcraft_core::settings::{Settings, SpecWindow};
 

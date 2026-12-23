@@ -2,6 +2,9 @@
 //! copy one onto the other, and apply the active one. Gain (`gain_db`, -60 to 24, default 0) is
 //! the effect with a setting; Invert has none.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 

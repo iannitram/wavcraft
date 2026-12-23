@@ -2,6 +2,9 @@
 //! sweep (#8) hold: never a live session, never one that can be recovered (it may be the only
 //! copy of unsaved work), never one this machine cannot vouch for, and nothing young.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};

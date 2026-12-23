@@ -2,6 +2,9 @@
 //! `EditSpan::between` finds what an edit replaced by comparing the pieces of two states;
 //! `map_position` moves a play position across it.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 
 use wavcraft_core::doc::edit::{self, ChannelMask, Crossfades, PasteAt};

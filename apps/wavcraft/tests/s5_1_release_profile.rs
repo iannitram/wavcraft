@@ -4,6 +4,9 @@
 //! public item an integration test can call, so the third test reads the two source files as text
 //! instead.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 
 fn manifest_dir() -> PathBuf {

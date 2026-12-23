@@ -1,6 +1,9 @@
 //! Track colour and notes (C105): the validated colour setter, the named palette and the track
 //! notes on `Multitrack`.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::multitrack::soundcraft_model::{BitDepthSetting, TrackId};
 use wavcraft_core::multitrack::{MtError, Multitrack};
 

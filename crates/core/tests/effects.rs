@@ -2,6 +2,9 @@
 //! and processing on the selection, the whole file or only the enabled channels. Invert is the
 //! reference effect.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::{ActionId, Editor, TABLE, action, all_actions, by_name};

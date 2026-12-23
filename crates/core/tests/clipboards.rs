@@ -1,5 +1,8 @@
 //! Roadmap A152 and A153: five internal clipboards, and the system clipboard's WAV files.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::{Path, PathBuf};
 
 use wavcraft_core::actions::{ActionId, Editor, TABLE, by_name};

@@ -1,5 +1,8 @@
 //! f125: the Pitch Shifter and the Saturator through the effect seam.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::TAU;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;

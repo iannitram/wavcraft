@@ -59,11 +59,11 @@ jobs:
         with:
           cache-bin: false
       - shell: bash
-        run: bash .github/scripts/run-logged.sh "cargo clippy --workspace --all-targets -- -D warnings" cargo clippy --workspace --all-targets -- -D warnings
+        run: bash .github/scripts/run-logged.sh "cargo clippy --locked --workspace --all-targets -- -D warnings" cargo clippy --locked --workspace --all-targets -- -D warnings
       - shell: bash
-        run: bash .github/scripts/run-logged.sh "cargo clippy -p wavcraft --all-targets --features whisper -- -D warnings" cargo clippy -p wavcraft --all-targets --features whisper -- -D warnings
+        run: bash .github/scripts/run-logged.sh "cargo clippy --locked -p wavcraft --all-targets --features whisper -- -D warnings" cargo clippy --locked -p wavcraft --all-targets --features whisper -- -D warnings
       - shell: bash
-        run: bash .github/scripts/run-logged.sh "cargo clippy --workspace --all-targets --features wavcraft/whisper -- -D warnings" cargo clippy --workspace --all-targets --features wavcraft/whisper -- -D warnings
+        run: bash .github/scripts/run-logged.sh "cargo clippy --locked --workspace --all-targets --features wavcraft/whisper -- -D warnings" cargo clippy --locked --workspace --all-targets --features wavcraft/whisper -- -D warnings
       - name: Post CI failure summary comment
         if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: ./.github/actions/ci-failure-comment
@@ -91,14 +91,14 @@ jobs:
         with:
           cache-bin: false
       - shell: bash
-        run: bash .github/scripts/run-logged.sh "cargo test --workspace" cargo test --workspace
+        run: bash .github/scripts/run-logged.sh "cargo test --locked --workspace" cargo test --locked --workspace
       - shell: bash
-        run: bash .github/scripts/run-logged.sh "cargo test -p wavcraft --features whisper" cargo test -p wavcraft --features whisper
+        run: bash .github/scripts/run-logged.sh "cargo test --locked -p wavcraft --features whisper" cargo test --locked -p wavcraft --features whisper
       # Only the wavcraft-core targets with whisper-gated tests: the lib unit tests and these two files.
       # The other ~175 core test binaries already ran above; relinking each against candle with debug
       # info filled the Linux runner's disk (ld Bus error, #1799). A new whisper-gated test file goes here.
       - shell: bash
-        run: bash .github/scripts/run-logged.sh "cargo test -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper" cargo test -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper
+        run: bash .github/scripts/run-logged.sh "cargo test --locked -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper" cargo test --locked -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper
       - name: Post CI failure summary comment
         if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: ./.github/actions/ci-failure-comment
@@ -126,9 +126,9 @@ jobs:
         with:
           cache-bin: false
       - shell: bash
-        run: bash .github/scripts/run-logged.sh "cargo build -p wavcraft" cargo build -p wavcraft
+        run: bash .github/scripts/run-logged.sh "cargo build --locked -p wavcraft" cargo build --locked -p wavcraft
       - shell: bash
-        run: bash .github/scripts/run-logged.sh "cargo build -p wavcraft --features whisper" cargo build -p wavcraft --features whisper
+        run: bash .github/scripts/run-logged.sh "cargo build --locked -p wavcraft --features whisper" cargo build --locked -p wavcraft --features whisper
       - name: Post CI failure summary comment
         if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: ./.github/actions/ci-failure-comment

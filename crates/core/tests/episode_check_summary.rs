@@ -2,6 +2,9 @@
 //! TruePeak finding agrees with `measure`'s true peak over the finding's range. Both within 0.1.
 //! The signals are synthetic: a 1 kHz sine and a quarter-rate sine at 0.95 (as in episode_check.rs).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::{FRAC_PI_4, PI};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

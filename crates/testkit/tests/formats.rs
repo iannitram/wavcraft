@@ -1,6 +1,9 @@
 //! Item f91: Sony Wave64, Apple CAF and Sun/NeXT AU written by `save_as` and read back by our
 //! own readers, sample for sample, and raw (headerless) import of known bytes.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 #[path = "formats/containers.rs"]
 mod containers;
 #[path = "formats/raw_import.rs"]

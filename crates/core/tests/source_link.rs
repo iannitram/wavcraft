@@ -1,6 +1,9 @@
 //! Roadmap A326: the link from a mixed-down file back to its session, kept in one INFO tag of
 //! the file's metadata. Core only: no file is written here.
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use wavcraft_core::meta::source_link::SourceLink;
 use wavcraft_core::meta::{Bext, InfoTags, Metadata};
 

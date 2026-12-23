@@ -1,6 +1,9 @@
 //! DeEsser (f28, B028) through the effect seam, including its state across the 64 K-frame chunks
 //! of `replace_range`. (f28's Compressor and Hard Limiter are covered by B029's Dynamics, ruling 5.)
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;

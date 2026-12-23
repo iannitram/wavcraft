@@ -1,6 +1,9 @@
 //! #990: the autosave journal carries each undo step's markers, so crash recovery gives every step
 //! back with the markers it had (a marker-only step is not an identical copy of the one before).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 

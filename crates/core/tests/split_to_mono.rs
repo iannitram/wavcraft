@@ -1,5 +1,8 @@
 //! C111: split a stereo track into two mono tracks (`Multitrack::split_to_mono`).
 
+// Tests may unwrap and panic: a failing test is the report (AGENTS.md).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use soundcraft_audio_io::AudioBuffer;
 use soundcraft_model::{BitDepthSetting, ChannelFormat, Clip, ClipContent, MAX_NAME_CHARS, Playlist, SourceId, Track, TrackId, TrackKind};
 use wavcraft_core::multitrack::Multitrack;
