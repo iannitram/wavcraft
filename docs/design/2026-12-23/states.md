@@ -4,7 +4,7 @@ The five `state.*` captures (empty, disabled, busy, error, and Episode Check wit
 
 Not covered: full disk and missing audio device, which the capture set has no surface for and which could not be staged through the control channel. 4 must, 6 should, 1 could. No issues were filed by this audit.
 
-| id | surface | severity | axis | finding | fix | where | capture |
+| id | surface | severity | axis | finding | fix | where | capture | Result |
 |---|---|---|---|---|---|---|---|---|
 | faces-24 | Disabled: File menu with no file | must | function | "Close" is listed twice, after Save As (with its key) and again after Save Selection As (without). Both call the same close. Same as menus-01. | Delete the second entry. | apps/wavcraft/src/app.rs:13580-13584 (the repeat of 13550-13558) | state.disabled.1x.light.png, state.disabled.2x.dark.png | fixed (with menus-01) |
 | faces-25 | Disabled: Tools panel | must | function | "Paintbrush Selection" is greyed in every state and can never be used: its tool is `None`, its hint is "Not available yet", and the release gate removes Spot Healing only. A dead entry in a release build. Same as menus-06 and panels-07. | Leave `tool.paintbrush` out of a release build in `tool_offered_in`. | apps/wavcraft/src/menus/tools.rs:30; apps/wavcraft/src/v1/gates.rs:12-14; apps/wavcraft/src/app.rs:8320-8326 | state.empty.1x.dark.png, state.busy.1x.dark.png, panel.editor.1x.light.png | fixed (with menus-06) |
