@@ -42,7 +42,7 @@ pub(super) fn draw_options_row(ui: &mut egui::Ui, values: &mut [f64]) {
     });
 }
 
-/// Draws the footer channel info and Power, Preview, Loop, Reset, Apply, and Close controls.
+/// Draws the footer channel info and Power, Preview, Reset, Apply, and Close controls.
 pub(super) fn draw_footer_row(
     ui: &mut egui::Ui,
     values: &mut [f64],
@@ -76,15 +76,6 @@ pub(super) fn draw_footer_row(
             .clicked()
         {
             answer = Some(Answer::TogglePreview);
-        }
-        let loop_fill = if state.loop_preview { pal.well } else { pal.button_off };
-        let loop_fg = if state.loop_preview { pal.accent } else { pal.text_dim };
-        if ui
-            .add_sized([42.0, 22.0], egui::Button::new(egui::RichText::new("Loop").small().color(loop_fg)).fill(loop_fill))
-            .on_hover_text("Loop live preview")
-            .clicked()
-        {
-            state.loop_preview = !state.loop_preview;
         }
         if ui.button("Reset").clicked() {
             *reset_requested = true;
