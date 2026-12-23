@@ -27,7 +27,7 @@ Inline edits also applied in the 2026-12-17 roadmap pass:
 ### Critical-path risks & blind spots (found 2026-11-26, status on 2026-12-09)
 
 1. **L0 / Whisper integration risk (`L1.9`):** `craft-asr` is wired in `Cargo.toml`, and `S5.2` release bundles build on Linux, macOS and Windows with `--features whisper` (checked 2026-12-23).
-2. **3-hour spectrogram edit latency (`B2.9` / `#1590`):** deleting a short range on a 3-hour stereo file still takes 4.4 s to rebuild the spectrogram overview on an 8 GB M1 Mac mini versus the 500 ms line.
+2. **3-hour spectrogram edit latency (`B2.9` / `#1590`):** deleting a short range on a 3-hour stereo file still takes 4.4 s to rebuild the spectrogram overview on an 8 GB M1 Mac mini versus the 500 ms line. Moved audio is now reused, and a one-minute delete in a 3-hour file takes about 0.3 s once the first picture is drawn (a 4-core Linux machine). The unchanged script deletes during the first analysis and still fails at 2 to 3 s; the Mac run is owed.
 3. **Whole-file RAM paths in multitrack (`R0.8` / `C322`):** waveform editing streams block-by-block from disk, whereas multitrack clip import/recording still materializes `AudioBuffer`s in RAM until `R0.8` / `T0` (`C322`) lands.
 
 ## Stage R: Codebase Hardening, Hotspot Refactor & Instructional Annotations (`R0`–`R3`)
