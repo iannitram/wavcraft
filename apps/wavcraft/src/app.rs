@@ -6667,6 +6667,7 @@ impl WaveApp {
     /// nothing is playing or `frame` is outside what is played (before its start, or past its end),
     /// so the caller stops the play as before.
     fn carry_play_to(&mut self, frame: f64) -> bool {
+        self.ab_leave_before_for_new_play();
         let Some(plan) = self.player.playing_plan() else { return false };
         if frame < plan.start {
             return false;
@@ -6709,6 +6710,7 @@ impl WaveApp {
 
     /// Play from the cursor, or the selection, as the Loop and Skip Selection options say.
     fn start_play(&mut self) {
+        self.ab_leave_before_for_new_play();
         if self.rebuilding.is_some() {
             // The edited audio is not on the player yet, and the old buffer is the wrong one to play
             // (#377): the play starts when `finish_rebuild` hands the edited audio over.
@@ -6779,10 +6781,11 @@ impl WaveApp {
     /// Make the player run at the shuttle's speed, starting it if it is stopped.
     fn apply_shuttle(&mut self) {
         let speed = self.shuttle_speed();
-        let Some(doc) = &self.doc else { return };
         if speed == 0.0 {
             return;
         }
+        self.ab_leave_before_for_new_play();
+        let Some(doc) = &self.doc else { return };
         let (frames, backward, looping) = (doc.frames(), speed < 0.0, self.transport.looping);
         self.head_scrub.pos = None;
         let sel = self.selection.start()..self.selection.end();
@@ -6825,6 +6828,7 @@ impl WaveApp {
 
     /// Rewind (`dir` -1) or Fast Forward (1) one step: the playhead while playing, else the cursor.
     fn step_playhead(&mut self, dir: i8) {
+        self.ab_leave_before_for_new_play();
         let Some(doc) = &self.doc else { return };
         let (frames, step) = (doc.frames() as i64, (transport::STEP_SECS * f64::from(doc.sample_rate())) as i64);
         let delta = i64::from(dir) * step;
@@ -6841,6 +6845,7 @@ impl WaveApp {
     /// the selection, searched from where the playhead is. While playing or paused the play seeks
     /// there; when stopped the drawn playhead moves (`head_scrub.pos`) and the selection stays.
     fn move_playhead(&mut self, next: bool) {
+        self.ab_leave_before_for_new_play();
         let Some(doc) = self.doc.as_ref() else { return };
         let frames = doc.frames() as u64;
         // The markers the window shows are the open editor's current state.
@@ -6874,6 +6879,7 @@ impl WaveApp {
 
     /// Scrub: put the playhead at `frame` and play a short grain there, at the speed of the drag.
     fn scrub_to(&mut self, frame: usize) {
+        self.ab_leave_before_for_new_play();
         let Some(doc) = &self.doc else { return };
         let (frames, rate) = (doc.frames(), doc.sample_rate());
         if self.transport.mode != Mode::Stopped {
@@ -11245,6 +11251,7 @@ impl WaveApp {
             // Play frames <from> <to> (scripted checks of playback from the store). With no
             // numbers, play from the selection (to its end, or the file's end for a cursor), as Space does.
             "PLAY" => {
+                self.ab_leave_before_for_new_play();
                 let mut it = rest.split_whitespace().map(str::parse::<usize>);
                 match (it.next(), it.next(), &self.doc) {
                     _ if rest.trim().is_empty() => match &self.doc {
@@ -12846,6 +12853,7 @@ impl WaveApp {
             return Err("no file is open".to_string());
         }
         self.halt_play();
+        self.ab_leave_before_for_new_play();
         let Some(editor) = self.editor.as_ref() else { return Err("no file is open".to_string()) };
         let doc = editor.history.current();
         if self.playlist_ui.start(doc.markers(), doc.len_frames()) { Ok(()) } else { Err("the playlist has no range to play".to_string()) }

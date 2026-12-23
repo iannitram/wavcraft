@@ -19,6 +19,8 @@ mod bounded_swap;
 mod core_fixes;
 #[path = "k4_8_check_fix_tests/guards_and_cancel.rs"]
 mod guards_and_cancel;
+#[path = "k4_8_check_fix_tests/new_play.rs"]
+mod new_play;
 #[path = "k4_8_check_fix_tests/staleness_and_limits.rs"]
 mod staleness_and_limits;
 #[path = "k4_8_check_fix_tests/support.rs"]
