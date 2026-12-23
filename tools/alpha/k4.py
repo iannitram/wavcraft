@@ -185,7 +185,7 @@ def main():
         assert len(dead) == 1 and dead[0][2:] == ["768000", "936000"], rows
         assert c.ask(f"CHECK fix {dead[0][0]}") == "OK"
         wait_idle(c)
-        c.ask(f"PLAY 768000 {20 * RATE - (936000 - 768000)}")
+        c.ask("PLAY 96000 400000")  # elsewhere: only the restart brings the play to the range
         time.sleep(.2)
         assert c.ask("CHECK ab before") == "OK source=before"
         now = playback(c)

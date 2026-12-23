@@ -2,7 +2,7 @@
 //! between the History step before the fix and the step it made, at the playhead. A Delete fix
 //! restarts at the range start instead, because the two steps differ in length there. It is for
 //! listening only: the document and History are never touched, and it ends (the player back on
-//! "after") on any edit, undo, document switch or new scan.
+//! "after") on any edit, undo, Clear History, document switch or new scan.
 
 use std::sync::Arc;
 
@@ -30,9 +30,11 @@ impl WaveApp {
         let Some(ab) = self.ab.as_ref() else { return };
         // Another document: its audio has been handed to the player already, or is about to be.
         let same_doc = ab.doc_id == self.doc_id;
-        let current = self.editor.as_ref().map(|e| e.history.current());
+        let history = self.editor.as_ref().map(|e| &e.history);
         if same_doc
-            && current.is_some_and(|c| Arc::ptr_eq(c, &ab.after))
+            && history.is_some_and(|h| Arc::ptr_eq(h.current(), &ab.after))
+            // Clear History forgets the step before the fix.
+            && history.is_some_and(|h| h.steps().iter().any(|s| Arc::ptr_eq(s.state(), &ab.before)))
             && self.running.is_none()
             && self.edit_lock().is_none()
             && !self.rec.is_active()

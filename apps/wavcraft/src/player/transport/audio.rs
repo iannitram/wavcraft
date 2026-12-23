@@ -29,7 +29,9 @@ impl Player {
     }
 
     /// [`replace_audio`](Self::replace_audio), but a running or paused play goes on from frame `at`
-    /// of `doc` instead of the mapped place (K4.9: a Delete fix restarts at the range start).
+    /// of `doc` instead of the mapped place (K4.9: a Delete fix restarts at the range start). The
+    /// play keeps its end; one that ended at or before `at` plays as many frames as it asked for
+    /// from `at` instead. It never runs past the end of `doc`.
     pub fn replace_audio_at(&mut self, doc: DocState, span: &EditSpan, at: u64) {
         self.hand_over(doc, span, Some(at as f64));
     }
@@ -41,10 +43,11 @@ impl Player {
             let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
             match held.as_mut() {
                 Some(h) => {
+                    let asked = h.plan.end - h.plan.start;
                     h.plan = map_plan(h.plan, span);
                     h.pos = map_frame(h.pos, span);
                     if let Some(at) = at {
-                        h.plan = reaching(h.plan, at, len);
+                        h.plan = reaching(h.plan, asked, at, len, h.rev);
                         h.pos = at;
                     }
                     true
@@ -68,7 +71,7 @@ impl Player {
         let mut from = map_frame(now.file_position(), span);
         let mut plan = map_plan(now.plan, span);
         if let Some(at) = at {
-            (plan, from) = (reaching(plan, at, len), at);
+            (plan, from) = (reaching(plan, now.plan.end - now.plan.start, at, len, now.rev), at);
         }
         if !self.restart(plan, from, now.rev, now.speed, now.grain) {
             self.shared.halt();
@@ -81,13 +84,19 @@ fn map_frame(frame: f64, span: &EditSpan) -> f64 {
     if frame.is_finite() { span.map_position(frame) } else { frame }
 }
 
-/// `plan` widened so a play can start at frame `at` of a `len` frame file: nothing before `at`
-/// bounds or skips it, and a plan that ended at or before `at` runs to the end of the file.
-fn reaching(mut plan: Plan, at: f64, len: f64) -> Plan {
-    plan.start = plan.start.min(at);
+/// `plan` moved so a play can start at frame `at` of a `len` frame file: nothing before `at`
+/// bounds or skips it. A plan that ended at or before `at` covers `asked` frames (its length before
+/// the edit) from there, so that a bounded play stays bounded. It never ends past `len`.
+fn reaching(mut plan: Plan, asked: f64, at: f64, len: f64, rev: bool) -> Plan {
     if plan.end <= at {
-        plan.end = len;
+        plan.end = at + asked;
+        // Forwards, a loop must not wrap back to where the old window was.
+        if !rev {
+            plan.start = at;
+        }
     }
+    plan.start = plan.start.min(at);
+    plan.end = plan.end.min(len);
     if plan.skip_start <= at && at < plan.skip_end {
         (plan.skip_start, plan.skip_end) = (0.0, 0.0);
     }
