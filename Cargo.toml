@@ -70,6 +70,8 @@ soundcraft-vst3-host = { git = "https://github.com/iannitram/soundcraft", rev = 
 # (The former `soundcraft-model-audio` and `mix-audio-io` aliases of soundcraft-audio-io went with the
 # single pin: cargo refuses one package under two names in a crate, and the family now shares one.)
 
+# #1699: the allocator on Linux with glibc (apps/wavcraft/src/allocator.rs). MIT; builds its own C sources.
+mimalloc = "3"
 rustfft = "6"
 rayon = "1"
 log = "0.4"
