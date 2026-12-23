@@ -101,6 +101,7 @@ bar_entries! {
     SNAPPING: ("Snapping", false, None),
     TIME_DISPLAY: ("Time Display", false, None),
     METADATA_PANEL: ("Metadata panel", false, None),
+    SHOW_HUD: ("Show HUD", false, None),
     SYNC_SELECTION: ("Synchronise Selection Across Files", false, None),
     SYNC_ZOOM: ("Synchronise Zoom and Scroll Across Files", false, None),
     SYNC_PLAYHEAD: ("Synchronise Playhead Across Files", false, None),

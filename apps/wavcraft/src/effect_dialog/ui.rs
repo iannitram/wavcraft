@@ -47,7 +47,9 @@ impl EffectDialog {
         }
         let (title, descs) = (self.name(), self.descs());
         let mut answer = None;
-        egui::Window::new(title).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        // Opens in the middle and can be dragged off the selection (an anchored window cannot).
+        let window = egui::Window::new(title).pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center());
+        window.collapsible(false).resizable(false).show(ctx, |ui| {
             egui::Grid::new("effect_params").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 for (desc, value) in descs.iter().zip(self.values.iter_mut()) {
                     ui.label(desc.label);
@@ -103,20 +105,24 @@ impl EffectDialog {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+            .pivot(Align2::CENTER_CENTER)
+            .default_pos(ctx.content_rect().center())
             .show(ctx, |ui| {
                 if normalize {
                     let m = crate::theme::metrics();
                     let btn_w = effect_frame::VALUE_W + m.space_l;
                     effect_bodies::normalize(ui, &mut self.values);
                     ui.add_space(m.space_6);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add(egui::Button::new("Close").min_size(vec2(btn_w, 0.0))).clicked() {
-                            answer = Some(Answer::Cancel);
-                        }
-                        if ui.add(egui::Button::new("Apply").min_size(vec2(btn_w, 0.0))).clicked() {
-                            answer = Some(Answer::Ok);
-                        }
+                    // In a row of their own: straight in the window the layout takes all its height.
+                    ui.horizontal(|ui| {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.add(egui::Button::new("Close").min_size(vec2(btn_w, 0.0))).clicked() {
+                                answer = Some(Answer::Cancel);
+                            }
+                            if ui.add(egui::Button::new("Apply").min_size(vec2(btn_w, 0.0))).clicked() {
+                                answer = Some(Answer::Ok);
+                            }
+                        });
                     });
                     return;
                 }

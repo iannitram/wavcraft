@@ -12,6 +12,7 @@
 //! Sizes are named here too, in [`Metrics`]: panels read [`metrics`], which gives the defaults or,
 //! with Large controls on ([`set_large`], M4), 44 px controls and handle grabs.
 
+mod contrast;
 mod fonts;
 mod metrics;
 mod palette;
@@ -19,6 +20,10 @@ mod style;
 #[cfg(test)]
 mod tests;
 
+#[allow(unused_imports)]
+pub use contrast::contrast_ratio;
+pub use contrast::ink_on;
+pub use contrast::wave_on;
 pub use fonts::install_system_fallback_fonts;
 #[allow(unused_imports)]
 pub use fonts::{build_font_definitions_with_fallbacks, install_system_fallback_fonts_from};

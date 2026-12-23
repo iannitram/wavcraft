@@ -44,7 +44,7 @@ face.podcast.publish	Podcast face, Publish step	face:podcast	FACE podcast ; STEP
 state.empty	Empty: no file open	state:empty	!empty	Open	-
 state.disabled	Disabled entries: File menu with no file	state:disabled	!empty ; UI click #0 File	Quit	-
 state.busy	Busy: a job running	state:busy	SELECT 0 240000 ; JOB testslow 30000	?STATE=>busy=1	-
-state.error	Error: a file that cannot be opened	state:error	OPEN /nonexistent/missing.wav	/nonexistent/missing.wav*	panel.editor
+state.error	Error: a file that cannot be opened	state:error	OPEN /nonexistent/missing.wav	missing.wav: *	panel.editor
 state.check.findings	Episode Check with a finished report	-	CHECK run ; !idle ; PANEL activate findings	?CHECK state=>running=0	-
 menu.file	File menu	menu:File	UI click #0 File	Quit	-
 menu.edit	Edit menu	menu:Edit	UI click #0 Edit	Marker	-

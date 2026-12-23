@@ -8,7 +8,7 @@ use crate::effect_frame::{SLIDER_W, band_slider, group, row_label, slider_row, t
 use crate::theme;
 
 /// Delay: a Left Channel and a Right Channel box (Delay Time -500 to 500 ms, Mix from Dry to Wet,
-/// Invert), then Delay Time Units (milliseconds only, so greyed out).
+/// Invert). The times are in milliseconds.
 pub(super) fn delay(ui: &mut Ui, v: &mut [f64]) {
     let pal = theme::pal();
     let m = theme::metrics();
@@ -28,17 +28,11 @@ pub(super) fn delay(ui: &mut Ui, v: &mut [f64]) {
             });
         });
     }
-    ui.horizontal(|ui| {
-        ui.label("Delay Time Units:");
-        ui.add_enabled_ui(false, |ui| {
-            egui::ComboBox::from_id_salt("delay_units").selected_text("ms").show_ui(ui, |_| {});
-        });
-    });
 }
 
 /// Echo: Left Channel and Right Channel boxes (Delay Time, Feedback, Echo Level) beside the
-/// Successive Echo Equalization (eight vertical +/-15 dB sliders), then Delay Time Units, Lock
-/// Left & Right and Echo Bounce.
+/// Successive Echo Equalization (eight vertical +/-15 dB sliders), then Lock Left & Right and
+/// Echo Bounce.
 pub(super) fn echo(ui: &mut Ui, v: &mut [f64]) {
     use wavcraft_core::effects::echo::{BOUNCE, EQ, EQ_HZ, LOCK, RIGHT_MS};
     let pal = theme::pal();
@@ -77,11 +71,6 @@ pub(super) fn echo(ui: &mut Ui, v: &mut [f64]) {
     });
     let m = theme::metrics();
     ui.horizontal(|ui| {
-        ui.label("Delay Time Units:");
-        ui.add_enabled_ui(false, |ui| {
-            egui::ComboBox::from_id_salt("echo_units").selected_text("ms").show_ui(ui, |_| {});
-        });
-        ui.add_space(m.space_l);
         if toggle(ui, &mut v[LOCK], "Lock Left & Right") && v[LOCK] >= 0.5 {
             for k in 0..3 {
                 v[RIGHT_MS + k] = v[k];

@@ -36,9 +36,10 @@ pub(super) fn slope_cell(ui: &mut Ui, id: &str, slope: &mut f64, enabled: bool) 
 /// Renders a styled band-enable toggle button and returns `true` when clicked.
 pub(super) fn band_toggle(ui: &mut Ui, label: &str, on: bool) -> bool {
     let pal = theme::pal();
-    let fg = if on { pal.accent } else { pal.text_dim };
     let fill = if on { pal.well } else { pal.button_off };
-    let stroke = Stroke::new(1.0, if on { pal.accent } else { pal.hairline });
+    let lit = theme::ink_on(fill, pal.accent, pal.canvas_text);
+    let fg = if on { lit } else { pal.text_dim };
+    let stroke = Stroke::new(1.0, if on { lit } else { pal.hairline });
     ui.add_sized([34.0, 22.0], egui::Button::new(egui::RichText::new(label).strong().color(fg)).fill(fill).stroke(stroke))
         .on_hover_text(format!("Toggle {label} band"))
         .clicked()
@@ -60,13 +61,14 @@ pub(super) fn shelf_button(ui: &mut Ui, low: bool, gentle: bool, enabled: bool) 
         pal.well
     };
     p.rect_filled(rect, 2.0, fill);
-    p.rect_stroke(rect, 2.0, Stroke::new(1.0, if gentle && enabled { pal.accent } else { pal.divider }), StrokeKind::Inside);
+    let lit = theme::ink_on(fill, pal.accent, pal.canvas_text);
+    p.rect_stroke(rect, 2.0, Stroke::new(1.0, if gentle && enabled { lit } else { pal.divider }), StrokeKind::Inside);
     let col = if !enabled {
         pal.text_faint
     } else if gentle {
-        pal.accent
+        lit
     } else {
-        pal.text
+        theme::ink_on(fill, pal.text, pal.canvas_text)
     };
     let r = rect.shrink2(vec2(theme::metrics().space_6, theme::metrics().space_5));
     let pts = if low {

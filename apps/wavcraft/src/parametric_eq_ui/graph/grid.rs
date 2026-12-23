@@ -30,11 +30,15 @@ pub(super) fn draw_grid_and_axes(p: &Painter, plot: Rect, max_db: f64) {
         p.line_segment([pos2(plot.left(), y), pos2(plot.right(), y)], Stroke::new(1.0, col));
         g += minor_step;
     }
-    p.text(pos2(plot.right() + 14.0, plot.top() + 2.0), Align2::CENTER_TOP, "dB", FontId::proportional(theme::metrics().text_9_5), pal.text_dim);
+    // Under the ruler, beside the frequency labels: at the top it lay over the top tick's number.
+    let unit_at = pos2(plot.right() + 12.0, plot.bottom() + theme::metrics().space_6);
+    p.text(unit_at, Align2::LEFT_TOP, "dB", FontId::proportional(theme::metrics().text_9_5), pal.text_dim);
     for &t in db_ticks {
         let y = db_to_y(t, max_db, plot);
         p.line_segment([pos2(plot.right(), y), pos2(plot.right() + 4.0, y)], Stroke::new(1.0, pal.divider));
-        p.text(pos2(plot.right() + 7.0, y), Align2::LEFT_CENTER, format!("{t:.0}"), FontId::monospace(theme::metrics().text_9_5), pal.text_dim);
+        // The plot's top is the drawing's top too: a number centred there would lose its upper half.
+        let align = if y - plot.top() < 1.0 { Align2::LEFT_TOP } else { Align2::LEFT_CENTER };
+        p.text(pos2(plot.right() + 7.0, y), align, format!("{t:.0}"), FontId::monospace(theme::metrics().text_9_5), pal.text_dim);
     }
 
     // Vertical log-frequency gridlines and bottom Hz axis labels.
@@ -76,7 +80,9 @@ pub(super) fn draw_grid_and_axes(p: &Painter, plot: Rect, max_db: f64) {
         if let Some(txt) = label {
             p.line_segment([pos2(x, plot.bottom()), pos2(x, plot.bottom() + 4.0)], Stroke::new(1.0, pal.divider));
             let text_col = if decade { pal.text } else { pal.text_dim };
-            p.text(pos2(x, plot.bottom() + 6.0), Align2::CENTER_TOP, txt, FontId::monospace(theme::metrics().text_9), text_col);
+            // The first label starts at the plot's edge, so it is not cut off.
+            let align = if hz <= MIN_HZ { Align2::LEFT_TOP } else { Align2::CENTER_TOP };
+            p.text(pos2(x, plot.bottom() + 6.0), align, txt, FontId::monospace(theme::metrics().text_9), text_col);
         }
     }
 }

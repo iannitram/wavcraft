@@ -33,3 +33,28 @@ fn db_coord_round_trip_and_clamp() {
     assert!((y_to_db(plot.top() - 10.0, 48.0, plot) - 48.0).abs() < 1e-4);
     assert!((y_to_db(plot.bottom() + 10.0, 48.0, plot) + 48.0).abs() < 1e-4);
 }
+
+/// The axis units are whole: "Hz" starts at the plot's edge and "dB" is clear of the top tick.
+#[test]
+fn the_axis_units_are_not_cut_off_or_printed_over() {
+    let ctx = egui::Context::default();
+    let plot = Rect::from_min_size(pos2(40.0, 40.0), vec2(500.0, 200.0));
+    let mut shapes = Vec::new();
+    for _ in 0..2 {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| super::grid::draw_grid_and_axes(ui.painter(), plot, 15.0));
+        out.textures_delta.clear();
+        shapes = out.shapes;
+    }
+    let find = |text: &str| {
+        shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == text => Some(t.galley.rect.translate(t.pos.to_vec2())),
+            _ => None,
+        })
+    };
+    let (hz, db, top) = (find("Hz").unwrap_or(Rect::NOTHING), find("dB").unwrap_or(Rect::NOTHING), find("15").unwrap_or(Rect::NOTHING));
+    assert!(hz.left() >= plot.left() - 0.5, "{hz:?}");
+    assert!(top.top() >= plot.top() - 0.5, "the top number is not cut off: {top:?}");
+    assert!(db.is_positive() && top.is_positive() && !db.intersects(top), "{db:?} over {top:?}");
+    let (bottom, last) = (find("-15").unwrap_or(Rect::NOTHING), find("20k").unwrap_or(Rect::NOTHING));
+    assert!(bottom.is_positive() && !db.intersects(bottom) && !db.intersects(last), "{db:?} over {bottom:?} or {last:?}");
+}
