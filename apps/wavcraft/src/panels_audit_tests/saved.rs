@@ -57,6 +57,9 @@ fn a_rack_needs_a_name_to_be_saved_and_replies_show_without_their_protocol_word(
     app.rack.preset("save rack Demo", &mut None);
     let runs = draw(&mut app, SIZE, &mut body);
     assert!(runs.iter().any(|r| r.text == "saved rack \"Demo\""), "the reply without OK");
+    app.rack.preset("load rack Nope", &mut None);
+    let runs = draw(&mut app, SIZE, &mut body);
+    assert!(!runs.iter().any(|r| r.text.starts_with("ERR ")), "the failure without ERR");
 }
 
 #[test]

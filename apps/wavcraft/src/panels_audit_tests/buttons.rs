@@ -105,3 +105,21 @@ fn the_episode_check_summary_is_ready_only_when_it_passes() {
         assert!(whole(&runs, WIDE, heading), "{lufs} LUFS is headed {heading}");
     }
 }
+
+#[test]
+fn the_transports_marker_hints_give_their_keys() {
+    let dir = scratch("hints");
+    let mut app = window(&dir);
+    open_file(&mut app, &dir, "h.wav");
+    let mut body = panel("transport");
+    let runs = draw(&mut app, WIDE, &mut body);
+    let over = at(&runs, "Marker ▶");
+    frame(&mut app, WIDE, vec![egui::Event::PointerMoved(over)], &mut body);
+    for _ in 0..60 {
+        frame(&mut app, WIDE, vec![], &mut body);
+    }
+    let runs = frame(&mut app, WIDE, vec![], &mut body);
+    let keys = app.keymap.menu_text(Command::Action(ActionId::MarkerNext), cfg!(target_os = "macos"));
+    assert!(!keys.is_empty());
+    assert!(runs.iter().any(|r| r.text.contains("next marker") && r.text.contains(&keys)), "no key in the hint");
+}

@@ -77,3 +77,34 @@ fn an_undocked_panel_opens_large_enough_for_its_controls() {
         assert!(size[0] >= least[0] && size[1] >= least[1], "{id} opens at {size:?}");
     }
 }
+
+#[test]
+fn the_workbench_tabs_use_the_panels_names() {
+    let dir = scratch("workbench");
+    let mut app = window(&dir);
+    let runs = draw(&mut app, (268.0, 600.0), &mut |app, ui| app.workbench_left_bottom_pane(ui));
+    for label in ["Match Loudness", "Episode Check"] {
+        assert!(whole(&runs, (268.0, 600.0), label), "{label}");
+    }
+}
+
+#[test]
+fn an_undocked_body_taller_than_its_window_scrolls_to_its_end() {
+    let dir = scratch("float-scroll");
+    let mut app = window(&dir);
+    let ctx = app.ctx.clone();
+    app.layout.float("rack", Some(([10.0, 10.0], [480.0, 260.0]))).expect("floated");
+    let size = (900.0, 700.0);
+    let mut body = |app: &mut WaveApp, _: &mut egui::Ui| app.floating_windows(&ctx);
+    let runs = draw(&mut app, size, &mut body);
+    let over = at(&runs, "Load rack");
+    let wheel = egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -2000.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Default::default(),
+    };
+    frame(&mut app, size, vec![egui::Event::PointerMoved(over), wheel], &mut body);
+    let runs = draw(&mut app, size, &mut body);
+    assert!(whole(&runs, size, "Apply"), "Apply cannot be reached");
+}
