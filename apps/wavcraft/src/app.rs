@@ -59,6 +59,7 @@ use wavcraft_core::transport::{self, Follow, Mode, Scrub as DragTracker, Transpo
 use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit};
 
 mod check_fix;
+mod session_prompt;
 mod spectral;
 use wavcraft_core::workspaces::{self, Snapshot, Workspaces};
 use wavcraft_core::{
@@ -2937,6 +2938,13 @@ impl WaveApp {
     /// Open a multitrack session file (`.sesx` or `.wcsession`), switch to Multitrack view,
     /// populate the Files panel with the session's resolved media, and update Recent Files.
     fn open_multitrack_session(&mut self, path: &Path) {
+        if !self.mtv.defer_open(path) {
+            self.load_multitrack_session(path);
+        }
+    }
+
+    /// [`open_multitrack_session`](Self::open_multitrack_session) without asking about unsaved changes.
+    fn load_multitrack_session(&mut self, path: &Path) {
         match self.mtv.open_session(path) {
             Ok(offline) => {
                 self.mtv.show = true;
@@ -11232,7 +11240,7 @@ impl WaveApp {
             },
             "OPEN" => match wavcraft_automation::Request::parse(line) {
                 Ok(wavcraft_automation::Request::Open(path)) => {
-                    self.open(path, ctx);
+                    self.scripted_open(path, ctx);
                     "OK".to_string()
                 }
                 Err(e) => format!("ERR {e}"),
@@ -13512,7 +13520,7 @@ impl WaveApp {
                 if menus::bar::NEW_SESSION.offered_in(v1::RELEASE) {
                     ui.menu_button(menus::bar::NEW.label(), |ui| {
                         if ui.button(menus::bar::NEW_SESSION.label()).clicked() {
-                            self.mtv.open_dialog();
+                            self.mtv.request_new_session();
                             ui.close();
                         }
                     });
@@ -13526,12 +13534,8 @@ impl WaveApp {
                         ui.close();
                     }
                     if ui.button(menus::bar::OPEN_SESSION.label()).clicked() {
-                        if let Some(p) = self.mtv.open_session_dialog() {
-                            self.mtv.show = true;
-                            self.cdv.show = false;
-                            self.workbench_center_tab = WorkbenchCenterTab::Editor;
-                            self.note_recent(&p);
-                            self.populate_files_from_session();
+                        if let Some(p) = MtView::pick_session_file() {
+                            self.open_multitrack_session(&p);
                         }
                         ui.close();
                     }
@@ -15843,6 +15847,7 @@ impl eframe::App for WaveApp {
             }
         }
         self.close_prompt(&ctx);
+        self.session_prompt(&ctx);
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
         self.transcript_confirm_window(&ctx);

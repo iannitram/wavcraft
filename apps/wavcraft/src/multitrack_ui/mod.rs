@@ -16,5 +16,6 @@ mod transport;
 
 pub use control::tokens;
 pub use menu::{MtRequest, OpenFileEntry};
+pub use session::Replace;
 use state::PropsForm;
 pub use state::{MtTool, MtView};
