@@ -56,6 +56,10 @@ impl Remote {
 
     /// Send one line and read the answer line.
     fn round_trip(&mut self, line: &str) -> io::Result<String> {
+        // A line break inside an argument would send a second line, with any verb the window has.
+        if line.contains(['\n', '\r']) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "a request cannot hold a line break"));
+        }
         writeln!(self.writer, "{line}")?;
         let mut answer = String::new();
         match self.reader.read_line(&mut answer) {
