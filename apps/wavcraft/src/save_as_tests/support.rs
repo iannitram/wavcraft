@@ -108,8 +108,10 @@ pub(super) fn crash_and_recover(app: WaveApp, scratch: &Scratch) -> (WaveApp, eg
         std::fs::copy(f.path(), to.join(f.file_name())).unwrap();
     }
     drop(app);
-    let (mut app, ctx) = a_window(sessions.clone());
-    app.recovery.offers = wavcraft_core::autosave::recoverable_sessions(&sessions);
+    // Listed before the window opens: its own scan holds each session's lock for a moment.
+    let offers = wavcraft_core::autosave::recoverable_sessions(&sessions);
+    let (mut app, ctx) = a_window(sessions);
+    app.recovery.offers = offers;
     assert_eq!(app.recovery.offers.len(), 1);
     app.recover_session(0, &ctx).unwrap();
     (app, ctx)

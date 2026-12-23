@@ -41,3 +41,16 @@ fn panel_and_divider_commands_validate_inputs() {
     assert!(layout.divider_command(&set, (1200.0, 800.0), "reset left").is_ok());
     assert!(layout.divider_command(&set, (1200.0, 800.0), "bogus").is_err());
 }
+
+#[test]
+fn the_left_dock_opens_on_files() {
+    let layout = Layout::default();
+    let set = PanelSet::for_build(true);
+    assert_eq!(layout.active_in(DockSide::Left, &set), Some("files"));
+    assert_eq!(layout.visible(DockSide::Left, &set).first(), Some(&"tools"), "the tab order is unchanged");
+    // Nothing saved yet opens the same way; a saved choice is kept.
+    assert_eq!(Layout::decode("", "").active_in(DockSide::Left, &set), Some("files"));
+    assert_eq!(Layout::decode("left:tools,files,markers", "").active_in(DockSide::Left, &set), Some("files"));
+    let saved = Layout::decode("left:tools*,files,markers", "");
+    assert_eq!(saved.active_in(DockSide::Left, &set), Some("tools"));
+}

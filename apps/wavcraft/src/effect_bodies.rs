@@ -6,9 +6,8 @@
 //! Normalize, plus an Audition-styled body for every other effect (dim right-aligned labels,
 //! tick-labelled sliders, blue values). The frame around them is [`crate::effect_frame`].
 //!
-//! Controls Audition has and WavCraft's effect does not (the Pitch Shifter's precision and
-//! splicing, the DeEsser's live gain-reduction meter) are drawn greyed out, as Audition greys out
-//! what does not apply.
+//! Controls Audition has and WavCraft's effect does not are left out (the Pitch Shifter's precision
+//! and splicing); the DeEsser's live gain-reduction meter is drawn greyed out.
 
 use egui::Ui;
 use wavcraft_core::effects::{GEQ_MASTER, ParamDesc, notch};

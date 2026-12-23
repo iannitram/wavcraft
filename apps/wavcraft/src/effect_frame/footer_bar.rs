@@ -1,4 +1,4 @@
-//! Footer bar for effect dialogs: In/Out channel readout, Power, Preview, Loop, Apply, and Close.
+//! Footer bar for effect dialogs: In/Out channel readout, Power, Preview, Apply, and Close.
 
 use egui::{Sense, Stroke, Ui, pos2, vec2};
 
@@ -6,7 +6,7 @@ use super::{FrameState, VALUE_W};
 use crate::effect_dialog::Answer;
 use crate::theme;
 
-/// The footer: In/Out channels, then Power, Preview and Loop on the left and Apply and Close on
+/// The footer: In/Out channels, then Power and Preview on the left and Apply and Close on
 /// the right. `preview` is whether this dialog offers a live preview.
 pub fn footer(ui: &mut Ui, state: &mut FrameState, io_channels: usize, preview: bool, preview_on: bool) -> Option<Answer> {
     let pal = theme::pal();
@@ -32,8 +32,6 @@ pub fn footer(ui: &mut Ui, state: &mut FrameState, io_channels: usize, preview: 
             {
                 answer = Some(Answer::TogglePreview);
             }
-            ui.add_enabled(false, egui::Button::new(egui::RichText::new("\u{1F501}").color(pal.accent)))
-                .on_disabled_hover_text("Toggle Loop: the preview always loops the selection");
         }
         let btn_w = VALUE_W + theme::metrics().space_l;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

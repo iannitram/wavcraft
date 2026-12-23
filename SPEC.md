@@ -99,12 +99,12 @@ Everything in [v1.md, "Deliberately not in v1"](docs/v1/v1.md#deliberately-not-i
 - Batch processing and Match Loudness on a list of files.
 - Video, CD burning, the Diagnostics, Essential Sound and frequency analysis panels, the phase meter.
 - AAC/M4A, OGG and Opus export (read-only where the decoder already reads them).
-- Mix Paste, the Gain HUD, gain and fade envelope lines, Hard Limiter as a one-shot.
+- Mix Paste, gain and fade envelope lines, Hard Limiter as a one-shot.
 - Editing while playing in a loop, live effects on playback (E6 preview covers it).
 - Third-party plugins (CLAP, VST3) in the Effects Rack.
 - Recording several mics at once, punch-in, monitoring through WavCraft, recording into an existing file.
 - A GPU spectrogram, unless measurements show the CPU picture is too slow.
-- **Everything else on the old parity roadmap** ([docs/archive/roadmap-v1-fleet.md](docs/archive/roadmap-v1-fleet.md)) is after 1.0 (the owner's ruling, 2026-10-25): its issues carry the `after-1.0` label. Work for those rows that is already on main or on a branch stays; nothing new is built for them before 1.0.
+- **Everything else on the old parity roadmap** ([docs/archive/roadmap-v1-fleet.md](docs/archive/roadmap-v1-fleet.md)) is after 1.0 (the owner's ruling, 2026-10-25): its issues carry the `after-1.0` label. Work for those rows that is already on main or on a branch stays; nothing new is built for them before 1.0. The Gain HUD, the Playlist panel and Export Audio of Range Markers are the exception: they stay in 1.0 ([Q15](docs/v1/questions-and-answers.md), 2026-12-23).
 
 ## Platforms
 

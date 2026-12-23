@@ -1,8 +1,8 @@
 use egui::{Color32, CornerRadius, Stroke};
 
-use super::state::ThemeSet;
 #[cfg(test)]
 use super::state::green_accent;
+use super::state::{ThemeSet, palette_for};
 
 /// Base egui visuals for `set`, before user brightness and contrast adjustments.
 #[cfg(test)]
@@ -12,11 +12,30 @@ pub fn visuals_for(set: ThemeSet) -> egui::Visuals {
 
 /// Base egui visuals for `set` with optional green UI accent (`green = true`).
 pub fn visuals_for_accent(set: ThemeSet, green: bool) -> egui::Visuals {
-    match set {
+    let mut v = match set {
         ThemeSet::Dark => dark_visuals(green),
         ThemeSet::Light => egui::Visuals::light(),
         ThemeSet::Charcoal => charcoal_visuals(green),
         ThemeSet::Classic => classic_visuals(green),
+    };
+    apply_roles(&mut v, set, green);
+    v
+}
+
+/// The colours every set takes from its palette, over egui's own.
+fn apply_roles(v: &mut egui::Visuals, set: ThemeSet, green: bool) {
+    let pal = palette_for(set, green);
+    v.weak_text_color = Some(pal.text_dim);
+    v.hyperlink_color = pal.accent;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, pal.control_edge);
+    if matches!(set, ThemeSet::Dark | ThemeSet::Light) {
+        v.widgets.noninteractive.fg_stroke.color = pal.text;
+        v.widgets.inactive.fg_stroke.color = pal.text;
+    }
+    // The green accent keeps its own selection colours in Dark and Classic (set above).
+    if !(green && matches!(set, ThemeSet::Dark | ThemeSet::Classic)) {
+        v.selection.bg_fill = pal.selected_fill;
+        v.selection.stroke = Stroke::new(1.0, pal.selected_text);
     }
 }
 
@@ -44,7 +63,6 @@ fn charcoal_visuals(green: bool) -> egui::Visuals {
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(206, 206, 206));
     v.widgets.inactive.bg_fill = Color32::from_rgb(42, 42, 42);
     v.widgets.inactive.weak_bg_fill = Color32::from_rgb(35, 35, 35);
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 56, 56));
     v.widgets.inactive.fg_stroke = Stroke::new(1.0, Color32::from_rgb(206, 206, 206));
     v.widgets.inactive.corner_radius = CornerRadius::same(2);
     v.widgets.hovered.bg_fill = Color32::from_rgb(54, 54, 54);
@@ -58,14 +76,10 @@ fn charcoal_visuals(green: bool) -> egui::Visuals {
         v.widgets.active.bg_fill = Color32::from_rgb(36, 98, 68);
         v.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(66, 214, 140));
         v.widgets.active.corner_radius = CornerRadius::same(2);
-        v.selection.bg_fill = Color32::from_rgb(34, 86, 62);
-        v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(132, 240, 184));
     } else {
         v.widgets.active.bg_fill = Color32::from_rgb(34, 78, 126);
         v.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 156, 240));
         v.widgets.active.corner_radius = CornerRadius::same(2);
-        v.selection.bg_fill = Color32::from_rgb(34, 72, 114);
-        v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(138, 204, 255));
     }
     v
 }
@@ -94,7 +108,6 @@ fn classic_visuals(green: bool) -> egui::Visuals {
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, border);
     v.widgets.inactive.bg_fill = face;
     v.widgets.inactive.weak_bg_fill = chrome;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, border);
     v.widgets.hovered.bg_fill = hover;
     v.widgets.hovered.weak_bg_fill = hover;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(64, 64, 64));

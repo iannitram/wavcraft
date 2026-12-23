@@ -20,7 +20,7 @@ pub(super) fn deesser(ui: &mut Ui, v: &mut [f64]) {
         v[0] = (x_hz(p.x, plot) / 100.0).round().clamp(10.0, 160.0) * 100.0;
     }
     let painter = ui.painter_at(rect);
-    painter.rect_filled(plot, 0.0, pal.black);
+    painter.rect_filled(plot, 0.0, pal.background);
     freq_grid(&painter, plot);
     let font = FontId::proportional(m.text_9);
     for db in (0..=120).step_by(10) {

@@ -6,8 +6,8 @@ use super::widgets::{choice_menu, toggle};
 use crate::effect_frame::{SLIDER_W, group, row_label, slider_row, tick_slider, value_field};
 use crate::theme;
 
-/// Pitch Shifter: Pitch Transpose (Semi-tones, Cents and the Ratio), then Precision and Pitch
-/// Settings, greyed out: WavCraft's shifter has one quality and sets its own splicing.
+/// Pitch Shifter: Pitch Transpose (Semi-tones, Cents and the Ratio). WavCraft's shifter has one
+/// quality and sets its own splicing, so Audition's other two boxes are not shown.
 pub(super) fn pitch_shift(ui: &mut Ui, v: &mut [f64]) {
     let pal = theme::pal();
     group(ui, "Pitch Transpose", |ui| {
@@ -18,23 +18,6 @@ pub(super) fn pitch_shift(ui: &mut Ui, v: &mut [f64]) {
             let ratio = 2f64.powf(v[0] / 12.0 + v[1] / 1200.0);
             ui.label(egui::RichText::new(format!("{ratio:.4}")).color(pal.timecode));
         });
-    });
-    ui.horizontal(|ui| {
-        ui.add_enabled_ui(false, |ui| {
-            group(ui, "Precision", |ui| {
-                let _ = ui.radio(false, "Low Precision");
-                let _ = ui.radio(false, "Medium Precision");
-                let _ = ui.radio(true, "High Precision");
-            });
-            group(ui, "Pitch Settings", |ui| {
-                ui.label("Splicing Frequency: auto");
-                ui.label("Overlapping: auto");
-                let mut d = true;
-                ui.checkbox(&mut d, "Use appropriate default settings");
-            });
-        })
-        .response
-        .on_disabled_hover_text("WavCraft's Pitch Shifter sets its own precision and splicing");
     });
 }
 

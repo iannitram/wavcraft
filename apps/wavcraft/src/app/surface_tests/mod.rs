@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use wavcraft_core::panels::{self, PanelSet};
 
-use super::PrefPage;
+use super::{PrefPage, offered};
 use crate::menus::{self, Menu};
 
 const LIST: &str = include_str!("../../../../../tools/alpha/design-surfaces.tsv");
@@ -48,7 +48,7 @@ fn required() -> BTreeSet<String> {
     let effects = wavcraft_core::effects::listed(true);
     keys.extend(effects.filter(|(_, e)| !e.parameters().is_empty()).map(|(_, e)| format!("effect:{}", e.id())));
     keys.extend(wavcraft_core::generate::all().iter().map(|g| format!("generate:{}", g.id())));
-    keys.extend(PrefPage::ALL.into_iter().map(|p| format!("pref:{}", p.title())));
+    keys.extend(offered::pref_pages(&PrefPage::ALL, true).into_iter().map(|p| format!("pref:{}", p.title())));
     let rows = crate::app::WaveApp::effects_menu_rows(true);
     for (group, _) in menus::EFFECT_GROUPS {
         let has_members = rows.iter().any(|a| menus::effect_group(a.name) == Some(*group));
@@ -57,7 +57,9 @@ fn required() -> BTreeSet<String> {
         }
     }
     let other = rows.iter().any(|a| !menus::EFFECTS_TOP.contains(&a.name) && menus::effect_group(a.name).is_none());
-    keys.extend(scan::source_keys().into_iter().filter(|k| k != "menu:Other" || other));
+    // View > Language is drawn only when there is a language to choose.
+    let languages = offered::languages(true).len() > 1;
+    keys.extend(scan::source_keys().into_iter().filter(|k| (k != "menu:Other" || other) && (k != "menu:Language" || languages)));
     keys
 }
 

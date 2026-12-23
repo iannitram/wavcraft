@@ -1,7 +1,9 @@
 use super::super::codec::{Parsed, ParsedStep};
+use super::error::lock_owned_session;
 use super::scan::info_of;
 use super::{RecoverError, discard, recoverable_sessions};
 use crate::doc::SourceFormat;
+use crate::store::{HELD_FILE, LOCK_FILE, machine_id};
 
 #[test]
 fn info_of_summarizes_cursor_step_and_frames() {
@@ -48,4 +50,39 @@ fn discard_refuses_directory_without_lock_file() {
     let err = discard(&dir);
     assert!(matches!(err, Err(RecoverError::NotOurs(_))));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A session folder of this machine with no journal.
+fn a_session(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("wavcraft-recover-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(LOCK_FILE), format!("app=wavcraft\nmachine={}\n", machine_id())).unwrap();
+    std::fs::write(dir.join(HELD_FILE), b"").unwrap();
+    dir
+}
+
+#[test]
+fn a_lock_held_for_a_moment_by_a_scan_does_not_refuse_the_session() {
+    let dir = a_session("probe");
+    let probe = std::fs::File::open(dir.join(HELD_FILE)).unwrap();
+    probe.try_lock().unwrap();
+    let scan = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        drop(probe);
+    });
+    let taken = lock_owned_session(&dir);
+    scan.join().unwrap();
+    assert!(taken.is_ok(), "{taken:?}");
+    drop(taken);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_session_a_program_keeps_locked_is_still_in_use() {
+    let dir = a_session("kept");
+    let program = std::fs::File::open(dir.join(HELD_FILE)).unwrap();
+    program.try_lock().unwrap();
+    assert!(matches!(lock_owned_session(&dir), Err(RecoverError::InUse(_))));
+    drop(program);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -48,8 +48,12 @@ pub struct RackPanel {
     pub pushed: Option<RackConfig>,
     /// The name typed for saving a preset.
     name: String,
-    /// What the last preset action said.
+    /// What the last preset action said: an `OK …` or `ERR …` reply, or plain text.
     note: String,
+    /// The name typed in a slot's menu for saving that effect's preset.
+    slot_preset_name: String,
+    /// The saved rack just named in Delete rack, for the window to ask about.
+    pub(crate) delete_asked: Option<String>,
     presets: Option<Presets>,
     pub requests: Vec<Request>,
     /// A VST3 scan running in the background (f128).
@@ -65,6 +69,8 @@ impl RackPanel {
             pushed: None,
             name: String::new(),
             note: String::new(),
+            slot_preset_name: String::new(),
+            delete_asked: None,
             presets: Presets::default_location(),
             requests: Vec::new(),
             scan: None,

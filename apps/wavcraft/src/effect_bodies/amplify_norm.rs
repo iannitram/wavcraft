@@ -74,8 +74,6 @@ pub fn normalize(ui: &mut Ui, v: &mut [f64]) {
     }
     let pal = theme::pal();
     ui.horizontal(|ui| {
-        let mut on = true;
-        ui.add_enabled(false, egui::Checkbox::new(&mut on, ""));
         ui.label("Normalize To:");
         if v[2] < 0.5 {
             value_field(ui, &mut v[0], 0.1..=100.0, "", 1);
