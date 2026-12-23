@@ -110,6 +110,8 @@ Everything in [v1.md, "Deliberately not in v1"](docs/v1/v1.md#deliberately-not-i
 
 Mac (Apple Silicon; an 8 GB Mac is the memory target, I7), Windows, Linux (including SteamOS Desktop Mode on the handhelds). See [ROADMAP.md](ROADMAP.md), "Mac, PC and Linux".
 
+Android (added to 1.0 on 2026-12-23 by my decision): the same app and v1 list on a touch screen, without the command line, MCP server and scripts (N). See [ROADMAP.md](ROADMAP.md), Stage 5c.
+
 ## Problem, solution, decisions
 
 The problem, the design and every decision are in [docs/v1/v1.md](docs/v1/v1.md), [docs/v1/architecture.md](docs/v1/architecture.md), [docs/v1/audition-behaviour.md](docs/v1/audition-behaviour.md) and [docs/v1/questions-and-answers.md](docs/v1/questions-and-answers.md). The code map is [docs/code-map.md](docs/code-map.md).

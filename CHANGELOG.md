@@ -2,6 +2,7 @@
 
 Newest first. One line per change of stage, release or decision that the next session needs.
 
+- 2026-12-23 Roadmap: an Android version joins 1.0 by my decision, as Stage 5c (`S5.9` to `S5.21`) before the design pass; 103 steps remain for 1.0. iOS and a mobile remote stay out (#1337, Q14).
 - 2026-12-23 Memory: on Linux with glibc the app allocates with mimalloc and returns freed pages at once (`apps/wavcraft/src/allocator.rs`), because glibc's per-thread arenas kept what finished rebuild threads had freed; the 3-hour soak (#1699, 512 MB cache) now peaks at 1168 MB instead of 1713 MB.
 - 2026-12-16 Open: the 16-bit fast path appends the session store on a writer thread while the main thread reads and converts, so the first Episode Map build of a 3-hour 48 kHz stereo file on the AMD handheld drops from about 1.8 s to about 1.5 s against the 2 s limit; blocks, order and errors are unchanged (M2.6, #1834).
 - 2026-12-15 Open: 16-bit little-endian PCM WAV is converted straight to i16 blocks, so the first Episode Map build of a 3-hour 48 kHz stereo file on the AMD handheld drops from about 3.4 s to about 1.8 s against the 2 s limit; the stored blocks are byte for byte the same (M2.6, #1821).

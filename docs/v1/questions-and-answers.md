@@ -110,3 +110,16 @@ Asked the evening of 2026-11-16, before an unattended run of the Dev Loop, so th
 - **"The 8 GB Mac"** in the roadmap (C5.9, H3.2, I5.6, L1.15 and others) is the M1 Mac mini with 8 GB, the machine I7 was measured on. My answer: "This M1 Mac mini (Recommended)".
 - **Delete-to-picture on the 8 GB Mac:** B2's 500 ms limit holds on the M1 Mac mini for 1.0. The 4369 ms delete measured by B2.6's script is a 1.0 bug (#1590). My answer: "File a 1.0 bug (Recommended)".
 - **Hand runs on this machine:** a hand check marked `hand` (not `hand, me`) may be run by an agent on the machine it names, through the control channel and background app control. The agent posts its evidence on the step's issue and the result counts as done; I spot-check later and reopen anything wrong. The same holds for I5.4 and H3.2 on the M1 Mac mini: H3.2 runs when I can approve full-screen control. My answers: "Yes, run and record (Recommended)", "Counts as done (Recommended)", "I5.4 now, H3.2 too (Recommended)".
+
+## Q14. An Android version (2026-12-23, roadmap Stage 5c)
+
+(Q13, on the Horizon features, is asked in the roadmap and is still open.)
+
+**Answer (2026-12-23):** "Add an android version to the pre 1.0 roadmap". The plan is Stage 5c in [ROADMAP.md](../../ROADMAP.md).
+
+**Still open:**
+
+- Which Android device is the test device.
+- Phones as well as tablets. The plan assumes both.
+- A package on the GitHub release only, or Google Play too. The plan assumes the GitHub release only.
+- One `unsafe` attribute for Android's entry function, in a crate of its own. The workspace forbids `unsafe` today, so `S5.11` waits for this.
