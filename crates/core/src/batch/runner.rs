@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::io::{OpenError, OpenOptions};
 use crate::save::{SampleType, Transform, save_wav_transformed};
 
-use super::guard::{refusals, same_file};
+use super::guard::{real_path, refusals, same_file, same_real};
 use super::plan::Plan;
 use super::{Event, Job, Outcome, output_name};
 
@@ -18,13 +18,16 @@ pub fn run(job: &Job, opts: &OpenOptions, cancel: &AtomicBool, on_event: &mut dy
     let mut outcomes = Vec::with_capacity(total);
     // Decided before any file is written, so no queued input is replaced before it is read.
     let refused = refusals(job);
+    // The files the rows so far have made: a later row must not replace one of them. A row that
+    // failed made nothing (a save is all or nothing), so it reserves no name.
+    let mut made: Vec<(PathBuf, usize)> = Vec::new();
     for ((index, input), refusal) in job.inputs.iter().enumerate().zip(refused) {
         let outcome = if cancel.load(Ordering::Relaxed) {
             Outcome::Cancelled
         } else {
             on_event(Event::Started { index, total });
             let mut report = |file: f64| on_event(Event::Progress { index, file, overall: (index as f64 + file) / total as f64 });
-            let done = match refusal {
+            let done = match refusal.or_else(|| already_made(job, input, index, &made)) {
                 Some(why) => Err(other(why)),
                 None => one(job, input, index, opts, cancel, &mut report),
             };
@@ -38,7 +41,10 @@ pub fn run(job: &Job, opts: &OpenOptions, cancel: &AtomicBool, on_event: &mut dy
         };
         match &outcome {
             Outcome::Failed { reason } => log::warn!(target: "wavcraft_core::batch", "{}: failed: {reason}", input.display()),
-            Outcome::Ok { output } => log::info!(target: "wavcraft_core::batch", "{} -> {}", input.display(), output.display()),
+            Outcome::Ok { output } => {
+                made.push((real_path(output), index));
+                log::info!(target: "wavcraft_core::batch", "{} -> {}", input.display(), output.display());
+            }
             Outcome::Cancelled => {}
         }
         outcomes.push(outcome);
@@ -50,6 +56,14 @@ fn other(msg: impl Into<String>) -> io::Error {
     io::Error::other(msg.into())
 }
 
+/// Why row `index` must not run: an earlier row has made the file it would write.
+fn already_made(job: &Job, input: &Path, index: usize, made: &[(PathBuf, usize)]) -> Option<String> {
+    let target = job.out_dir.join(output_name(&job.pattern, input, index).ok()?);
+    let real = real_path(&target);
+    let (_, first) = made.iter().find(|(m, _)| same_real(m, &real))?;
+    Some(format!("row {} already makes {}; use {{n}} in the name pattern", first + 1, target.display()))
+}
+
 /// One file: open, plan, stream out. The session store goes when `doc` drops at the end.
 fn one(job: &Job, input: &Path, index: usize, opts: &OpenOptions, cancel: &AtomicBool, report: &mut dyn FnMut(f64)) -> io::Result<PathBuf> {
     // Decide the output first, so a refused name costs no work.
@@ -58,7 +72,8 @@ fn one(job: &Job, input: &Path, index: usize, opts: &OpenOptions, cancel: &Atomi
     if !job.overwrite && same_file(&target, input) {
         return Err(other("the output would replace its input (overwrite is off)"));
     }
-    if !job.overwrite && target.exists() {
+    // Asked of the path the write will take: `new/../x` does not "exist" until `new` is made.
+    if !job.overwrite && real_path(&target).exists() {
         return Err(other(format!("{} already exists (overwrite is off)", target.display())));
     }
     if job.overwrite && same_file(&target, input) {
