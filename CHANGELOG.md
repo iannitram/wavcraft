@@ -2,6 +2,7 @@
 
 Newest first. One line per change of stage, release or decision that the next session needs.
 
+- 2026-12-23 No work lost on switching or quitting: a finished transcript goes to its own document even when another is current, Episode Check findings show only on the document scanned, and closing the window while work runs asks first (files being written are waited for).
 - 2026-12-23 Roadmap: an Android version joins 1.0 by my decision, as Stage 5c (`S5.9` to `S5.21`) before the design pass; 103 steps remain for 1.0. iOS and a mobile remote stay out (#1337, Q14).
 - 2026-12-23 Recovery: recovering or discarding a session waits up to a quarter of a second for its lock, so the start-up scan looking at the same folder no longer makes it "in use by a running program".
 - 2026-12-23 Design audit (docs/design/2026-12-23, S6.3 to S6.8): every "must" finding is fixed and each row says where it stands; the owner ruled the Gain HUD, the Playlist panel and Export Audio of Range Markers into 1.0 (Q15); Close and Close All wait for a Transcribe, Episode Check or Open Append on the file, and the Don't Save answers check again for a recording or job.

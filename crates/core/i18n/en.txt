@@ -92,6 +92,26 @@ button.cancel = Cancel
 button.clear = Clear
 button.save = Save
 button.dont_save = Don't Save
+transcript.dropped_closed = The transcript was not kept: its file was closed.
+transcript.dropped_step = The transcript was not kept: the step it was made from can no longer be reached.
+record.take_kept = The take was not put in the file. It is kept in {0}
+quit.title = Work is still running
+quit.running = Still running: {0}
+quit.drop = Quitting now stops this work, and its result is lost.
+quit.writing = Files are still being written. You can quit once they are done.
+button.quit_drop = Quit and Stop It
+button.keep_working = Keep Working
+work.transcribe = Transcribe
+work.episode_check = Run Episode Check
+work.open_append = Open Append
+work.match_loudness = Match Loudness
+work.insert_audio = Insert Audio from File
+work.mixdown = Mixdown
+work.take = the recording being added to the file
+work.timed_record = the timed recording
+work.save = Save
+work.save_all = Save All
+work.batch = Batch Process
 
 # Docked panels
 panel.open_first = Open a file first.

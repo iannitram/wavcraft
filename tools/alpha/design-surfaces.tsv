@@ -131,6 +131,7 @@ dialog.save_as	Save As / Export	window:Save As / Export	UI click #0 File ; UI cl
 dialog.raw_import	Import Raw Data	window:Import Raw Data	UI open rawimport {wav}	Import Raw Data	-
 dialog.unsaved_close	Unsaved changes, on closing	window:Unsaved changes	ACTION effect.reverse ; UI click #0 File ; UI click Close	Unsaved changes	-
 dialog.unsaved_open	Unsaved changes, on opening another file	window:Unsaved changes	ACTION effect.reverse ; OPEN_PICK {second}	Unsaved changes	dialog.unsaved_close
+dialog.quit_working	Quitting while work is running	window:Work is still running	SELECT 0 240000 ; JOB testslow 30000 ; UI click #0 File ; UI click Quit	Work is still running	-
 dialog.clear_history	Clear History	window:Clear History	ACTION effect.reverse ; PANELMENU history run clear_history	Remove every step*	-
 dialog.speech_model	Download Speech Model	window:Download Speech Model	UI open speechmodel	Download Speech Model	-
 dialog.recovery	Recover unsaved work	window:Recover unsaved work	!crash	Recover unsaved work	-

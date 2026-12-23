@@ -66,6 +66,22 @@ impl CheckRun {
         self.error = None;
     }
 
+    /// The last finished check, only when it scanned document `doc`: another document's findings
+    /// are never shown against this one, and are there again on going back.
+    pub fn checked_for(&self, doc: u64) -> Option<&Checked> {
+        self.checked().filter(|_| self.doc == doc)
+    }
+
+    /// [`CheckRun::checked_for`]'s report.
+    pub fn report_for(&self, doc: u64) -> Option<&Report> {
+        self.checked_for(doc).map(|c| &c.report)
+    }
+
+    /// [`CheckRun::is_stale`], for document `doc`'s own report.
+    pub fn stale_for(&self, doc: u64, current: Option<&Arc<DocState>>) -> bool {
+        self.doc == doc && self.is_stale(current)
+    }
+
     /// True when a report exists whose rows no longer match `current` (history moved by anything
     /// but a fix from the list).
     pub fn is_stale(&self, current: Option<&Arc<DocState>>) -> bool {
@@ -122,6 +138,7 @@ impl CheckRun {
     }
 
     /// The last finished check's report.
+    #[cfg(test)]
     pub fn report(&self) -> Option<&Report> {
         self.checked.as_ref().map(|c| &c.report)
     }

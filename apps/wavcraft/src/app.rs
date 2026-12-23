@@ -72,6 +72,7 @@ mod menu_scroll;
 mod offered;
 mod open_guard;
 mod panel_choice;
+mod quit_guard;
 mod record_start;
 mod refusal;
 mod ruler_labels;
@@ -81,6 +82,7 @@ mod status_bits;
 mod step_tools;
 mod surface_tests;
 mod toolbar_fit;
+mod transcript_land;
 mod ui_driver;
 mod ui_verbs;
 mod ux_tests;
@@ -887,6 +889,8 @@ pub struct WaveApp {
     open_after_save: bool,
     /// Closing was confirmed (or nothing was unsaved): let the next close request through.
     allow_close: bool,
+    /// The "work is still running" question is up; the window's close waits for its answer.
+    quit_asking: bool,
     /// The editor's width last frame, for zoom keys (which have no pointer to zoom around).
     editor_width: f32,
     /// A new document being made from a clip.
@@ -1324,6 +1328,7 @@ impl WaveApp {
             open_prompt: false,
             open_after_save: false,
             allow_close: false,
+            quit_asking: false,
             os_clipboard: crate::oscb::OsClipboard::new(),
             editor_width: 800.0,
             making: None,
@@ -1808,24 +1813,6 @@ impl WaveApp {
         self.sync_input();
     }
 
-    /// Check whether a background transcription finished; if so, fold any shifts made since the
-    /// run started and push the result as a "Transcribe" step.
-    fn poll_transcript(&mut self) {
-        if let Some((doc_id, start_step, transcript)) = self.transcript_run.poll() {
-            if doc_id != self.doc_id {
-                log::warn!(target: "wavcraft", "transcript discarded: document closed or switched while transcribing");
-                return;
-            }
-            let Some(editor) = self.editor.as_mut() else { return };
-            let Some(shifts) = editor.history.shifts_since(start_step) else {
-                log::warn!(target: "wavcraft", "transcript discarded: starting step no longer reachable");
-                return;
-            };
-            let folded = wavcraft_core::transcript::fold_shifts(&transcript, &shifts);
-            editor.history.push_transcript("Transcribe", Arc::new(folded));
-        }
-    }
-
     /// The word under the playhead, for `TRANSCRIPT state`'s `current=` (L2.3). Runs each frame so
     /// the index is fresh by the time a `state` line is answered; the playhead is read the same way
     /// `STATE` reads it.
@@ -1858,7 +1845,7 @@ impl WaveApp {
         let Some(doc) = self.doc.as_ref() else {
             return format!("ERR CHECK {verb} needs a file open");
         };
-        let Some(report) = self.check_run.report() else {
+        let Some(report) = self.check_run.report_for(self.doc_id) else {
             return format!("ERR CHECK {verb} needs a finished check");
         };
         let rows = wavcraft_core::check::list::rows(report, doc.sample_rate());
@@ -3690,13 +3677,15 @@ impl WaveApp {
             self.recovery.close(&dir);
         }
         // Work on another document goes on.
-        if !self.check_run.running() || self.check_run.doc == self.doc_id {
+        let parked = self.docs.parked().iter().any(|s| s.doc_id == self.check_run.doc);
+        if self.check_run.doc == self.doc_id || !parked {
             self.check_run.forget();
         }
         self.stats.forget();
         self.diag.forget();
         if self.transcript_run.running_on() == Some(self.doc_id) {
             self.transcript_run.cancel();
+            self.drop_transcript("transcript.dropped_closed");
         }
         self.matcher.new_file();
         self.renderer.clear();
@@ -5011,8 +5000,9 @@ impl WaveApp {
                     return;
                 };
                 let current = self.editor.as_ref().map(|e| e.history.current().clone());
-                let fresh = current.as_ref().and_then(|c| self.check_run.summary_loudness(c, ui.ctx()));
-                let Some(checked) = self.check_run.checked() else {
+                let scanned = self.check_run.checked_for(self.doc_id).is_some();
+                let fresh = current.as_ref().filter(|_| scanned).and_then(|c| self.check_run.summary_loudness(c, ui.ctx()));
+                let Some(checked) = self.check_run.checked_for(self.doc_id) else {
                     if empty_run(ui, true, enabled, line, run) {
                         let r = self.run_action(ActionId::EpisodeCheck, ui.ctx()).map(|_| ());
                         self.report(r);
@@ -5024,7 +5014,7 @@ impl WaveApp {
                 let channels = current.as_ref().map_or_else(|| checked.state.channel_count(), |c| c.channel_count());
                 let summary = wavcraft_core::check::summary::Summary::new(&fresh.unwrap_or(checked.loudness), channels, &checked.report)
                     .with_mp3(mp3, channels);
-                let stale = self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current()));
+                let stale = self.check_run.stale_for(self.doc_id, self.editor.as_ref().map(|e| e.history.current()));
                 let summary = summary.with_stale(stale);
                 let selection = self.selection.start() as u64..self.selection.end() as u64;
                 let current = rows.iter().position(|row| row.range == selection);
@@ -6549,9 +6539,10 @@ impl WaveApp {
                 self.integrate_take(&take, into, frames, ctx);
             } else {
                 log::info!(target: "wavcraft", "the take {} was not put in the file ({} frames); it is kept", take.path.display(), take.frames);
-                if take.frames == 0 {
-                    self.notice = Some("Nothing was recorded".to_string());
-                }
+                self.notice = Some(match take.frames {
+                    0 => "Nothing was recorded".to_string(),
+                    _ => tr_args("record.take_kept", &[&take.path.display().to_string()]),
+                });
             }
         } else if open && take.frames > 0 {
             self.open_when_free(take.path.clone(), ctx);
@@ -7340,7 +7331,7 @@ impl WaveApp {
         let Some(doc) = self.doc.as_ref() else {
             return Err("no findings to go to".to_string());
         };
-        let Some(report) = self.check_run.report() else {
+        let Some(report) = self.check_run.report_for(self.doc_id) else {
             return Err("no findings to go to".to_string());
         };
         let n = report.findings.len();
@@ -10168,7 +10159,10 @@ impl WaveApp {
                         ty.describe(),
                         label
                     ));
-                } else if then_close && let Some(why) = self.close_blocked() {
+                } else if then_close
+                    && self.closing_doc
+                    && let Some(why) = self.close_blocked()
+                {
                     self.closing_doc = false;
                     self.close_all = false;
                     self.error = Some(why);
@@ -10551,8 +10545,11 @@ impl WaveApp {
             Some(1) => {
                 self.confirm_close = false;
                 let only_doc = std::mem::take(&mut self.closing_doc);
-                // A recording or a job may have started while the question was up.
-                if let Some(why) = self.close_blocked() {
+                // A recording or a job may have started while the question was up. When quitting,
+                // the work question comes back for it and nothing is removed yet.
+                if !only_doc && self.quit_has_work() {
+                    self.close_again(ctx);
+                } else if let Some(why) = self.close_blocked() {
                     self.error = Some(why);
                     self.close_all = false;
                 } else {
@@ -11079,8 +11076,8 @@ impl WaveApp {
                 "state" => {
                     let running = u8::from(self.check_run.running());
                     let progress = (self.check_run.progress() * 100.0).round() as u32;
-                    let findings = self.check_run.report().map_or(0, |r| r.findings.len());
-                    let stale = self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current()));
+                    let findings = self.check_run.report_for(self.doc_id).map_or(0, |r| r.findings.len());
+                    let stale = self.check_run.stale_for(self.doc_id, self.editor.as_ref().map(|e| e.history.current()));
                     let row = self.check_row.map_or_else(|| "-".to_string(), |r| r.to_string());
                     format!("OK running={running} progress={progress} findings={findings} stale={} row={row}", u8::from(stale))
                 }
@@ -11088,7 +11085,7 @@ impl WaveApp {
                     let Some(doc) = self.doc.as_ref() else {
                         return "ERR CHECK list|click needs a file open".to_string();
                     };
-                    let Some(report) = self.check_run.report() else {
+                    let Some(report) = self.check_run.report_for(self.doc_id) else {
                         return "ERR CHECK list|click needs a finished check".to_string();
                     };
                     let rows = wavcraft_core::check::list::rows(report, doc.sample_rate());
@@ -11113,7 +11110,7 @@ impl WaveApp {
                     let Some(editor) = self.editor.as_ref() else {
                         return "ERR CHECK summary needs a file open".to_string();
                     };
-                    let Some(checked) = self.check_run.checked() else {
+                    let Some(checked) = self.check_run.checked_for(self.doc_id) else {
                         return "ERR CHECK summary needs a finished check".to_string();
                     };
                     let current = editor.history.current();
@@ -14208,7 +14205,7 @@ impl WaveApp {
                 if ui.button("Cancel").clicked() {
                     self.check_run.cancel();
                 }
-            } else if self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current())) {
+            } else if self.check_run.stale_for(self.doc_id, self.editor.as_ref().map(|e| e.history.current())) {
                 ui.label("Episode Check report is stale; run it again");
             } else if let Some(e) = self.transcript_run.error().or_else(|| self.check_run.error()) {
                 ui.colored_label(theme::pal().cursor, e);
@@ -14808,7 +14805,7 @@ impl WaveApp {
         let mut pins = 0;
         let mut pin_spans = Vec::new();
         let mut pin_hits = Vec::new();
-        if let Some(report) = self.check_run.report() {
+        if let Some(report) = self.check_run.report_for(self.doc_id) {
             pins = report.findings.len();
             for (index, finding) in report.findings.iter().enumerate() {
                 let colour = match finding.severity {
@@ -16120,8 +16117,11 @@ impl eframe::App for WaveApp {
                 }
             }
         }
-        self.close_prompt(&ctx);
-        self.session_prompt(&ctx);
+        // Running work is asked about first; the unsaved prompts wait for that answer.
+        if !self.quit_gate(&ctx) {
+            self.close_prompt(&ctx);
+            self.session_prompt(&ctx);
+        }
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
         self.transcript_confirm_window(&ctx);
@@ -18168,6 +18168,8 @@ mod l5_5_find_tests;
 #[path = "app/clip_source_tests.rs"]
 mod clip_source_tests;
 
+#[cfg(test)]
+mod check_here_tests;
 #[cfg(test)]
 mod ux_close_all_tests;
 #[cfg(test)]

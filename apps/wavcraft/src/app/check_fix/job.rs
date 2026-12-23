@@ -27,10 +27,10 @@ impl WaveApp {
         if self.check_run.running() {
             return Some("ERR CHECK fix: a scan is running".to_string());
         }
-        if self.check_run.report().is_none() {
+        if self.check_run.report_for(self.doc_id).is_none() {
             return Some("ERR CHECK fix needs a finished check".to_string());
         }
-        if self.check_run.is_stale(self.editor.as_ref().map(|e| e.history.current())) {
+        if self.check_run.stale_for(self.doc_id, self.editor.as_ref().map(|e| e.history.current())) {
             return Some("ERR CHECK fix: the list is stale, run CHECK run again".to_string());
         }
         None
@@ -42,7 +42,7 @@ impl WaveApp {
         if let Some(why) = self.fix_blocked() {
             return why;
         }
-        let Some(report) = self.check_run.report() else {
+        let Some(report) = self.check_run.report_for(self.doc_id) else {
             return "ERR CHECK fix needs a finished check".to_string();
         };
         let Some((row, finding)) = row_index.and_then(|i| report.findings.get(i).map(|f| (i, f))) else {

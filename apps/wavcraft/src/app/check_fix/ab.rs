@@ -40,7 +40,7 @@ impl WaveApp {
             && self.edit_lock().is_none()
             && !self.rec.is_active()
             && !self.check_run.running()
-            && self.check_run.report().is_some()
+            && self.check_run.report_for(self.doc_id).is_some()
         {
             return;
         }
