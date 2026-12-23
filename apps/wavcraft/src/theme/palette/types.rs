@@ -51,6 +51,13 @@ pub struct Palette {
     pub ok: Color32,
     /// A dimmer green for the spectral lane's minimum.
     pub ok_dim: Color32,
+    /// The outline of check boxes, radio buttons, text fields and buttons at rest: at least 3:1
+    /// against the dialog behind it.
+    pub control_edge: Color32,
+    /// The ground of a chosen control (a picked radio tab, a selected row, selected text).
+    pub selected_fill: Color32,
+    /// Text and marks on `selected_fill`, and the outline of a focused field.
+    pub selected_text: Color32,
     /// The accent: the navigator's view handle and selection strip, links and key outlines.
     pub accent: Color32,
     /// The fill of the navigator's view handle.

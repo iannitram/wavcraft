@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use super::fonts::{read_font_file, system_fallback_groups};
 use super::*;
 
+mod contrast;
 mod inline_colours;
 mod inline_sizes;
 mod large_and_fallback;
