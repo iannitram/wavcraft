@@ -1,11 +1,17 @@
-//! Size checks before symphonia reads a file. Its MP4 and CAF readers reserve whatever a table,
-//! a cookie or a packet claims, and a failed allocation aborts the process: `catch_unwind` cannot
-//! help. The file is walked with seeks, never loaded.
+//! Size checks before symphonia reads a file. Its MP4, CAF, FLAC, Ogg and WAV readers reserve
+//! whatever a table, a cookie, a packet or a tag claims, and a failed allocation aborts the
+//! process: `catch_unwind` cannot help. The file is walked with seeks, never loaded.
 
 mod caf;
+mod flac;
 mod mp4;
+mod ogg;
+mod riff;
+mod tags;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_tags;
 
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 
@@ -39,16 +45,22 @@ impl<R: Read + Seek> Bytes<R> {
 
     /// The `N` bytes at `at`, or `None` when they run past the end of the file.
     fn read<const N: usize>(&mut self, at: u64) -> io::Result<Option<[u8; N]>> {
-        if at.checked_add(N as u64).is_none_or(|end| end > self.len) {
-            return Ok(None);
+        let mut out = [0u8; N];
+        Ok(self.fill(at, &mut out)?.then_some(out))
+    }
+
+    /// Fill `out` from `at`; `false`, reading nothing, when that runs past the end of the file.
+    fn fill(&mut self, at: u64, out: &mut [u8]) -> io::Result<bool> {
+        let n = out.len() as u64;
+        if at.checked_add(n).is_none_or(|end| end > self.len) {
+            return Ok(false);
         }
         let step = i64::try_from(i128::from(at) - i128::from(self.pos)).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         self.reader.seek_relative(step)?;
         self.pos = at;
-        let mut out = [0u8; N];
-        self.reader.read_exact(&mut out)?;
-        self.pos = at + N as u64;
-        Ok(Some(out))
+        self.reader.read_exact(out)?;
+        self.pos = at + n;
+        Ok(true)
     }
 
     /// The big-endian `u32` at `at`.
@@ -72,6 +84,9 @@ impl<R: Read + Seek> Bytes<R> {
 enum Container {
     Mp4(u64),
     Caf(u64),
+    Flac(u64),
+    Ogg(u64),
+    Wav(u64),
 }
 
 /// The container symphonia's probe picks, if it is one to check. The probe takes the first marker
@@ -85,7 +100,10 @@ fn first_container<R: Read + Seek>(b: &mut Bytes<R>) -> io::Result<Option<Contai
             // `ftyp` follows its atom's size.
             b"ftyp" => return Ok(Some(Container::Mp4(at.saturating_sub(4)))),
             b"caff" => return Ok(Some(Container::Caf(at))),
-            b"fLaC" | b"RIFF" | b"FORM" | b"OggS" | b"\x1A\x45\xDF\xA3" => return Ok(None),
+            b"fLaC" => return Ok(Some(Container::Flac(at))),
+            b"OggS" => return Ok(Some(Container::Ogg(at))),
+            b"RIFF" => return Ok(Some(Container::Wav(at))),
+            b"FORM" | b"\x1A\x45\xDF\xA3" => return Ok(None),
             [0xff, second, ..] if MPEG_MARKERS.contains(second) => return Ok(None),
             [b'I', b'D', b'3', _] => {
                 let Some(size) = b.read::<4>(at + 6)? else { return Ok(None) };
@@ -105,6 +123,9 @@ pub(crate) fn check_container<R: Read + Seek>(mut source: R, len: u64) -> Result
     match first_container(&mut b)? {
         Some(Container::Mp4(at)) => mp4::check(&mut b, at)?,
         Some(Container::Caf(at)) => caf::check(&mut b, at)?,
+        Some(Container::Flac(at)) => flac::check(&mut b, at)?,
+        Some(Container::Ogg(at)) => ogg::check(&mut b, at)?,
+        Some(Container::Wav(at)) => riff::check(&mut b, at)?,
         None => {}
     }
     drop(b);

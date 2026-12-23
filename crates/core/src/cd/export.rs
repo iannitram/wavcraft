@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{CD_RATE, CdError, CdLayout, CdTrack, Exported, SAMPLES_PER_FRAME};
-use crate::save::{SampleType, WavHeaderSpec, quantize, write_header};
+use crate::save::{SampleType, WavHeaderSpec, quantize, write_file_with, write_header};
 use crate::store::BLOCK_FRAMES;
 
 impl CdLayout {
@@ -18,7 +18,7 @@ impl CdLayout {
         let (wav_path, cue_path) = (dir.join(&wav_name), dir.join(format!("{name}.cue")));
         let total = self.total_frames();
         let timeline = self.timeline();
-        crate::atomic::write_atomic(&wav_path, |file| {
+        write_file_with(&wav_path, false, |file| {
             let mut out = BufWriter::with_capacity(1 << 20, &mut *file);
             // write_header writes RIFF and fmt only; the data chunk header is ours to write.
             let (data_len, _) = write_header(
@@ -46,7 +46,7 @@ impl CdLayout {
             Ok(())
         })
         .map_err(|e| CdError(e.to_string()))?;
-        crate::atomic::write_atomic(&cue_path, |file| file.write_all(cue.as_bytes())).map_err(|e| CdError(e.to_string()))?;
+        write_file_with(&cue_path, false, |file| file.write_all(cue.as_bytes())).map_err(|e| CdError(e.to_string()))?;
         log::info!(target: "wavcraft_core::cd", "exported a CD layout of {} tracks, {} CD frames, to {}", self.tracks.len(), total, wav_path.display());
         Ok(Exported { wav: wav_path, cue: cue_path, total_frames: total, warnings: self.warnings() })
     }

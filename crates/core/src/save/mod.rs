@@ -23,6 +23,8 @@
 //! describe the old audio (seek table, cue sheet, instrument) are left out. Ogg Vorbis and MP3
 //! are written from the samples alone (they are lossy: the sample type is ignored there).
 
+#[cfg(unix)]
+mod acl;
 mod api;
 mod chunks;
 mod estimate;
@@ -32,6 +34,7 @@ mod headers;
 mod mp3;
 mod pcm;
 mod tags;
+mod target;
 mod temp;
 mod vorbis;
 mod writer;
@@ -56,4 +59,5 @@ pub use self::formats::{
 };
 pub(crate) use self::headers::{W64_DATA, W64_FMT, W64_RIFF, W64_WAVE, WavHeaderSpec, write_header};
 pub use self::pcm::quantize;
+pub(crate) use self::temp::write_file_with;
 pub use self::temp::{LEFTOVER_AGE, remove_leftover_temps, temp_files, temp_path, write_file_atomic};
