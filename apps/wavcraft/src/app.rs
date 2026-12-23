@@ -6554,8 +6554,11 @@ impl WaveApp {
         } else if open && take.frames > 0 {
             self.open_when_free(take.path.clone(), ctx);
             if take.error.is_none() {
-                self.notice = Some(format!("Recorded {}", take.path.display()));
+                self.notice = Some(tr_args("record.recorded", &[&take.path.display().to_string()]));
             }
+        } else if take.frames > 0 {
+            // The window is closing: if the close is called off the take opens then.
+            self.quit.takes.push((take.path.clone(), take.error.is_none()));
         }
         Some(take)
     }

@@ -2,6 +2,8 @@
 //! as consent; the work runs on until every later prompt is passed. Files being written are
 //! waited for.
 
+use std::path::PathBuf;
+
 use egui::{Context, Event, Key, ViewportCommand, vec2};
 use wavcraft_core::i18n::{tr, tr_args};
 
@@ -23,6 +25,8 @@ pub(super) struct QuitState {
     consent: Vec<Token>,
     /// A close a prompt sent has not arrived yet.
     pub(super) resent: bool,
+    /// Takes for a new file that a close ended: each path, and whether it ended without error.
+    pub(super) takes: Vec<(PathBuf, bool)>,
     /// The parked document the unsaved prompt asks about without bringing it up.
     about: Option<u64>,
     /// The take under way is a timed one the user agreed to stop: it runs on as other work does.
@@ -108,6 +112,9 @@ mod consent_tests;
 #[cfg(test)]
 #[path = "quit_guard_names_tests.rs"]
 mod names_tests;
+#[cfg(test)]
+#[path = "quit_guard_take_tests.rs"]
+mod take_tests;
 #[cfg(test)]
 #[path = "quit_guard_tests.rs"]
 mod tests;

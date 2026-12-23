@@ -1,7 +1,8 @@
 //! A close under way, from the first request to the window going: when the consented work is
-//! stopped, what waits meanwhile.
+//! stopped, what waits meanwhile, and what happens when the user stays after all.
 
 use egui::Context;
+use wavcraft_core::i18n::tr_args;
 use wavcraft_core::record::RecFormat;
 
 use super::super::WaveApp;
@@ -12,7 +13,7 @@ impl WaveApp {
     /// The question, then the unsaved prompts. Run every frame.
     pub(in crate::app) fn quit_prompts(&mut self, ctx: &Context) {
         let closing = ctx.input(|i| i.viewport().close_requested()) && !self.allow_close;
-        self.quit_settle();
+        self.quit_settle(ctx, closing);
         if closing {
             self.quit.resent = false;
         }
@@ -27,18 +28,36 @@ impl WaveApp {
                 self.finish_recording(false, ctx);
             }
             self.drop_work();
+            self.quit.takes.clear();
         } else {
-            self.quit_settle();
+            self.quit_settle(ctx, false);
         }
     }
 
-    /// A close that is no longer under way was called off: the consent goes with it.
-    fn quit_settle(&mut self) {
+    /// A close that is no longer under way was called off: the consent goes with it, and a take
+    /// it ended opens as after Stop.
+    fn quit_settle(&mut self, ctx: &Context, closing: bool) {
         if self.allow_close || self.quit.asking || self.quit.resent || self.quit_prompt_up() {
             return;
         }
         self.quit.consent.clear();
         self.quit.keeps_take = false;
+        // Not under another prompt: it keeps to the file it asks about.
+        if closing || self.open_prompt || self.confirm_close {
+            return;
+        }
+        for (path, clean) in std::mem::take(&mut self.quit.takes) {
+            let shown = path.display().to_string();
+            // An open under way would be cancelled by this one, and a save is waited for.
+            if self.opening.is_some() || self.saving.is_some() {
+                self.open_queue.push_back(path);
+            } else {
+                self.open_when_free(path, ctx);
+            }
+            if clean {
+                self.notice = Some(tr_args("record.recorded", &[&shown]));
+            }
+        }
     }
 
     /// An unsaved prompt of a close is up, or its save is being written.
