@@ -14,6 +14,7 @@ use std::sync::{Arc, OnceLock};
 
 use wavcraft_core::record::{MonitorRing, RecFormat, Ring};
 
+pub(crate) use format::input_config;
 pub use format::{default_channels, first_format, monitor_frames};
 
 /// Why the input stopped delivering audio. The stream's error callback only stores it here

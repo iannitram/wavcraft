@@ -21,27 +21,49 @@ pub(super) fn choose(
         .map(|(_, c)| c.with_sample_rate(rate))
 }
 
-/// Pick a supported stream configuration on `device` for `want` and return the resulting
-/// validated [`RecFormat`]. When specific inputs are chosen (`want.inputs != 0`), the device must
-/// support them at `want.rate`; otherwise the device's default config is used as a fallback.
-pub(super) fn resolve(device: &cpal::Device, name: &str, want: RecFormat) -> Result<(cpal::SupportedStreamConfig, RecFormat), String> {
+/// The stream configuration for `want` among a device's `ranges`, else its `default` one. When
+/// specific inputs are chosen (`want.inputs != 0`), the device must support them at `want.rate`.
+pub(super) fn select(
+    ranges: &[SupportedStreamConfigRange],
+    default: impl FnOnce() -> Result<SupportedStreamConfig, String>,
+    name: &str,
+    want: RecFormat,
+) -> Result<SupportedStreamConfig, String> {
     let chosen = want.inputs != 0;
     let need = want.pick().needs_device_channels() as u16;
-    let ranges = || device.supported_input_configs().into_iter().flatten();
-    let wanted = choose(ranges(), |c| if chosen { c >= need } else { c == want.channels }, want.rate);
-    let supported = match wanted {
-        Some(c) => c,
-        None if chosen => return Err(format!("{name} has no {} Hz format with inputs up to {need}", want.rate)),
+    let ranges = || ranges.iter().copied();
+    match choose(ranges(), |c| if chosen { c >= need } else { c == want.channels }, want.rate) {
+        Some(c) => Ok(c),
+        None if chosen => Err(format!("{name} has no {} Hz format with inputs up to {need}", want.rate)),
         None => {
-            let default = device.default_input_config().map_err(|e| format!("the input device has no usable format: {e}"))?;
-            if USABLE.contains(&default.sample_format()) {
+            let default = default()?;
+            Ok(if USABLE.contains(&default.sample_format()) {
                 default
             } else {
                 choose(ranges(), |c| c == default.channels(), default.sample_rate()).unwrap_or(default)
-            }
+            })
         }
-    };
-    let fmt = if chosen {
+    }
+}
+
+/// [`select`] on `device`'s own listing.
+fn select_on(device: &cpal::Device, name: &str, want: RecFormat) -> Result<SupportedStreamConfig, String> {
+    let ranges: Vec<_> = device.supported_input_configs().into_iter().flatten().collect();
+    let default = || device.default_input_config().map_err(|e| format!("the input device has no usable format: {e}"));
+    select(&ranges, default, name, want)
+}
+
+/// The configuration the input monitor opens: the one a first take on `device` would use.
+pub(crate) fn input_config(device: &cpal::Device, name: &str) -> Result<SupportedStreamConfig, String> {
+    let channels = device.default_input_config().ok().map(|c| c.channels());
+    select_on(device, name, first_format(channels))
+}
+
+/// Pick a supported stream configuration on `device` for `want` (see [`select`]) and return the
+/// resulting validated [`RecFormat`].
+pub(super) fn resolve(device: &cpal::Device, name: &str, want: RecFormat) -> Result<(cpal::SupportedStreamConfig, RecFormat), String> {
+    let supported = select_on(device, name, want)?;
+    let fmt = if want.inputs != 0 {
         RecFormat { rate: supported.sample_rate(), ..want }.validate()?
     } else {
         RecFormat { rate: supported.sample_rate(), channels: supported.channels(), bits: want.bits, inputs: 0 }.validate()?

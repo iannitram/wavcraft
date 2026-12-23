@@ -1,7 +1,7 @@
-use cpal::{SampleFormat, SupportedBufferSize, SupportedStreamConfigRange};
+use cpal::{SampleFormat, SupportedBufferSize, SupportedStreamConfig, SupportedStreamConfigRange};
 
 use super::first_format;
-use super::format::choose;
+use super::format::{choose, select};
 
 #[test]
 fn the_first_take_has_the_mics_channel_count() {
@@ -43,4 +43,16 @@ fn the_best_usable_depth_wins_over_the_listed_order() {
     assert_eq!(picked(&[(2, I16), (2, I32), (2, F32)]), Some((2, F32)));
     assert_eq!(picked(&[(1, F32), (2, I16)]), Some((2, I16)), "the channel count still has to fit");
     assert_eq!(choose(listing(&[(2, F32)]), |_| true, 96_000).map(|c| c.sample_format()), None, "and the rate");
+}
+
+#[test]
+fn an_unusable_default_format_gives_way_to_one_that_opens() {
+    use SampleFormat::{I16, I24};
+    let open = |ranges: &[(u16, SampleFormat)], rate: u32| {
+        let default = || Ok(SupportedStreamConfig::new(2, rate, SupportedBufferSize::Unknown, I24));
+        let ranges: Vec<_> = listing(ranges).collect();
+        select(&ranges, default, "mic", first_format(Some(2))).map(|c| (c.sample_format(), c.sample_rate()))
+    };
+    assert_eq!(open(&[(2, I24), (2, I16)], 44_100), Ok((I16, 48_000)), "as a first take would");
+    assert_eq!(open(&[(1, I16)], 48_000), Ok((I24, 48_000)), "nothing fits: the default is left to fail by name");
 }
