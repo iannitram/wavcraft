@@ -60,8 +60,8 @@ use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit
 
 mod autosave_status;
 mod check_fix;
-mod record_start;
 mod open_guard;
+mod record_start;
 mod spectral;
 mod surface_tests;
 mod ui_driver;
