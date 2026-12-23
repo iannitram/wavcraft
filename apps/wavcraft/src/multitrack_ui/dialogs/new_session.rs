@@ -102,47 +102,56 @@ impl MtView {
             cancel = true;
         }
         if create {
-            let (name, rate, bits, five_one) = (d.name.trim().to_string(), d.rate, d.bits, d.five_one);
-            let folder = PathBuf::from(d.folder.trim());
-            let master = if five_one { ChannelFormat::Surround51 } else { ChannelFormat::Stereo };
-            let depth = bit_depth_from_bits(bits).unwrap_or_default();
-            // Audition makes the session file in the folder on OK; one already there is not overwritten.
-            let target = (!folder.as_os_str().is_empty()).then(|| folder.join(format!("{name}.{}", session_file::EXTENSION)));
-            if let Some(t) = target.as_ref().filter(|t| t.exists()) {
-                self.message = Some(format!("{} already exists; choose another name or folder", t.display()));
-                return;
-            }
-            self.message = match self.create_with_master(&name, rate, depth, master) {
-                Ok(()) => {
-                    self.dialog = None;
-                    self.last_new_format = (rate, bits, five_one);
-                    if let Some(mt) = &mut self.mt {
-                        for i in 1..=6 {
-                            let _ = mt.add_track(Some(&format!("Track {i}")), 2);
-                        }
-                        self.selected = mt.track_ids().first().copied();
-                    }
-                    // The default tracks are nothing to lose.
-                    self.mark_saved();
-                    match target {
-                        Some(t) => {
-                            self.last_new_folder = Some(folder.clone());
-                            let saved = std::fs::create_dir_all(&folder)
-                                .map_err(|e| format!("cannot make {}: {e}", folder.display()))
-                                .and_then(|()| self.mt.as_mut().map_or(Ok(()), |mt| mt.save_to(&t).map(|_| ()).map_err(|e| e.0)));
-                            if saved.is_ok() {
-                                self.mark_saved();
-                            }
-                            saved.err().map(|e| format!("the session is open but not saved: {e}"))
-                        }
-                        None => None,
-                    }
-                }
-                Err(e) => Some(e.to_string()),
-            };
+            self.confirm_new_session();
         } else if cancel {
             self.dialog = None;
             self.message = None;
         }
+    }
+
+    /// The dialog's OK: make the session it describes.
+    pub(in crate::multitrack_ui) fn confirm_new_session(&mut self) {
+        if self.defer_create() {
+            return;
+        }
+        let Some(d) = &self.dialog else { return };
+        let (name, rate, bits, five_one) = (d.name.trim().to_string(), d.rate, d.bits, d.five_one);
+        let folder = PathBuf::from(d.folder.trim());
+        let master = if five_one { ChannelFormat::Surround51 } else { ChannelFormat::Stereo };
+        let depth = bit_depth_from_bits(bits).unwrap_or_default();
+        // Audition makes the session file in the folder on OK; one already there is not overwritten.
+        let target = (!folder.as_os_str().is_empty()).then(|| folder.join(format!("{name}.{}", session_file::EXTENSION)));
+        if let Some(t) = target.as_ref().filter(|t| t.exists()) {
+            self.message = Some(format!("{} already exists; choose another name or folder", t.display()));
+            return;
+        }
+        self.message = match self.create_with_master(&name, rate, depth, master) {
+            Ok(()) => {
+                self.dialog = None;
+                self.last_new_format = (rate, bits, five_one);
+                if let Some(mt) = &mut self.mt {
+                    for i in 1..=6 {
+                        let _ = mt.add_track(Some(&format!("Track {i}")), 2);
+                    }
+                    self.selected = mt.track_ids().first().copied();
+                }
+                // The default tracks are nothing to lose.
+                self.mark_saved();
+                match target {
+                    Some(t) => {
+                        self.last_new_folder = Some(folder.clone());
+                        let saved = std::fs::create_dir_all(&folder)
+                            .map_err(|e| format!("cannot make {}: {e}", folder.display()))
+                            .and_then(|()| self.mt.as_mut().map_or(Ok(()), |mt| mt.save_to(&t).map(|_| ()).map_err(|e| e.0)));
+                        if saved.is_ok() {
+                            self.mark_saved();
+                        }
+                        saved.err().map(|e| format!("the session is open but not saved: {e}"))
+                    }
+                    None => None,
+                }
+            }
+            Err(e) => Some(e.to_string()),
+        };
     }
 }

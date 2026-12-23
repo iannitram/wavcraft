@@ -2,6 +2,8 @@
 
 use wavcraft_core::multitrack::soundcraft_model::{ClipId, TrackId};
 
+use super::super::session::SavedMark;
+
 /// The Multitrack Editor's tool: Move (V), Razor (R), Slip (Y), Time Selection (T), or Marquee.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum MtTool {
@@ -79,6 +81,8 @@ pub struct NewDialog {
     pub(in crate::multitrack_ui) five_one: bool,
     /// The name field takes the keyboard on the dialog's first frame.
     pub(in crate::multitrack_ui) focus_name: bool,
+    /// The session behind the dialog as it was when last asked about.
+    pub(in crate::multitrack_ui) opened_on: Option<Box<SavedMark>>,
 }
 
 /// The Clip Properties panel's fields while it is open (f119); tempo fields are text so a

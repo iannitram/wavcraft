@@ -32,7 +32,9 @@ impl WaveApp {
     /// Runs every frame, after the documents' close prompt: documents are asked about first.
     pub(super) fn session_prompt(&mut self, ctx: &Context) {
         let closing = ctx.input(|i| i.viewport().close_requested());
-        if closing && !self.allow_close && !self.any_unsaved() && self.mtv.has_unsaved_changes() {
+        // An answer holds for the one close request that follows it.
+        let answered = closing && std::mem::take(&mut self.mtv.close_answered);
+        if closing && !answered && !self.allow_close && !self.any_unsaved() && self.mtv.has_unsaved_changes() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.mtv.replacing = Some(Replace::Quit);
         }
@@ -87,7 +89,13 @@ impl WaveApp {
         }
         match next {
             Replace::Quit => {
-                self.allow_close = true;
+                // `allow_close` would skip the documents' prompt too: set it only when no document
+                // is unsaved, or about to become so. Else `close_prompt` looks again.
+                if !self.any_unsaved() && self.switch_blocked().is_none() && self.edit_lock().is_none() {
+                    self.allow_close = true;
+                } else {
+                    self.mtv.close_answered = true;
+                }
                 ctx.send_viewport_cmd(ViewportCommand::Close);
             }
             Replace::NewSession => self.mtv.open_dialog(),
@@ -96,5 +104,7 @@ impl WaveApp {
     }
 }
 
+#[cfg(test)]
+mod late_change_tests;
 #[cfg(test)]
 mod tests;

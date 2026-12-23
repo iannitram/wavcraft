@@ -24,6 +24,12 @@ impl MtView {
     /// Open the New Multitrack Session dialog (as Audition's: the name starts empty, OK waits for one,
     /// and the folder, rate, depth and mix start as last time).
     pub fn open_dialog(&mut self) {
+        let opened_on = self.current_mark();
+        // Already up (the prompt was answered over it): what was typed stays.
+        if let Some(d) = &mut self.dialog {
+            d.opened_on = opened_on;
+            return;
+        }
         let folder = self
             .last_new_folder
             .clone()
@@ -31,7 +37,7 @@ impl MtView {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default();
         let (rate, bits, five_one) = self.last_new_format;
-        self.dialog = Some(NewDialog { name: String::new(), folder, rate, bits, five_one, focus_name: true });
+        self.dialog = Some(NewDialog { name: String::new(), folder, rate, bits, five_one, focus_name: true, opened_on });
         self.message = None;
     }
 
