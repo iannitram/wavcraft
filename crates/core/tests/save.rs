@@ -10,10 +10,16 @@ use wavcraft_core::doc::{Channel, DocState, Piece, SourceFormat};
 use wavcraft_core::io::{OpenOptions, open};
 use wavcraft_core::store::{BLOCK_FRAMES, Store, StoreOptions};
 
+#[cfg(target_os = "linux")]
+#[path = "save/access_lists.rs"]
+mod access_lists;
 #[path = "save/aiff_and_flac.rs"]
 mod aiff_and_flac;
 #[path = "save/atomic_and_temps.rs"]
 mod atomic_and_temps;
+#[cfg(unix)]
+#[path = "save/links_and_modes.rs"]
+mod links_and_modes;
 #[path = "save/markers.rs"]
 mod markers;
 #[path = "save/rf64_and_options.rs"]

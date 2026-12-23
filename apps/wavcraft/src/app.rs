@@ -61,6 +61,7 @@ use wavcraft_core::view::{self, Band, LassoSelection, SpectralSelection, nav_hit
 mod autosave_status;
 mod check_fix;
 mod record_start;
+mod open_guard;
 mod spectral;
 use wavcraft_core::workspaces::{self, Snapshot, Workspaces};
 use wavcraft_core::{
@@ -3000,14 +3001,11 @@ impl WaveApp {
 
     /// [`open`](Self::open), or with `raw` the headerless import (File › Import › Raw Data).
     fn open_as(&mut self, path: PathBuf, raw: Option<RawSpec>, ctx: &egui::Context) {
+        if let Some(why) = self.open_blocked() {
+            self.error = Some(why);
+            return;
+        }
         if let Some(old) = self.opening.take() {
-            old.cancel.store(true, Ordering::Relaxed);
-        }
-        if let Some(r) = self.running.take() {
-            r.job.cancel();
-        }
-        // A file being inserted belongs to the document that is being replaced.
-        if let Some(old) = self.inserting.take() {
             old.cancel.store(true, Ordering::Relaxed);
         }
         let (tx, rx) = channel();
@@ -3079,6 +3077,10 @@ impl WaveApp {
 
     fn finish_opening(&mut self) {
         let Some(Opening { path, result: rx, fresh, started, .. }) = &self.opening else { return };
+        // The file waits in the channel while an effect's result still has to land.
+        if self.open_blocked().is_some() {
+            return;
+        }
         let fresh = *fresh;
         let took = started.elapsed();
         let result = match rx.try_recv() {
@@ -3314,6 +3316,10 @@ impl WaveApp {
         if paths.is_empty() {
             return;
         }
+        if let Some(why) = self.open_blocked_for(&paths) {
+            self.error = Some(why);
+            return;
+        }
         if self.unsaved() {
             self.open_prompt = true;
         }
@@ -3325,6 +3331,12 @@ impl WaveApp {
     fn answer_open_prompt(&mut self, answer: &str, ctx: &egui::Context) -> Result<(), String> {
         if !self.open_prompt {
             return Err("no open prompt is up".to_string());
+        }
+        // "Don't Save" closes the document, which would cancel an effect started under the prompt.
+        if answer != "cancel"
+            && let Some(why) = self.open_blocked()
+        {
+            return Err(why);
         }
         self.open_prompt = false;
         match answer {
@@ -3387,7 +3399,7 @@ impl WaveApp {
     /// Start the next queued file when none is opening; report the failures when none is left.
     /// Waits while the open prompt is up or a save is running (the file opens after it).
     fn pump_open_queue(&mut self, ctx: &egui::Context) {
-        if self.opening.is_some() || self.open_prompt || self.saving.is_some() {
+        if self.opening.is_some() || self.open_prompt || self.saving.is_some() || self.open_blocked().is_some() {
             return;
         }
         self.open_after_save = false;
@@ -3425,6 +3437,9 @@ impl WaveApp {
         if self.saving.is_some() {
             return Err("wait for the save to finish".to_string());
         }
+        if let Some(why) = self.open_blocked() {
+            return Err(why);
+        }
         let to = if to_new {
             AppendTo::New
         } else {
@@ -3455,6 +3470,9 @@ impl WaveApp {
     }
 
     fn finish_appending(&mut self, ctx: &egui::Context) {
+        if self.open_blocked().is_some() {
+            return;
+        }
         let Some(a) = &self.appending else { return };
         let result = match a.result.try_recv() {
             Ok(r) => Some(r),
@@ -4123,6 +4141,9 @@ impl WaveApp {
             self.save_recent();
             return Err(format!("{} is missing, so it was removed from Open Recent", path.display()));
         }
+        if let Some(why) = self.open_blocked_for(std::slice::from_ref(&path)) {
+            return Err(why);
+        }
         let ctx = self.ctx.clone();
         self.open(path.clone(), &ctx);
         Ok(path)
@@ -4162,6 +4183,9 @@ impl WaveApp {
     fn open_import(&mut self, k: usize) -> Result<(), String> {
         if k >= self.imports.len() {
             return Err(format!("no imported file {k}"));
+        }
+        if let Some(why) = self.open_blocked() {
+            return Err(why);
         }
         let imp = self.imports.remove(k);
         let ctx = self.ctx.clone();
@@ -4650,7 +4674,7 @@ impl WaveApp {
     /// history come back as they were at the last journal. Refused while another file has
     /// unsaved changes, or one is opening.
     fn recover_session(&mut self, index: usize, ctx: &egui::Context) -> Result<(), String> {
-        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() {
+        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() || self.open_blocked().is_some() {
             return Err("Wait for the current job to finish before recovering".to_string());
         }
         if self.unsaved() {
@@ -4691,7 +4715,7 @@ impl WaveApp {
         if self.rec.is_active() {
             return Err("Stop recording before recovering a take".to_string());
         }
-        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() {
+        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() || self.open_blocked().is_some() {
             return Err("Wait for the current job to finish before recovering".to_string());
         }
         if self.unsaved() {
@@ -6412,7 +6436,7 @@ impl WaveApp {
                 }
             }
         } else if open && take.frames > 0 {
-            self.open(take.path.clone(), ctx);
+            self.open_when_free(take.path.clone(), ctx);
             if take.error.is_none() {
                 self.notice = Some(format!("Recorded {}", take.path.display()));
             }
@@ -9313,7 +9337,7 @@ impl WaveApp {
         if self.clip_edit.is_some() {
             return Err("a clip source is already open: Return to session first".into());
         }
-        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() {
+        if self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() || self.open_blocked().is_some() {
             return Err("busy: wait for the open, edit or save to finish".into());
         }
         if self.doc.is_some() && (self.unsaved() || self.doc_path.as_os_str().is_empty()) {
@@ -9340,7 +9364,7 @@ impl WaveApp {
     /// Multitrack view is shown and the document that was open before comes back.
     fn return_to_session(&mut self, ctx: &egui::Context) -> Result<String, String> {
         let Some(edit) = self.clip_edit.take() else { return Err("no clip source is open: CLIP edit <track> <i> first".into()) };
-        let busy = self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some();
+        let busy = self.opening.is_some() || self.rebuilding.is_some() || self.saving.is_some() || self.open_blocked().is_some();
         let ready = !busy && self.doc.is_some() && self.doc_path == edit.path;
         if !ready {
             let why = if busy {
@@ -11240,10 +11264,13 @@ impl WaveApp {
                 Err(_) => "ERR HOLD_BUSY <ms>".to_string(),
             },
             "OPEN" => match wavcraft_automation::Request::parse(line) {
-                Ok(wavcraft_automation::Request::Open(path)) => {
-                    self.open(path, ctx);
-                    "OK".to_string()
-                }
+                Ok(wavcraft_automation::Request::Open(path)) => match self.open_blocked_for(std::slice::from_ref(&path)) {
+                    Some(why) => format!("ERR {why}"),
+                    None => {
+                        self.open(path, ctx);
+                        "OK".to_string()
+                    }
+                },
                 Err(e) => format!("ERR {e}"),
                 _ => "ERR OPEN <path>".to_string(),
             },
@@ -11252,6 +11279,9 @@ impl WaveApp {
             "OPEN_PICK" if !rest.trim().is_empty() => {
                 let paths = split_paths(rest);
                 let n = paths.len();
+                if let Some(why) = self.open_blocked_for(&paths) {
+                    return format!("ERR {why}");
+                }
                 self.request_open(paths);
                 format!("OK queued={n} prompt={}", u8::from(self.open_prompt))
             }
@@ -11262,10 +11292,13 @@ impl WaveApp {
             },
             // IMPORT_RAW <path> rate=<hz> ch=<n> fmt=<s16le|s24be|f32le|u8|...> [offset=<bytes>]
             "IMPORT_RAW" => match parse_import_raw(rest) {
-                Ok((path, spec)) => {
-                    self.open_as(path, Some(spec), ctx);
-                    "OK".to_string()
-                }
+                Ok((path, spec)) => match self.open_blocked() {
+                    Some(why) => format!("ERR {why}"),
+                    None => {
+                        self.open_as(path, Some(spec), ctx);
+                        "OK".to_string()
+                    }
+                },
                 Err(e) => format!("ERR {e}"),
             },
             // Insert › Audio from File at the cursor (or over the selection); poll STATE until busy=0.
@@ -11357,6 +11390,9 @@ impl WaveApp {
             "OPEN_MANY" if !rest.trim().is_empty() => {
                 let paths = split_paths(rest);
                 let n = paths.len();
+                if let Some(why) = self.open_blocked_for(&paths) {
+                    return format!("ERR {why}");
+                }
                 self.open_many(paths);
                 format!("OK queued={n}")
             }
