@@ -15,7 +15,6 @@ impl Drop for Scratch {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_clip_source_is_private_and_ignores_a_planted_link() {
     use std::os::unix::fs::{PermissionsExt, symlink};
