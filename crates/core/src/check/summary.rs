@@ -6,6 +6,7 @@
 
 use super::Report;
 use crate::loudness::Loudness;
+use crate::match_loudness::Target;
 use crate::mp3_options::Mp3Options;
 
 /// Integrated loudness target for stereo and wider, LUFS.
@@ -47,6 +48,15 @@ impl Summary {
             format!("Findings left: {findings_left}"),
         ];
         Self { integrated_lufs: loudness.integrated_lufs, target_lufs, true_peak_dbtp: loudness.true_peak_dbtp, findings_left, lines }
+    }
+
+    /// Whether the episode can go out: no finding left, the integrated loudness within Match
+    /// Loudness's tolerance of the target, and the true peak at or under its ceiling.
+    pub fn ready(&self) -> bool {
+        let limits = Target::PODCAST;
+        self.findings_left == 0
+            && (self.integrated_lufs - self.target_lufs).abs() <= limits.tolerance_lu
+            && self.true_peak_dbtp <= limits.max_true_peak_dbtp
     }
 
     /// Appends the Save As MP3 settings line for `options` and the document's `channels` count (K5.4).
@@ -110,6 +120,21 @@ mod tests {
         );
         assert_eq!(summary.findings_left, 2);
         assert_eq!(summary.target_lufs, -16.0);
+    }
+
+    #[test]
+    fn ready_needs_no_findings_the_loudness_on_target_and_the_peak_under_the_ceiling() {
+        let clean = Report { findings: vec![], truncated: false };
+        let ready = |lufs, peak, channels, report: &Report| Summary::new(&loudness(lufs, peak), channels, report).ready();
+        assert!(ready(-16.0, -1.0, 2, &clean));
+        assert!(ready(-16.5, -3.0, 2, &clean), "the tolerance's edge passes");
+        assert!(ready(-19.4, -3.0, 1, &clean), "mono is judged against its own target");
+        assert!(!ready(-13.0, -3.0, 2, &clean), "too loud");
+        assert!(!ready(-16.6, -3.0, 2, &clean), "too quiet");
+        assert!(!ready(-16.0, -0.9, 2, &clean), "peak over the ceiling");
+        assert!(!ready(f64::NEG_INFINITY, f64::NEG_INFINITY, 2, &clean), "silence");
+        let one = Report { findings: vec![finding()], truncated: false };
+        assert!(!ready(-16.0, -3.0, 2, &one), "a finding left");
     }
 
     #[test]

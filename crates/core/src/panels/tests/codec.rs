@@ -63,7 +63,7 @@ fn the_report_names_zones_tabs_and_the_maximised_panel() {
     let (mut l, mut set) = (Layout::default(), all());
     assert_eq!(
         l.report(&set),
-        "zone.left=tools,files,markers zone.right=rack,history,playlist,match,findings,transcript zone.bottom=selection,freq,properties,transport,time,zoom zone.center=editor,waveform,spectral size.left=220 size.right=240 size.bottom=180 front.left=tools front.right=rack front.bottom=selection maximized=- floating=-"
+        "zone.left=tools,files,markers zone.right=rack,history,playlist,match,findings,transcript zone.bottom=selection,freq,properties,transport,time,zoom zone.center=editor,waveform,spectral size.left=220 size.right=240 size.bottom=180 front.left=files front.right=rack front.bottom=selection maximized=- floating=-"
     );
     l.apply_command(&mut set, "move selection left").unwrap();
     l.apply_command(&mut set, "maximize selection").unwrap();
