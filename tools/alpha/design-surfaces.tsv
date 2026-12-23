@@ -12,7 +12,7 @@ panel.transport	Transport panel, docked	panel:transport	PANEL activate transport
 panel.time	Time panel, docked	panel:time	PANEL activate time	?PANELS=>time=1	-
 panel.zoom	Zoom panel, docked	panel:zoom	PANEL activate zoom	?PANELS=>zoom=1	-
 panel.tools	Tools panel, docked	panel:tools	PANEL activate tools	?PANELS=>tools=1	panel.editor
-panel.files	Files panel, docked	panel:files	PANEL activate files	?PANELS=>files=1	-
+panel.files	Files panel, docked	panel:files	PANEL activate files	?PANELS=>files=1	panel.editor
 panel.markers	Markers panel, docked	panel:markers	ACTION marker.add ; PANEL activate markers	?PANELS=>markers=1	-
 panel.match	Match Loudness panel, docked	panel:match	PANEL activate match	?PANELS=>match=1	-
 panel.findings	Episode Check panel, docked	panel:findings	PANEL activate findings	?PANELS=>findings=1	-
@@ -92,7 +92,7 @@ context.panel_button	A panel's menu button	menu:≡	UI click ≡	Close Panel	-
 context.history_button	History panel's menu button	-	ACTION effect.reverse ; UI click History ; UI click ≡	Close Panel	-
 context.files_row	Right-click menu of a file in the Files panel	context:files_row	UI click Files ; UI rclick test.wav	#1 Open…	-
 context.status	Status bar field menu	context:status	UI rclick_at 1100 1188	Show in the status bar	-
-context.zoom_preset	Right-click menu of a Zoom panel preset	context:zoom_preset	PANEL close rack ; UI click Zoom ; UI rclick 4	Set from current view	-
+context.zoom_preset	Right-click menu of a Zoom panel preset	context:zoom_preset	PANEL close rack ; UI click Zoom ; UI rclick 30 s	Set from current view	-
 menu.columns.files	Files panel Columns menu	menu:Columns	DIVIDER drag left 250 0 ; UI click Files ; UI click Columns	Title	-
 menu.columns.markers	Markers panel Columns menu	-	UI click Markers ; UI click Columns	description	-
 menu.rack.load	Effects Rack: Load rack menu	menu:Load rack	PRESET save rack Demo ; UI click Load rack	#0 Demo	-
@@ -100,6 +100,7 @@ menu.rack.delete	Effects Rack: Delete rack menu	menu:Delete rack	PRESET save rac
 menu.rack.slot	Effects Rack: a slot's menu	menu:...	RACK set 1 gain ; UI click ...	Save preset	-
 menu.rack.picker	Effects Rack: slot effect picker	-	UI click #0 (empty)	DeEsser	-
 menu.window.delete_workspace	Window > Workspace > Delete Workspace	menu:Delete Workspace	WORKSPACE save Demo ; WORKSPACE switch Default ; UI click #0 Window ; UI hover Workspace ; UI hover Delete Workspace	Demo	-
+dialog.delete_saved	Delete a saved rack or workspace, the question	window:Delete	PRESET save rack Demo ; UI click Delete rack ; UI click #0 Demo	Cancel	-
 dialog.preferences.general	Preferences, General page	pref:General|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click General…	Cancel	-
 dialog.preferences.appearance	Preferences, Appearance page	pref:Appearance|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Appearance…	Cancel	-
 dialog.preferences.audio_channel_mapping	Preferences, Audio Channel Mapping page	pref:Audio Channel Mapping|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Audio Channel Mapping…	Cancel	-

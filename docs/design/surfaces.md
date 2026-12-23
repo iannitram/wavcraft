@@ -139,6 +139,7 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `menu.rack.slot` | Effects Rack: a slot's menu (W) |
 | `menu.rack.picker` | Effects Rack: slot effect picker (W) |
 | `menu.window.delete_workspace` | Window > Workspace > Delete Workspace |
+| `dialog.delete_saved` | Delete a saved rack or workspace, the question |
 
 ## Right-click and button menus
 

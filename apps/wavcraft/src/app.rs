@@ -1,6 +1,10 @@
 //! The window: menu, the editor (time ruler, waveform, spectral display) and the status bar.
 
 use crate::check_panel::CheckRun;
+use crate::confirm_delete::{Doomed, confirm_delete};
+use crate::empty_run::empty_run;
+use crate::float_size::float_size;
+use crate::meta_labels;
 use crate::theme;
 use crate::transcript_panel::{Finder, FinderAction};
 use crate::transcript_run::TranscriptRun;
@@ -761,6 +765,8 @@ pub struct WaveApp {
     workspaces: Workspaces,
     /// The name being typed in Window › Workspace › Save as New Workspace.
     workspace_name: String,
+    /// The saved rack or workspace a Delete command is asking about.
+    pending_delete: Option<Doomed>,
     /// Window › Frequency Analysis.
     freq: FreqPanel,
     spectrum: Option<SpectrumCache>,
@@ -1258,6 +1264,7 @@ impl WaveApp {
             }),
             workspaces: Workspaces::new(settings_path.as_deref().and_then(|p| p.parent()).map(|d| d.join("workspaces")), &settings.workspace),
             workspace_name: String::new(),
+            pending_delete: None,
             freq: FreqPanel::default(),
             spectrum: None,
             freq_drag: None,
@@ -4266,7 +4273,10 @@ impl WaveApp {
         let (mut go, mut open, mut close, mut reveal, mut import, mut unlist) = (None, false, false, false, false, None);
         let mut insert_mt: Option<PathBuf> = None;
         let columns = self.files.columns.clone();
-        egui::ScrollArea::both().max_height((ui.available_height() - 40.0).max(60.0)).show(ui, |ui| {
+        // Room for the button row under the table, which wraps to two rows in a narrow dock.
+        let buttons = 2.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y);
+        let table_height = (ui.available_height() - buttons - ui.spacing().item_spacing.y).max(3.0 * ui.spacing().interact_size.y);
+        egui::ScrollArea::both().max_height(table_height).show(ui, |ui| {
             egui::Grid::new("files_grid").striped(true).show(ui, |ui| {
                 ui.label("");
                 for &col in &columns {
@@ -4314,9 +4324,20 @@ impl WaveApp {
                     for &col in &columns {
                         // An imported row is dimmed: it is listed, not open.
                         let text = egui::RichText::new(r.cell(col));
-                        let resp = ui
-                            .add(egui::Button::selectable(on, if r.imported { text.weak() } else { text }).sense(Sense::click_and_drag()))
-                            .on_hover_text("Click to open; drag onto Multitrack to place as clip");
+                        let cell = egui::Button::selectable(on, if r.imported { text.weak() } else { text }).sense(Sense::click_and_drag());
+                        let tip = "Click to open; drag onto Multitrack to place as clip";
+                        let resp = if col == files::Col::Name {
+                            // A long name is cut with an ellipsis; the hover has all of it, with its folder.
+                            let full = if r.path.is_empty() { &r.name } else { &r.path };
+                            ui.scope(|ui| {
+                                ui.set_max_width(theme::metrics().text_field_standard_width);
+                                ui.add(cell.truncate())
+                            })
+                            .inner
+                            .on_hover_text(format!("{full}\n{tip}"))
+                        } else {
+                            ui.add(cell).on_hover_text(tip)
+                        };
                         if resp.drag_started() {
                             self.drag_file = Some(FileDrag {
                                 name: r.name.clone(),
@@ -4378,7 +4399,7 @@ impl WaveApp {
                 import = true;
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             open |= ui.button("Open…").clicked();
             import |= ui.button("Import…").on_hover_text("Add files to this list without opening them").clicked();
             close |= ui.add_enabled(!busy && self.editor.is_some(), egui::Button::new("Close")).clicked();
@@ -4967,14 +4988,21 @@ impl WaveApp {
             "files" => self.files_panel(ui),
             "findings" => {
                 self.ab_toggle(ui);
+                let enabled =
+                    self.editor.as_ref().is_some_and(|e| e.enabled(ActionId::EpisodeCheck, &self.selection_range())) && self.saving.is_none();
+                let run = actions::action(ActionId::EpisodeCheck).menu;
+                let line = "Run Episode Check to see findings.";
                 let Some(doc) = self.doc.as_ref() else {
-                    ui.label("Run Episode Check to see findings.");
+                    empty_run(ui, false, enabled, line, run);
                     return;
                 };
                 let current = self.editor.as_ref().map(|e| e.history.current().clone());
                 let fresh = current.as_ref().and_then(|c| self.check_run.summary_loudness(c, ui.ctx()));
                 let Some(checked) = self.check_run.checked() else {
-                    ui.label("Run Episode Check to see findings.");
+                    if empty_run(ui, true, enabled, line, run) {
+                        let r = self.run_action(ActionId::EpisodeCheck, ui.ctx()).map(|_| ());
+                        self.report(r);
+                    }
                     return;
                 };
                 let rows = wavcraft_core::check::list::rows(&checked.report, doc.sample_rate());
@@ -5005,7 +5033,14 @@ impl WaveApp {
             "transcript" => {
                 let transcript = self.editor.as_ref().and_then(|e| e.history.current().transcript()).cloned();
                 let Some(transcript) = transcript else {
-                    ui.label("Run Transcribe to see the transcript.");
+                    let has_file = self.editor.is_some();
+                    let enabled =
+                        self.editor.as_ref().is_some_and(|e| e.enabled(ActionId::TranscriptRun, &self.selection_range())) && self.saving.is_none();
+                    let line = "Run Transcribe to see the transcript.";
+                    if empty_run(ui, has_file, enabled, line, &menus::bar::TRANSCRIBE.label()) {
+                        let r = self.run_action(ActionId::TranscriptRun, ui.ctx()).map(|_| ());
+                        self.report(r);
+                    }
                     return;
                 };
                 // L5.5: the search box, opened by Ctrl+F, holding the query; typing in it starts a
@@ -5022,16 +5057,9 @@ impl WaveApp {
                 }
                 let matched = self.transcript_matched();
                 let current = self.transcript_current;
-                let mut finder_action = None;
-                let (clicked, drag) = egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let outcome = crate::transcript_panel::show_with_matches(ui, &transcript.words, current, &matched);
-                        let rows = crate::transcript_panel::finder_rows(&transcript);
-                        finder_action = crate::transcript_panel::show_finder(ui, &rows, &mut self.finder);
-                        outcome
-                    })
-                    .inner;
+                let rows = crate::transcript_panel::finder_rows(&transcript);
+                let ((clicked, drag), finder_action) =
+                    crate::transcript_panel::words_and_finder(ui, &transcript.words, current, &matched, &rows, &mut self.finder);
                 if let Some(index) = clicked {
                     let _ = self.control_request(&format!("TRANSCRIPT click {index}"), ui.ctx());
                 }
@@ -5538,8 +5566,8 @@ impl WaveApp {
                 (WorkbenchLeftBottom::Rack, "Effects Rack"),
                 (WorkbenchLeftBottom::Markers, "Markers"),
                 (WorkbenchLeftBottom::Properties, "Properties"),
-                (WorkbenchLeftBottom::Match, "Match"),
-                (WorkbenchLeftBottom::Findings, "Check"),
+                (WorkbenchLeftBottom::Match, "Match Loudness"),
+                (WorkbenchLeftBottom::Findings, "Episode Check"),
             ] {
                 if workbench_tab(ui, self.workbench_left_bottom == tab, label).clicked() {
                     self.workbench_left_bottom = tab;
@@ -5653,12 +5681,8 @@ impl WaveApp {
                     }
                 });
                 let rec = self.rec.is_active();
-                if workbench_record_button(ui, rec, "Record (Shift+Space)").clicked() {
-                    if rec {
-                        self.finish_recording(true, ui.ctx());
-                    } else {
-                        let _ = self.quick_record();
-                    }
+                if workbench_record_button(ui, rec, &tr("transport.record_hint")).clicked() {
+                    self.record_now(ui.ctx());
                 }
                 ui.add_enabled_ui(enabled, |ui| {
                     if workbench_toggle(ui, t.looping, "Loop", "Toggle Loop (Ctrl+L)").clicked() {
@@ -5831,7 +5855,11 @@ impl WaveApp {
                         }
                     });
                     ui.separator();
-                    self.panel_body(&f.id, ui);
+                    // A body taller than its window scrolls, so no control is out of reach.
+                    egui::ScrollArea::vertical()
+                        .id_salt(("float-body", f.id.as_str()))
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.panel_body(&f.id, ui));
                 };
                 if class == egui::ViewportClass::EmbeddedWindow {
                     kind = "embedded";
@@ -5927,7 +5955,7 @@ impl WaveApp {
             }
             for name in others {
                 if ui.button(&name).clicked() {
-                    result = self.workspace_command(&format!("delete {name}"));
+                    self.pending_delete = Some(Doomed::Workspace(name));
                     done = true;
                     ui.close();
                 }
@@ -5941,6 +5969,29 @@ impl WaveApp {
         }
     }
 
+    /// Ask before the saved rack or workspace last named by a Delete command goes. It is drawn
+    /// from the window, so the question stays in sight whichever panel is shown.
+    fn delete_prompt(&mut self, ctx: &egui::Context) {
+        if let Some(name) = self.rack.delete_asked.take() {
+            self.pending_delete = Some(Doomed::Rack(name));
+        }
+        let (body, name) = match &self.pending_delete {
+            Some(Doomed::Rack(name)) => ("dialog.delete_rack.body", name),
+            Some(Doomed::Workspace(name)) => ("dialog.delete_workspace.body", name),
+            None => return,
+        };
+        let Some(delete) = confirm_delete(ctx, body, name) else { return };
+        match self.pending_delete.take().filter(|_| delete) {
+            Some(Doomed::Rack(name)) => self.rack.delete_rack(&name),
+            Some(Doomed::Workspace(name)) => {
+                if let Err(e) = self.workspace_command(&format!("delete {name}")) {
+                    self.error = Some(e);
+                }
+            }
+            None => {}
+        }
+    }
+
     /// Float a panel, or with `group` every tab of its zone, near the top left of the main window.
     fn float_panel(&mut self, ctx: &egui::Context, id: &str, group: bool) {
         let origin = ctx.input(|i| i.viewport().outer_rect).map_or([120.0, 120.0], |r| [r.min.x + 80.0, r.min.y + 100.0]);
@@ -5948,9 +5999,11 @@ impl WaveApp {
             (true, Some(z)) => self.layout.visible(z, &self.panels).into_iter().map(String::from).collect(),
             _ => vec![id.to_string()],
         };
+        let screen = self.window_size(ctx).1;
         for (n, id) in ids.iter().enumerate() {
             let off = n as f32 * 28.0;
-            self.layout.float(id, Some(([origin[0] + off, origin[1] + off], [320.0, 260.0]))).ok();
+            let size = float_size(id, panel_body_width(id), screen);
+            self.layout.float(id, Some(([origin[0] + off, origin[1] + off], size))).ok();
         }
         self.save_panels();
     }
@@ -6486,6 +6539,16 @@ impl WaveApp {
         Some(take)
     }
 
+    /// Shift+Space and the Record buttons: stop the take, cancel a timed one, or record at once.
+    fn record_now(&mut self, ctx: &egui::Context) {
+        if self.rec.is_active() {
+            self.finish_recording(true, ctx);
+        } else if !self.rec.disarm() {
+            let r = self.quick_record().map(|_| ());
+            self.report(r);
+        }
+    }
+
     /// Record now with the last format used (the default the first time): no dialog (C031).
     fn quick_record(&mut self) -> Result<PathBuf, String> {
         let fmt = self.rec.start_format(self.rec.device_channels());
@@ -6974,20 +7037,30 @@ impl WaveApp {
         // Rewind / Fast Forward: (direction held down, direction clicked).
         let mut held: Option<i8> = None;
         let mut stepped: Option<i8> = None;
+        // Record is live with no file open, so each other button is enabled on its own.
+        let mac = cfg!(target_os = "macos");
+        let marker_tip = |text: &str, id: ActionId| {
+            let keys = self.keymap.menu_text(Command::Action(id), mac);
+            if keys.is_empty() { text.to_string() } else { format!("{text} ({keys})") }
+        };
+        let previous_tip = marker_tip("Playhead to the previous marker", ActionId::MarkerPrev);
+        let next_tip = marker_tip("Playhead to the next marker", ActionId::MarkerNext);
+        let recording = self.rec.is_active();
+        let mut record = false;
         ui.horizontal_wrapped(|ui| {
-            ui.add_enabled_ui(enabled, |ui| {
+            {
                 let mut button = |ui: &mut egui::Ui, label: &str, tip: &str, id: ActionId, on: bool| {
-                    if ui.add(egui::Button::new(label).selected(on)).on_hover_text(tip).clicked() {
+                    if ui.add_enabled(enabled, egui::Button::new(label).selected(on)).on_hover_text(tip).clicked() {
                         chosen = Some(id);
                     }
                 };
                 button(ui, "|◀ Start", "Go to start (Home)", ActionId::CursorToStart, false);
-                button(ui, "◀ Marker", "Playhead to the previous marker", ActionId::MarkerPrev, false);
+                button(ui, "◀ Marker", &previous_tip, ActionId::MarkerPrev, false);
                 for (label, tip, dir) in [
                     ("◀◀", "Rewind: click to step back a second, hold to shuttle backward (J plays backward)", -1i8),
                     ("▶▶", "Fast Forward: click to step on a second, hold to shuttle forward (L plays forward)", 1),
                 ] {
-                    let r = ui.add(egui::Button::new(label)).on_hover_text(tip);
+                    let r = ui.add_enabled(enabled, egui::Button::new(label)).on_hover_text(tip);
                     if r.is_pointer_button_down_on() {
                         held = Some(dir);
                     }
@@ -6998,7 +7071,8 @@ impl WaveApp {
                 button(ui, "▶ Play", "Play (Space)", ActionId::Play, t.mode == Mode::Playing);
                 button(ui, "❚❚ Pause", "Pause; again to resume", ActionId::Pause, t.mode == Mode::Paused);
                 button(ui, "■ Stop", "Stop", ActionId::Stop, false);
-                button(ui, "Marker ▶", "Playhead to the next marker", ActionId::MarkerNext, false);
+                record = ui.add(egui::Button::new(tr("transport.record")).selected(recording)).on_hover_text(tr("transport.record_hint")).clicked();
+                button(ui, "Marker ▶", &next_tip, ActionId::MarkerNext, false);
                 button(ui, "End ▶|", "Go to end (End)", ActionId::CursorToEnd, false);
                 ui.separator();
                 button(ui, "Loop", "Repeat the selection, or the view with nothing selected", ActionId::ToggleLoop, t.looping);
@@ -7037,7 +7111,7 @@ impl WaveApp {
                     if auto_scroll == settings::AutoScroll::Centred { ActionId::FollowPage } else { ActionId::FollowCenter },
                     false,
                 );
-            });
+            }
             let live = self.playhead_live();
             let frame = if live { self.player.position() } else { self.head_scrub.pos.unwrap_or(self.selection.start()) };
             ui.separator();
@@ -7046,6 +7120,9 @@ impl WaveApp {
             let speed = if self.player.is_playing() { self.player.speed() } else { 0.0 };
             ui.monospace(format!("Speed {}", transport::speed_label(speed))).on_hover_text("Playback speed; L, J and K shuttle");
         });
+        if record {
+            self.record_now(ui.ctx());
+        }
         let now = ui.input(|i| i.time);
         match held {
             Some(dir) => {
@@ -8730,9 +8807,10 @@ impl WaveApp {
             }
         });
         ui.collapsing("Fields shown", |ui| {
+            let rows = wavcraft_core::meta_view::rows(&src.meta);
             for key in &all_keys {
                 let mut on = self.meta_sets.is_shown(key);
-                if ui.checkbox(&mut on, key.replace('_', " ")).changed() {
+                if ui.checkbox(&mut on, meta_labels::label(&rows, key)).changed() {
                     let mut now: Vec<String> = all_keys.iter().filter(|k| self.meta_sets.is_shown(k)).cloned().collect();
                     now.retain(|k| k != key);
                     if on {
@@ -8762,16 +8840,23 @@ impl WaveApp {
                 })
                 .collect()
         };
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        // Apply keeps its own row under the scrolling fields, so it is always in sight.
+        let changed = keys.iter().zip(self.meta_draft.iter()).any(|(f, draft)| *draft != src.meta.get(f).unwrap_or_default());
+        let apply_row = 2.0 * (ui.spacing().interact_size.y + ui.spacing().item_spacing.y);
+        let fields_height = (ui.available_height() - apply_row).max(ui.spacing().interact_size.y);
+        let rows = wavcraft_core::meta_view::rows(&src.meta);
+        egui::ScrollArea::vertical().max_height(fields_height).show(ui, |ui| {
+            let mut heading = String::new();
             for ((field, text), show) in keys.iter().zip(self.meta_draft.iter_mut()).zip(visible.iter()) {
                 if !*show {
                     continue;
                 }
-                match (field.strip_prefix("chname."), wavcraft_core::xmp::FIELDS.iter().find(|f| f.name == field.as_str())) {
-                    (Some(n), _) => ui.label(format!("channel {n} name")),
-                    (None, Some(x)) => ui.label(x.label),
-                    (None, None) => ui.label(field.replace('_', " ")),
-                };
+                let group = meta_labels::group(field);
+                if group != heading {
+                    ui.strong(&group);
+                    heading = group;
+                }
+                ui.label(meta_labels::label(&rows, field));
                 if *field == "coding_history" {
                     ui.add(egui::TextEdit::multiline(text).desired_rows(3).desired_width(f32::INFINITY));
                 } else {
@@ -8800,8 +8885,13 @@ impl WaveApp {
                     ui.label(format!("{} = {}", r.label, r.value));
                 }
             }
-            ui.add_space(theme::metrics().space_6);
-            apply = ui.button("Apply").clicked();
+        });
+        ui.separator();
+        ui.horizontal(|ui| {
+            apply = ui.add_enabled(changed, egui::Button::new("Apply")).clicked();
+            if changed {
+                ui.weak(tr("metadata.not_applied"));
+            }
         });
         if apply {
             let changes: Vec<(String, String)> = keys.iter().cloned().zip(self.meta_draft.iter().cloned()).collect();
@@ -9278,7 +9368,12 @@ impl WaveApp {
             ui.label("No file open.");
             return;
         };
+        self.markers_ui.add_keys = self.keymap.menu_text(Command::Action(ActionId::MarkerAdd), cfg!(target_os = "macos"));
         let out = self.markers_ui.panel(ui, editor, &mut self.settings);
+        if out.add {
+            let r = self.run_action(ActionId::MarkerAdd, ui.ctx()).map(|_| ());
+            self.report(r);
+        }
         if let Some(span) = out.select {
             self.go_to_marker_span(span);
         }
@@ -9313,12 +9408,15 @@ impl WaveApp {
         let rows = self.doc.as_ref().map(Document::properties);
         match &rows {
             Some(rows) => {
-                egui::Grid::new("properties").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
-                    for (label, value) in rows {
-                        ui.label(*label);
-                        ui.add(egui::Label::new(value).wrap().selectable(true));
-                        ui.end_row();
-                    }
+                // The rows scroll, so a long path never pushes the dock's tabs out of the window.
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    egui::Grid::new("properties").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                        for (label, value) in rows {
+                            ui.label(*label);
+                            ui.add(egui::Label::new(value).wrap().selectable(true));
+                            ui.end_row();
+                        }
+                    });
                 });
             }
             None => {
@@ -14528,31 +14626,32 @@ impl WaveApp {
     /// The Zoom panel's buttons and Zoom to Time slots.
     fn zoom_panel(&mut self, ui: &mut egui::Ui) {
         let open = self.doc.is_some();
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let buttons = [
-                (ActionId::ZoomIn, "Zoom In", "Zoom in on time (=)"),
-                (ActionId::ZoomOut, "Zoom Out", "Zoom out on time (-)"),
-                (ActionId::ZoomToSelection, "Selection", "Zoom to the selection (Shift+S)"),
-                (ActionId::ZoomInAtIn, "In @ In", "Zoom in, keeping the selection start where it is"),
-                (ActionId::ZoomInAtOut, "In @ Out", "Zoom in, keeping the selection end where it is"),
-                (ActionId::ZoomOutFull, "Full", "Zoom out to the whole file"),
-                (ActionId::ZoomAmpIn, "Amp +", "Zoom in vertically (Alt+=, Alt+wheel)"),
-                (ActionId::ZoomAmpOut, "Amp -", "Zoom out vertically (Alt+-, Alt+wheel)"),
+                (ActionId::ZoomIn, "Zoom in on time (=)"),
+                (ActionId::ZoomOut, "Zoom out on time (-)"),
+                (ActionId::ZoomToSelection, "Zoom to the selection (Shift+S)"),
+                (ActionId::ZoomInAtIn, "Zoom in, keeping the selection start where it is"),
+                (ActionId::ZoomInAtOut, "Zoom in, keeping the selection end where it is"),
+                (ActionId::ZoomOutFull, "Zoom out to the whole file"),
+                (ActionId::ZoomAmpIn, "Zoom in vertically (Alt+=, Alt+wheel)"),
+                (ActionId::ZoomAmpOut, "Zoom out vertically (Alt+-, Alt+wheel)"),
             ];
-            for (id, text, tip) in buttons {
+            for (id, tip) in buttons {
                 let usable = open && (id != ActionId::ZoomToSelection || !self.selection.is_empty());
-                if ui.add_enabled(usable, egui::Button::new(text)).on_hover_text(tip).clicked() {
+                // The View menu's names.
+                if ui.add_enabled(usable, egui::Button::new(actions::action(id).menu)).on_hover_text(tip).clicked() {
                     let _ = self.run_action(id, ui.ctx());
                 }
             }
         });
         // Zoom to Time slots (click: recall; right-click: store the current view).
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Zoom to Time:");
             for (slot, id) in actions::ZOOM_PRESET_ACTIONS.into_iter().enumerate() {
                 let secs = self.settings.zoom_presets.0[slot];
                 let tip = format!("Show {} across the window. Right-click: store the current view in this slot.", slot_text(secs));
-                let resp = ui.add_enabled(open, egui::Button::new((slot + 1).to_string())).on_hover_text(tip);
+                let resp = ui.add_enabled(open, egui::Button::new(slot_text(secs))).on_hover_text(tip);
                 if resp.clicked() {
                     let _ = self.run_action(id, ui.ctx());
                 }
@@ -15973,13 +16072,7 @@ impl eframe::App for WaveApp {
         let typing = ctx.egui_wants_keyboard_input() || self.float_typing || self.float_other_focus;
         // Shift+Space: record now (C031); while recording it stops the take.
         if !typing && !menu_open && consume_record_now(&ctx) {
-            if self.rec.is_active() {
-                self.finish_recording(true, &ctx);
-            } else if self.rec.is_armed() {
-                self.rec.disarm();
-            } else {
-                let _ = self.quick_record();
-            }
+            self.record_now(&ctx);
         }
         // While the shortcuts dialog waits for a chord, or its search box has the keyboard, keys
         // are not commands (f46).
@@ -16298,6 +16391,7 @@ impl eframe::App for WaveApp {
         self.mix_paste_dialog(&ctx);
         self.custom_fps_dialog(&ctx);
         self.clear_history_prompt(&ctx);
+        self.delete_prompt(&ctx);
         self.reset_prefs_prompt(&ctx);
         self.about_window(&ctx);
         self.shortcut_help_window(&ctx);
@@ -17534,6 +17628,9 @@ impl wavcraft_automation::Backend for ScriptBackend<'_> {
 #[cfg(test)]
 #[path = "issue1219_tests.rs"]
 mod issue1219_tests;
+#[cfg(test)]
+#[path = "panels_audit_tests.rs"]
+mod panels_audit_tests;
 
 #[cfg(test)]
 #[path = "b2_3_freq_scale_tests.rs"]

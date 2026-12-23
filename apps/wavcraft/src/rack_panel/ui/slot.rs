@@ -1,6 +1,7 @@
 //! Single slot row rendering (power LED, effect/VST3 selector, Edit button, and preset menu) for the Effects Rack.
 
 use wavcraft_core::effects;
+use wavcraft_core::i18n::tr;
 
 use crate::theme;
 use crate::v1;
@@ -21,7 +22,7 @@ impl RackPanel {
             ui.add_sized([16.0, 18.0], egui::Label::new(egui::RichText::new(format!("{}", i + 1)).weak().monospace()));
             let lit = has_fx && enabled && self.config.power;
             let led_fill = if lit { theme::pal().ok } else { theme::pal().button_off };
-            let led_fg = if lit { theme::pal().white } else { theme::pal().text_dim };
+            let led_fg = if lit { theme::pal().on_ok } else { theme::pal().text_dim };
             if ui
                 .add_sized([18.0, 18.0], egui::Button::new(egui::RichText::new(if enabled { "I" } else { "O" }).small().color(led_fg)).fill(led_fill))
                 .on_hover_text("Toggle effect slot bypass")
@@ -74,12 +75,21 @@ impl RackPanel {
                 self.requests.push(Request::EditSlot(i));
             }
             if let Some(e) = effect {
-                ui.menu_button("...", |ui| {
-                    if ui.button("Save preset").clicked() {
+                // Stays open for typing in its name field: a preset's button closes it itself.
+                let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+                egui::containers::menu::MenuButton::new("...").config(config).ui(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.slot_preset_name)
+                            .desired_width(theme::metrics().rack_preset_name_width)
+                            .hint_text(tr("rack.preset_name")),
+                    );
+                    let named = !self.slot_preset_name.trim().is_empty();
+                    if ui.add_enabled(named, egui::Button::new("Save preset")).clicked() {
                         let params = self.config.slots[i].params.clone();
-                        self.note = match self.presets().and_then(|p| p.save_effect(e.id(), &self.name, &params)) {
-                            Ok(()) => format!("saved {} preset {:?}", e.name(), self.name),
-                            Err(why) => why,
+                        let name = self.slot_preset_name.clone();
+                        self.note = match self.presets().and_then(|p| p.save_effect(e.id(), &name, &params)) {
+                            Ok(()) => format!("OK saved {} preset {name:?}", e.name()),
+                            Err(why) => format!("ERR {why}"),
                         };
                         ui.close();
                     }
@@ -90,7 +100,7 @@ impl RackPanel {
                                     self.config.slots[i].params = v;
                                     self.note = format!("loaded {} preset {n:?}", e.name());
                                 }
-                                Err(why) => self.note = why,
+                                Err(why) => self.note = format!("ERR {why}"),
                             }
                             ui.close();
                         }

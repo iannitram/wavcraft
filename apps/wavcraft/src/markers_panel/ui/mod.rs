@@ -4,6 +4,7 @@ mod actions;
 mod table;
 
 use wavcraft_core::actions::Editor;
+use wavcraft_core::i18n::{tr, tr_args};
 use wavcraft_core::settings::{MarkerColumns, Settings};
 
 use super::state::{MarkersUi, PanelOut};
@@ -65,11 +66,24 @@ impl MarkersUi {
 
         let (shift, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.command));
         let (now, delay) = (ui.input(|i| i.time), ui.ctx().options(|o| o.input_options.max_double_click_delay));
-        let edits = self.draw_markers_table(ui, &markers, rate, settings.marker_columns, now, delay);
+        // The table leaves room for the separator and the action bar under it, however long the list is.
+        let gap = ui.spacing().item_spacing.y;
+        let room = (ui.available_height() - self.bar_height - 4.0 * gap).max(3.0 * ui.spacing().interact_size.y);
+        let edits = ui.scope(|ui| self.draw_markers_table(ui, &markers, rate, settings.marker_columns, (now, delay), room)).inner;
+        if markers.is_empty() {
+            ui.label(if self.add_keys.is_empty() { tr("markers.empty") } else { tr_args("markers.empty_key", &[&self.add_keys]) });
+        }
         let picked_ids: Vec<u64> = self.pick.indices(&markers).iter().filter_map(|&i| markers.id_at(i)).collect();
         ui.separator();
 
+        let top = ui.cursor().top();
         let bar = self.draw_marker_actions(ui, &markers, &picked_ids);
+        out.add = bar.add;
+        let height = ui.cursor().top() - top;
+        if (height - self.bar_height).abs() > 0.5 {
+            self.bar_height = height;
+            ui.ctx().request_repaint();
+        }
         self.apply_marker_actions(editor, &markers, rate, &picked_ids, bar);
 
         if let Some((index, double, name)) = edits.clicked {
