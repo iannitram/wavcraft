@@ -63,6 +63,9 @@ mod check_fix;
 mod record_start;
 mod open_guard;
 mod spectral;
+mod surface_tests;
+mod ui_driver;
+mod ui_verbs;
 use wavcraft_core::workspaces::{self, Snapshot, Workspaces};
 use wavcraft_core::{
     AmpScale, AmpZoom, ChannelLayout, Clip, DocState, DocView, Document, FileFormat, GRAB_PX, History, NavPart, OpenError, SampleFormat, Selection,
@@ -10961,6 +10964,7 @@ impl WaveApp {
                 _ => "ERR CHECK run|cancel|state|list|summary|click <row>|fix <row>|ab before|after|pin <row>|verify <mp3>".to_string(),
             },
             "FILLERS" => self.control_fillers(rest, ctx),
+            "UI" => self.control_ui(rest, ctx),
             "RUN_SCRIPT" => {
                 let path = rest.trim();
                 if path.is_empty() {
