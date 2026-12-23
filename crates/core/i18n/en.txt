@@ -94,6 +94,7 @@ button.save = Save
 button.dont_save = Don't Save
 transcript.dropped_closed = The transcript was not kept: its file was closed.
 transcript.dropped_step = The transcript was not kept: the step it was made from can no longer be reached.
+record.take_kept = The take was not put in the file. It is kept in {0}
 quit.title = Work is still running
 quit.running = Still running: {0}
 quit.drop = Quitting now stops this work, and its result is lost.

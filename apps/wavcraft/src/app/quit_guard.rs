@@ -80,6 +80,21 @@ impl WaveApp {
         self.rec.disarm();
     }
 
+    /// A held close leaves nothing under way behind it, so however the question ends no close
+    /// follows by itself and the unsaved prompts ask again.
+    fn call_off_close(&mut self) {
+        (self.confirm_close, self.closing_doc, self.close_all) = (false, false, false);
+        if let Some(s) = self.saving.as_mut() {
+            s.then_close = false;
+        }
+        self.mtv.replacing.take_if(|r| *r == Replace::Quit);
+        // A close the user just made starts the session's answer over. One a prompt sent keeps
+        // it, so the same session is not asked about twice.
+        if !std::mem::take(&mut self.mtv.close_answered) {
+            self.mtv.forget_close_answer();
+        }
+    }
+
     /// Runs every frame before the unsaved prompts. True while it holds the close: the prompts
     /// must not act then. When the work ends by itself the question just goes away.
     pub(super) fn quit_gate(&mut self, ctx: &Context) -> bool {
@@ -95,8 +110,7 @@ impl WaveApp {
         if closing {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.quit_asking = true;
-            // A document prompt that was up is asked again after this one.
-            (self.confirm_close, self.closing_doc, self.close_all) = (false, false, false);
+            self.call_off_close();
         }
         // Neither key may press a button here; Escape keeps working.
         let escape = ctx.input_mut(|i| {
@@ -121,10 +135,6 @@ impl WaveApp {
             });
         if keep {
             self.quit_asking = false;
-            // The close is off: whatever the session prompt was told no longer counts.
-            self.mtv.replacing.take_if(|r| *r == Replace::Quit);
-            self.mtv.close_answered = false;
-            self.mtv.forget_close_answer();
         } else if quit {
             self.quit_asking = false;
             self.drop_work();
@@ -134,6 +144,12 @@ impl WaveApp {
     }
 }
 
+#[cfg(test)]
+#[path = "quit_guard_call_off_tests.rs"]
+mod call_off_tests;
+#[cfg(test)]
+#[path = "quit_guard_names_tests.rs"]
+mod names_tests;
 #[cfg(test)]
 #[path = "quit_guard_tests.rs"]
 mod tests;

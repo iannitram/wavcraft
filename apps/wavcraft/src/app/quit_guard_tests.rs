@@ -8,7 +8,7 @@ use super::super::*;
 
 /// One frame of the window's `ui` only (no worker is polled): whether the close was held, and the
 /// texts drawn.
-fn frame(app: &mut WaveApp, close: bool, events: Vec<Event>) -> (bool, Vec<(String, Rect, Color32)>) {
+pub(super) fn frame(app: &mut WaveApp, close: bool, events: Vec<Event>) -> (bool, Vec<(String, Rect, Color32)>) {
     let ctx = app.ctx.clone();
     let mut frame = eframe::Frame::_new_kittest();
     let screen_rect = Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 800.0)));
@@ -22,7 +22,7 @@ fn frame(app: &mut WaveApp, close: bool, events: Vec<Event>) -> (bool, Vec<(Stri
     (held, texts(&output.shapes))
 }
 
-fn click(app: &mut WaveApp, key: &str) {
+pub(super) fn click(app: &mut WaveApp, key: &str) {
     frame(app, false, Vec::new());
     let pos = at(&frame(app, false, Vec::new()).1, &tr(key)).center();
     let press = |pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
@@ -31,12 +31,24 @@ fn click(app: &mut WaveApp, key: &str) {
     }
 }
 
-fn key(key: Key) -> Event {
+/// Tab until the button `name` has the keyboard.
+fn focus(app: &mut WaveApp, name: &str) {
+    for _ in 0..400 {
+        let pos = at(&frame(app, false, vec![key(Key::Tab)]).1, &tr(name)).center();
+        frame(app, false, Vec::new());
+        if app.ctx.memory(|m| m.focused()).and_then(|id| app.ctx.read_response(id)).is_some_and(|r| r.rect.contains(pos)) {
+            return;
+        }
+    }
+    panic!("Tab never reaches {name}");
+}
+
+pub(super) fn key(key: Key) -> Event {
     Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() }
 }
 
 /// A window on a saved tone: nothing unsaved.
-fn saved(scratch: &Scratch) -> WaveApp {
+pub(super) fn saved(scratch: &Scratch) -> WaveApp {
     let mut app = with_tone(scratch);
     let ctx = app.ctx.clone();
     app.save(&ctx, false, Some(scratch.0.join("tone.wav")), false).expect("a save");
@@ -54,6 +66,9 @@ fn escape_and_enter_never_quit_and_the_button_drops_the_work() {
     let drawn = frame(&mut app, false, vec![key(Key::Enter)]).1;
     assert!(drawn.iter().any(|(t, ..)| *t == tr_args("quit.running", &["Transcribe"])), "{drawn:?}");
     assert!(app.quit_asking && app.transcript_run.running());
+    focus(&mut app, "button.quit_drop");
+    frame(&mut app, false, vec![key(Key::Enter)]);
+    assert!(app.quit_asking && app.transcript_run.running(), "Enter on the focused button does nothing");
     frame(&mut app, false, vec![key(Key::Escape)]);
     assert!(!app.quit_asking && !app.allow_close && app.transcript_run.running(), "Escape keeps working");
 
@@ -111,24 +126,6 @@ fn a_save_being_written_is_waited_for() {
     until(&mut app, |a| a.saving.is_none());
     assert!(!app.quit_asking && path.is_file());
     assert!(!frame(&mut app, true, Vec::new()).0);
-}
-
-#[test]
-fn each_kind_of_work_is_named() {
-    let scratch = Scratch::new("quit-names");
-    let mut app = saved(&scratch);
-    let ctx = app.ctx.clone();
-    app.run_action(ActionId::EpisodeCheck, &ctx).expect("a check");
-    app.start_append(false, vec![scratch.0.join("tone.wav")], &ctx).expect("an append");
-    app.insert_file(scratch.0.join("tone.wav"), &ctx).expect("an insert");
-    let state = app.editor.as_ref().map(|e| e.history.current().clone()).expect("a document");
-    app.matcher.start_run(state);
-    let names = app.quit_work().droppable;
-    for key in ["work.episode_check", "work.open_append", "work.insert_audio", "work.match_loudness"] {
-        assert!(names.contains(&tr(key)), "{key}: {names:?}");
-    }
-    app.drop_work();
-    assert!(!app.quit_has_work());
 }
 
 #[test]

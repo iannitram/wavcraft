@@ -6539,9 +6539,10 @@ impl WaveApp {
                 self.integrate_take(&take, into, frames, ctx);
             } else {
                 log::info!(target: "wavcraft", "the take {} was not put in the file ({} frames); it is kept", take.path.display(), take.frames);
-                if take.frames == 0 {
-                    self.notice = Some("Nothing was recorded".to_string());
-                }
+                self.notice = Some(match take.frames {
+                    0 => "Nothing was recorded".to_string(),
+                    _ => tr_args("record.take_kept", &[&take.path.display().to_string()]),
+                });
             }
         } else if open && take.frames > 0 {
             self.open_when_free(take.path.clone(), ctx);
