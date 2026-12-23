@@ -3,6 +3,7 @@
 //! closing its session. The journal, the recovery and the safety rules are in
 //! `wavcraft_core::autosave`; this module only drives them.
 
+mod line;
 mod refile;
 mod retry;
 mod scan;

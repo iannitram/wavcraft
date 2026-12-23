@@ -44,6 +44,11 @@ impl Retry {
         self.shown.as_deref() == Some(message)
     }
 
+    /// The message of the run of failures going on, if one is.
+    pub(super) fn message(&self) -> Option<&str> {
+        self.shown.as_deref()
+    }
+
     /// Take in the counts of a writer with nothing pending; `error` is its last attempt's.
     pub(super) fn observe(&mut self, failed: u64, written: u64, error: Option<String>, now: Instant) {
         match error {

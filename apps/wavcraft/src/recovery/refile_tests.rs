@@ -86,3 +86,50 @@ fn a_document_made_current_again_takes_over_its_unwritten_journal() {
     drop((r, editor));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_recovered_journal_leaves_the_message_of_one_that_still_fails() {
+    let (dir_a, a, tmp_a) = blocked("line-a");
+    let (dir_b, b, tmp_b) = blocked("line-b");
+    // The second fails in its own words: the journal's place is taken, not the temporary's.
+    let journal_b = b.history.current().store().dir().join(JOURNAL_FILE);
+    std::fs::remove_dir(tmp_b).unwrap();
+    std::fs::remove_file(&journal_b).unwrap();
+    std::fs::create_dir(&journal_b).unwrap();
+    let (mut r, ctx) = (Recovery::new(Vec::new(), None, || ()), egui::Context::default());
+    let both = |r: &mut Recovery| {
+        let started = Instant::now();
+        while r.refiles.iter().any(|x| x.saver.stats().pending()) {
+            assert!(started.elapsed() < Duration::from_secs(30), "the journal writer is stuck");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let of = |dir: &Path| [&a, &b].into_iter().map(|e| &e.history).find(|h| h.current().store().dir() == dir);
+        r.tend_refiles(of, &ctx);
+    };
+    let mut line = None;
+    r.refile(&a.history, Path::new("new.wav"), None);
+    both(&mut r);
+    r.tell(&mut line);
+    let first = line.clone().expect("the first failure is shown");
+    r.refile(&b.history, Path::new("new.wav"), None);
+    both(&mut r);
+    r.tell(&mut line);
+    let second = line.clone().expect("the second failure is shown");
+    assert_ne!(first, second);
+
+    std::fs::remove_dir(&journal_b).unwrap();
+    r.retry_now();
+    both(&mut r);
+    both(&mut r);
+    r.tell(&mut line);
+    assert_eq!(line, Some(first), "the first still fails");
+
+    std::fs::remove_dir(&tmp_a).unwrap();
+    r.retry_now();
+    both(&mut r);
+    both(&mut r);
+    r.tell(&mut line);
+    assert_eq!(line, None);
+    drop((r, a, b));
+    let _ = (std::fs::remove_dir_all(dir_a), std::fs::remove_dir_all(dir_b));
+}
