@@ -115,6 +115,10 @@ pub struct Settings {
     pub large_controls: bool,
     /// The Levels strip along the bottom is shown (Window > Levels). On by default.
     pub show_levels: bool,
+    /// The amplitude HUD over the waveform is shown (View > Show HUD). On by default.
+    pub show_hud: bool,
+    /// The amplitude HUD shows only over a selection (its own tick box). On by default.
+    pub hud_only_selection: bool,
     /// Colour overrides (`color.<item>`), the spectrogram palette, contrast, and the named presets.
     pub colors: Colors,
     pub spec_palette: SpecPalette,

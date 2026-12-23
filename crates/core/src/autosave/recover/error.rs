@@ -1,8 +1,12 @@
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use crate::store::{HELD_FILE, LOCK_FILE, machine_id};
+
+/// How long a busy lock is tried again: a scan or sweep holds it only to see whether a program does.
+const PROBE_WAIT: Duration = Duration::from_millis(250);
 
 /// Why a session could not be recovered. Every file is as it was.
 #[derive(Debug)]
@@ -36,6 +40,7 @@ impl From<io::Error> for RecoverError {
 }
 
 /// Verifies that `dir` belongs to WavCraft on this machine and acquires an exclusive lock on `session.held`.
+/// A lock another scan holds for a moment is waited for, up to [`PROBE_WAIT`].
 /// Returns [`RecoverError::NotOurs`] or [`RecoverError::InUse`] without modifying any files on failure.
 pub(super) fn lock_owned_session(dir: &Path) -> Result<File, RecoverError> {
     let machine = machine_id();
@@ -51,8 +56,12 @@ pub(super) fn lock_owned_session(dir: &Path) -> Result<File, RecoverError> {
         .write(true)
         .open(dir.join(HELD_FILE))
         .map_err(|e| RecoverError::NotOurs(format!("{} has no session.held: {e}", dir.display())))?;
-    if let Err(e) = held.try_lock() {
-        return Err(RecoverError::InUse(format!("{} is in use by a running program ({e})", dir.display())));
+    let started = Instant::now();
+    while let Err(e) = held.try_lock() {
+        if started.elapsed() >= PROBE_WAIT {
+            return Err(RecoverError::InUse(format!("{} is in use by a running program ({e})", dir.display())));
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
     Ok(held)
 }

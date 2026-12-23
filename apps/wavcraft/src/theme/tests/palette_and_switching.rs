@@ -18,6 +18,9 @@ fn themed(p: &Palette) -> Vec<(&'static str, Color32)> {
         ("grid", p.grid),
         ("hairline", p.hairline),
         ("divider", p.divider),
+        ("control_edge", p.control_edge),
+        ("selected_fill", p.selected_fill),
+        ("selected_text", p.selected_text),
         ("text", p.text),
         ("text_strong", p.text_strong),
         ("text_dim", p.text_dim),
@@ -28,6 +31,7 @@ fn themed(p: &Palette) -> Vec<(&'static str, Color32)> {
         ("caution", p.caution),
         ("ok", p.ok),
         ("ok_dim", p.ok_dim),
+        ("on_ok", p.on_ok),
         ("accent", p.accent),
         ("accent_fill", p.accent_fill),
         ("range_fill", p.range_fill),
@@ -80,4 +84,20 @@ fn switching_the_set_changes_what_panels_read() {
     assert!(green_v.selection.bg_fill.g() > green_v.selection.bg_fill.b(), "green accent uses green selection fill");
     set_green_accent(false);
     set_dark(true);
+}
+
+#[test]
+fn text_on_the_ok_fill_is_readable_in_every_set() {
+    fn luminance(c: Color32) -> f32 {
+        let part = |v: u8| {
+            let v = f32::from(v) / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * part(c.r()) + 0.7152 * part(c.g()) + 0.0722 * part(c.b())
+    }
+    for p in [&DARK, &LIGHT, &CHARCOAL, &CHARCOAL_GREEN, &CLASSIC] {
+        let (a, b) = (luminance(p.on_ok), luminance(p.ok));
+        let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        assert!(ratio >= 4.5, "{ratio:.2}:1");
+    }
 }

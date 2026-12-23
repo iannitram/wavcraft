@@ -63,7 +63,7 @@ pub(super) fn dynamics_processing(ui: &mut Ui, v: &mut [f64], state: &mut BodySt
     let (rect, _) = ui.allocate_exact_size(vec2(side + TRANSFER_MARGIN, side + TRANSFER_MARGIN), Sense::hover());
     let plot = Rect::from_min_size(rect.min, vec2(side, side));
     let painter = ui.painter_at(rect);
-    painter.rect_filled(plot, 0.0, pal.black);
+    painter.rect_filled(plot, 0.0, pal.background);
     let at = |x_db: f64, y_db: f64| {
         pos2(plot.left() + plot.width() * ((x_db + 100.0) / 100.0) as f32, plot.top() + plot.height() * (-y_db / 100.0).clamp(0.0, 1.0) as f32)
     };

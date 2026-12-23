@@ -81,6 +81,11 @@ impl TranscriptRun {
         self.job.is_some()
     }
 
+    /// The document the running job was started on.
+    pub fn running_on(&self) -> Option<u64> {
+        self.job.as_ref().map(|j| j.doc_id)
+    }
+
     /// How far the running scan is, 0 to 1.
     pub fn progress(&self) -> f32 {
         self.job.as_ref().map_or(0.0, |j| j.progress.load(Ordering::Relaxed).min(STEPS) as f32 / STEPS as f32)

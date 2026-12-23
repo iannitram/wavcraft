@@ -1,6 +1,6 @@
 //! Shared frame for effect dialogs: the Presets row (factory presets, then user presets, with
 //! save, delete and favourite), the body in between, and the footer (In/Out channels, Power,
-//! Preview, Loop, Apply, Close), plus shared widgets (tick-labelled horizontal slider, vertical
+//! Preview, Apply, Close), plus shared widgets (tick-labelled horizontal slider, vertical
 //! band slider, numeric value readout and titled group box).
 
 use wavcraft_core::effects::factory_presets::DEFAULT;

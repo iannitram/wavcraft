@@ -123,3 +123,9 @@ Asked the evening of 2026-11-16, before an unattended run of the Dev Loop, so th
 - Phones as well as tablets. The plan assumes both.
 - A package on the GitHub release only, or Google Play too. The plan assumes the GitHub release only.
 - One `unsafe` attribute for Android's entry function, in a crate of its own. The workspace forbids `unsafe` today, so `S5.11` waits for this.
+
+## Q15. Do the Gain HUD, the Playlist panel and Export Audio of Range Markers stay in 1.0? (2026-12-23)
+
+All three are built and on `main`, but [v1.md](v1.md), [audition-behaviour.md](audition-behaviour.md) and [SPEC.md](../../SPEC.md) listed them as out of v1 (the Playlist panel and the range-marker export in audition-behaviour.md section 10).
+
+**Answer (2026-12-23):** yes. The Gain HUD stays in 1.0, and so do the Playlist panel and Export Audio of Range Markers.

@@ -55,6 +55,8 @@ pub struct PanelOut {
     pub select: Option<Range<u64>>,
     /// The columns changed: save the settings.
     pub columns_changed: bool,
+    /// The Add button was clicked: the window runs Add Marker, at the playhead.
+    pub add: bool,
 }
 
 #[derive(Default)]
@@ -75,6 +77,10 @@ pub struct MarkersUi {
     /// The description being typed for the one picked marker: (id, text so far).
     pub(super) desc_edit: Option<(u64, String)>,
     pub drag: Option<Drag>,
+    /// Add Marker's key as the keymap writes it, for the Add button's hint; empty when it has none.
+    pub add_keys: String,
+    /// How tall the action bar under the table was last frame, so the table leaves room for it.
+    pub(super) bar_height: f32,
 }
 
 impl MarkersUi {

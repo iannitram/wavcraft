@@ -109,10 +109,10 @@ fn the_toolbar_snap_toggle_replies_ok_and_flips_the_pressed_state() {
     let mut app = a_window(&scratch);
     let item = menus::toolbar_item("view.snap.toggle").expect("Snap is on the toolbar");
     let before = app.settings.snap.enabled;
-    assert!(WaveApp::toolbar_item_on(&item, false, before) == before);
+    assert!(WaveApp::toolbar_item_on(&item, false, before, false) == before);
 
     let answer = ask(&mut app, "TOOLBAR run view.snap.toggle");
     assert!(answer.starts_with("OK"), "TOOLBAR run view.snap.toggle must reply OK: {answer}");
     assert_eq!(app.settings.snap.enabled, !before);
-    assert_eq!(WaveApp::toolbar_item_on(&item, false, app.settings.snap.enabled), !before);
+    assert_eq!(WaveApp::toolbar_item_on(&item, false, app.settings.snap.enabled, false), !before);
 }

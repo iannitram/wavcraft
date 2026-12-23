@@ -1,14 +1,14 @@
 //! Custom Audition-style Parametric Equalizer dialog UI: interactive frequency-response graph
 //! with draggable L/1-5/H (and HP/LP) nodes, vertical Gain fader (-80..+40 dB), 9-column
 //! HP/L/1-5/H/LP parameter matrix, Constant Q/Width, Ultra-Quiet, 30/96 dB range, Presets row,
-//! and Power / Preview / Loop / Apply / Close controls.
+//! and Power / Preview / Apply / Close controls.
 
 mod bands;
 mod controls;
 mod graph;
 mod presets;
 
-use egui::{Align2, vec2};
+use egui::Align2;
 use wavcraft_core::effects::{Effect, peq};
 use wavcraft_core::presets::Presets;
 
@@ -24,15 +24,14 @@ const GRAPH_H: f32 = 236.0;
 pub struct PeqUiState {
     pub active_preset: String,
     pub favorite: bool,
-    pub loop_preview: bool,
     pub dragging_node: Option<usize>,
     pub save_popup: bool,
 }
 
 impl Default for PeqUiState {
-    /// Initializes dialog UI state with the "(Default)" preset, loop preview enabled, and no active drag or save popup.
+    /// Initializes dialog UI state with the "(Default)" preset and no active drag or save popup.
     fn default() -> Self {
-        Self { active_preset: "(Default)".to_string(), favorite: false, loop_preview: true, dragging_node: None, save_popup: false }
+        Self { active_preset: "(Default)".to_string(), favorite: false, dragging_node: None, save_popup: false }
     }
 }
 
@@ -91,7 +90,8 @@ pub fn show(
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
-        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .pivot(Align2::CENTER_CENTER)
+        .default_pos(ctx.content_rect().center())
         .show(ctx, |ui| {
             let pal = theme::pal();
             preset_action = presets::draw_presets_row(ui, values, state, preset_name, presets);

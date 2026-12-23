@@ -18,12 +18,14 @@ impl MarkersUi {
         markers: &Markers,
         rate: u32,
         cols: MarkerColumns,
-        now: f64,
-        delay: f64,
+        (now, delay): (f64, f64),
+        max_height: f32,
     ) -> TableEdits {
         let time = |frame: u64| format_time(frame as usize, rate);
         let mut edits = TableEdits::default();
-        egui::ScrollArea::both().show(ui, |ui| {
+        // A solid scroll bar takes room of its own; a floating one lies over the last row and takes its click.
+        ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+        egui::ScrollArea::both().max_height(max_height).show(ui, |ui| {
             egui::Grid::new("markers-table").striped(true).num_columns(6).show(ui, |ui| {
                 ui.strong("Name");
                 for (i, name) in ["Start", "End", "Duration", "Type", "Description"].iter().enumerate() {

@@ -2,6 +2,7 @@
 
 use wavcraft_core::Markers;
 use wavcraft_core::actions::Editor;
+use wavcraft_core::i18n::{tr, tr_args};
 
 use crate::markers_panel::state::{MarkersUi, buttons_for, point_range};
 use crate::theme;
@@ -9,6 +10,7 @@ use crate::theme;
 /// Actions triggered from the picked-markers toolbar and description field in one frame.
 #[derive(Default)]
 pub(super) struct MarkerBarActions {
+    pub(super) add: bool,
     merge: bool,
     delete: bool,
     to_range: bool,
@@ -18,16 +20,24 @@ pub(super) struct MarkerBarActions {
 }
 
 impl MarkersUi {
-    /// Draw Delete, Merge, conversion buttons, colour swatches, and single-marker description editor.
+    /// Draw Add, Delete, Merge, conversion buttons, colour swatches, and single-marker description editor.
     pub(super) fn draw_marker_actions(&mut self, ui: &mut egui::Ui, markers: &Markers, picked_ids: &[u64]) -> MarkerBarActions {
         let mut bar = MarkerBarActions::default();
         let enabled = buttons_for(markers, &self.pick);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            let mut add = ui.button(tr("markers.add"));
+            if !self.add_keys.is_empty() {
+                add = add.on_hover_text(tr_args("markers.add_tip", &[&self.add_keys]));
+            }
+            bar.add = add.clicked();
             bar.delete = ui.add_enabled(enabled.delete, egui::Button::new("Delete")).clicked();
             bar.merge = ui.add_enabled(enabled.merge, egui::Button::new("Merge")).on_hover_text("Make the picked markers one range").clicked();
             bar.to_range = ui.add_enabled(enabled.to_range, egui::Button::new("To Range")).clicked();
             bar.to_point = ui.add_enabled(enabled.to_point, egui::Button::new("To Point")).clicked();
-            if let [id] = picked_ids {
+        });
+        if let [id] = picked_ids {
+            // The colour choice has a row of its own, which wraps in a narrow dock.
+            ui.horizontal_wrapped(|ui| {
                 let current = markers.iter().find(|m| m.id == *id).map_or(0, |m| m.color);
                 if ui.selectable_label(current == 0, "No colour").clicked() {
                     bar.set_color = Some((*id, 0u8));
@@ -39,21 +49,17 @@ impl MarkersUi {
                         bar.set_color = Some((*id, n));
                     }
                 }
-            }
-        });
-        if let [id] = picked_ids {
+            });
             let stored = markers.iter().find(|m| m.id == *id).map(|m| m.description.clone()).unwrap_or_default();
             if self.desc_edit.as_ref().is_none_or(|(i, _)| *i != *id) {
                 self.desc_edit = Some((*id, stored.clone()));
             }
             if let Some((_, text)) = self.desc_edit.as_mut() {
-                ui.horizontal(|ui| {
-                    ui.label("Description");
-                    let edit = ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY));
-                    if edit.lost_focus() && *text != stored {
-                        bar.set_desc = Some((*id, text.clone()));
-                    }
-                });
+                ui.label("Description");
+                let edit = ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY));
+                if edit.lost_focus() && *text != stored {
+                    bar.set_desc = Some((*id, text.clone()));
+                }
             }
         } else {
             self.desc_edit = None;

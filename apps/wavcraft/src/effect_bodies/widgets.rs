@@ -44,7 +44,7 @@ pub(super) fn response_graph(ui: &mut Ui, top: f64, bottom: f64, step: f64, db_a
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(m.about_dialog_height), GRAPH_H), Sense::click_and_drag());
     let plot = Rect::from_min_max(rect.min + vec2(m.space_s, m.space_s), rect.max - vec2(m.nav_height, m.control_height));
     let painter = ui.painter_at(rect);
-    painter.rect_filled(plot, 0.0, pal.black);
+    painter.rect_filled(plot, 0.0, pal.background);
     if !top.is_finite() || !bottom.is_finite() || (top - bottom).abs() < 1e-9 || step <= 0.0 || !step.is_finite() || plot.width() <= 0.0 {
         return (plot, resp);
     }

@@ -137,7 +137,7 @@ fn draw_nodes(plot_p: &Painter, ui: &Ui, plot: Rect, state: &PeqUiState, node_po
             Align2::CENTER_CENTER,
             label,
             FontId::proportional(theme::metrics().text_10_5),
-            if active { pal.accent } else { pal.white },
+            if active { pal.accent } else { pal.canvas_text },
         );
     }
 }

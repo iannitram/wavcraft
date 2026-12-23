@@ -83,10 +83,15 @@ pub fn active_set() -> ThemeSet {
 
 /// The set that is showing now. Panels call this when they paint.
 pub fn pal() -> &'static Palette {
-    match active_set() {
+    palette_for(active_set(), green_accent())
+}
+
+/// The palette of `set`, with the green accent or the blue one.
+pub(super) fn palette_for(set: ThemeSet, green: bool) -> &'static Palette {
+    match set {
         ThemeSet::Dark => &DARK,
         ThemeSet::Light => &LIGHT,
-        ThemeSet::Charcoal if green_accent() => &CHARCOAL_GREEN,
+        ThemeSet::Charcoal if green => &CHARCOAL_GREEN,
         ThemeSet::Charcoal => &CHARCOAL,
         ThemeSet::Classic => &CLASSIC,
     }

@@ -86,11 +86,14 @@ impl Layout {
         }
     }
 
-    /// The tab in front in a zone: the one last chosen if it is shown, else the first shown.
+    /// The tab in front in a zone: the one last chosen if it is shown, else the first shown; on the
+    /// left that is Files rather than Tools, which repeats the tool row above the editor.
     pub fn active_in(&self, zone: DockSide, set: &PanelSet) -> Option<&str> {
         let i = zone_index(zone)?;
         let vis = self.visible(zone, set);
-        self.active[i].as_deref().and_then(|a| vis.iter().copied().find(|v| *v == a)).or_else(|| vis.first().copied())
+        let shown = |want: &str| vis.iter().copied().find(|v| *v == want);
+        let chosen = self.active[i].as_deref().and_then(shown);
+        chosen.or_else(|| shown("files").filter(|_| zone == DockSide::Left)).or_else(|| vis.first().copied())
     }
 
     /// Put a panel's tab in front in its zone. False for an unknown or centre panel.
