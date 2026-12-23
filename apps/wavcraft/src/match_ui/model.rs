@@ -87,9 +87,10 @@ impl MatchUi {
         self.result = Some((before, after));
     }
 
-    /// Returns `true` while a background scan or loudness-match job is running so the host keeps repainting.
+    /// Returns `true` while a background scan or loudness-match job is running, or its result is not yet
+    /// taken, so the host keeps repainting and the document is kept in the window.
     pub fn animating(&self) -> bool {
-        self.job.is_some()
+        self.job.is_some() || self.finished.is_some()
     }
 
     /// Check a running scan or run without drawing (the panel may be hidden).
