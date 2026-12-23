@@ -10034,7 +10034,7 @@ impl WaveApp {
                     self.remove_current();
                 } else if then_close {
                     // Not allow_close: another document may still have unsaved changes.
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    self.close_again(ctx);
                 }
             }
             Err(SaveError::Cancelled) => {
@@ -10411,7 +10411,7 @@ impl WaveApp {
                 let only_doc = std::mem::take(&mut self.closing_doc);
                 self.remove_current();
                 if !only_doc {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    self.close_again(ctx);
                 }
             }
             Some(_) => {

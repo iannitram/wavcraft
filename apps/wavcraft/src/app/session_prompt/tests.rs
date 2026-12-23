@@ -101,7 +101,7 @@ fn closing_with_session_changes_asks_first_and_dont_save_closes() {
 
     assert!(close_is_held(&mut app));
     app.answer_session_prompt(Answer::Discard, &ctx);
-    assert!(app.allow_close && !close_is_held(&mut app), "Don't Save lets the window close");
+    assert!(!close_is_held(&mut app) && app.mtv.replacing.is_none(), "Don't Save lets the window close");
 }
 
 #[test]

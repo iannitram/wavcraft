@@ -32,8 +32,12 @@ impl WaveApp {
     /// Runs every frame, after the documents' close prompt: documents are asked about first.
     pub(super) fn session_prompt(&mut self, ctx: &Context) {
         let closing = ctx.input(|i| i.viewport().close_requested());
-        // An answer holds for the one close request that follows it.
+        // An answer goes with the close requests the prompts send themselves; a fresh one from the
+        // user starts over.
         let answered = closing && std::mem::take(&mut self.mtv.close_answered);
+        if closing && !answered {
+            self.mtv.forget_close_answer();
+        }
         if closing && !answered && !self.allow_close && !self.any_unsaved() && self.mtv.has_unsaved_changes() {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.mtv.replacing = Some(Replace::Quit);
@@ -63,6 +67,13 @@ impl WaveApp {
         }
     }
 
+    /// Send the close request a prompt held back once more. The session is not asked about again
+    /// while it is as it was when its prompt was answered.
+    pub(super) fn close_again(&mut self, ctx: &Context) {
+        self.mtv.close_answered = self.mtv.close_answer_holds();
+        ctx.send_viewport_cmd(ViewportCommand::Close);
+    }
+
     /// Carry out a button of the session prompt.
     pub(super) fn answer_session_prompt(&mut self, answer: Answer, ctx: &Context) {
         let Some(next) = self.mtv.replacing.take() else { return };
@@ -88,15 +99,11 @@ impl WaveApp {
             }
         }
         match next {
+            // Never `allow_close`: a job may make a document unsaved before the window closes,
+            // so `close_prompt` looks again.
             Replace::Quit => {
-                // `allow_close` would skip the documents' prompt too: set it only when no document
-                // is unsaved, or about to become so. Else `close_prompt` looks again.
-                if !self.any_unsaved() && self.switch_blocked().is_none() && self.edit_lock().is_none() {
-                    self.allow_close = true;
-                } else {
-                    self.mtv.close_answered = true;
-                }
-                ctx.send_viewport_cmd(ViewportCommand::Close);
+                self.mtv.keep_close_answer();
+                self.close_again(ctx);
             }
             Replace::NewSession => self.mtv.open_dialog(),
             Replace::Open(path) => self.load_multitrack_session(&path),
