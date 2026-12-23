@@ -69,13 +69,15 @@ pub(crate) fn resample_model_buffer(audio: ModelBuffer, target_rate: u32) -> Res
 
 /// Decode an audio file whole for a clip, under the size caps.
 pub(crate) fn read_audio_file(path: &Path) -> Result<ModelBuffer, MtError> {
-    read_audio_file_checked(path, |_| Ok(()))
+    read_audio_file_checked(path, |_, _| Ok(()))
 }
 
-/// [`read_audio_file`], asking `fits` about the file's header before decoding it.
+/// [`read_audio_file`], asking `fits` about the file before decoding it: first with the length
+/// the header declares (`false`), and only if that passes, with the counted length (`true`), as a
+/// compressed file may understate it.
 pub(super) fn read_audio_file_checked(
     path: &Path,
-    fits: impl FnOnce(&soundcraft_audio_io::AudioInfo) -> Result<(), MtError>,
+    mut fits: impl FnMut(&soundcraft_audio_io::AudioInfo, bool) -> Result<(), MtError>,
 ) -> Result<ModelBuffer, MtError> {
     let meta = std::fs::metadata(path).map_err(|e| MtError(format!("cannot read {}: {e}", path.display())))?;
     if meta.len() > MAX_IMPORT_FILE_BYTES {
@@ -88,15 +90,22 @@ pub(super) fn read_audio_file_checked(
     let bytes = std::fs::read(path).map_err(|e| MtError(format!("cannot read {}: {e}", path.display())))?;
     let ext = path.extension().and_then(|e| e.to_str());
     let mut info = soundcraft_audio_io::probe(&bytes, ext).map_err(|e| MtError(format!("cannot decode {}: {e}", path.display())))?;
-    info.frames = info.frames.max(crate::io::counted_frames(path, &info, MAX_IMPORT_SAMPLES));
-    if info.frames.saturating_mul(u64::from(info.channels)) > MAX_IMPORT_SAMPLES {
-        return err(format!("{} is too long to hold in memory as a clip; long files wait for the disk-backed sources (issue #302)", path.display()));
-    }
+    let length = |info: &soundcraft_audio_io::AudioInfo| {
+        if info.frames.saturating_mul(u64::from(info.channels)) <= MAX_IMPORT_SAMPLES {
+            return Ok(());
+        }
+        err(format!("{} is too long to hold in memory as a clip; long files wait for the disk-backed sources (issue #302)", path.display()))
+    };
+    length(&info)?;
     if info.sample_rate == 0 || info.sample_rate > MAX_SAMPLE_RATE_HZ {
         let (name, hz) = (path.display(), info.sample_rate);
         return err(format!("{name} declares a sample rate of {hz} Hz; WavCraft opens 1 to {MAX_SAMPLE_RATE_HZ} Hz"));
     }
-    fits(&info)?;
+    fits(&info, false)?;
+    // The counting pass decodes the file, so it comes only after the header has passed.
+    info.frames = info.frames.max(crate::io::counted_frames(path, &info, MAX_IMPORT_SAMPLES));
+    length(&info)?;
+    fits(&info, true)?;
     let (_, audio) = soundcraft_audio_io::decode(&bytes, ext).map_err(|e| MtError(format!("cannot decode {}: {e}", path.display())))?;
     drop(bytes);
     Ok(audio)
