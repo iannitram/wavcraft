@@ -64,6 +64,12 @@ fn metadata_names_its_groups_and_keeps_apply_in_sight() {
     app.meta_draft[0] = "typed".to_string();
     let runs = draw(&mut app, size, &mut body);
     assert!(whole(&runs, size, "Changes not applied yet"));
+    // The tick list names the fields as the list below it does.
+    click(&mut app, size, at(&runs, "Fields shown"), &mut body);
+    let tall = (320.0, 1600.0);
+    let runs = draw(&mut app, tall, &mut body);
+    assert!(!runs.iter().any(|r| r.text == "description"), "a raw key is shown");
+    assert!(runs.iter().filter(|r| r.text == "Description").count() >= 2, "ticked list and field");
 }
 
 #[test]

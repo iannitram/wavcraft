@@ -100,6 +100,18 @@ fn a_delete_question_stays_in_sight_without_its_panel_and_escape_cancels_it() {
 }
 
 #[test]
+fn record_on_transport_cancels_a_timed_take_as_shift_space_does() {
+    let dir = scratch("record-armed");
+    let mut app = window(&dir);
+    let want = app.rec.start_format(app.rec.device_channels());
+    app.rec.arm(want, std::time::Duration::from_secs(3600), None).expect("armed");
+    let mut body = panel("transport");
+    let runs = draw(&mut app, SIZE, &mut body);
+    click(&mut app, SIZE, at(&runs, "\u{25cf} Record"), &mut body);
+    assert!(!app.rec.is_armed() && !app.rec.is_active(), "cancelled, and no take started");
+}
+
+#[test]
 fn a_rack_needs_a_name_to_be_saved_and_replies_show_without_their_protocol_word() {
     let dir = scratch("save-rack");
     let mut app = window(&dir);

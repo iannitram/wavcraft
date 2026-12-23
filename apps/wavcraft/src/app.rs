@@ -5668,12 +5668,8 @@ impl WaveApp {
                     }
                 });
                 let rec = self.rec.is_active();
-                if workbench_record_button(ui, rec, "Record (Shift+Space)").clicked() {
-                    if rec {
-                        self.finish_recording(true, ui.ctx());
-                    } else {
-                        let _ = self.quick_record();
-                    }
+                if workbench_record_button(ui, rec, &tr("transport.record_hint")).clicked() {
+                    self.record_now(ui.ctx());
                 }
                 ui.add_enabled_ui(enabled, |ui| {
                     if workbench_toggle(ui, t.looping, "Loop", "Toggle Loop (Ctrl+L)").clicked() {
@@ -6530,6 +6526,16 @@ impl WaveApp {
         Some(take)
     }
 
+    /// Shift+Space and the Record buttons: stop the take, cancel a timed one, or record at once.
+    fn record_now(&mut self, ctx: &egui::Context) {
+        if self.rec.is_active() {
+            self.finish_recording(true, ctx);
+        } else if !self.rec.disarm() {
+            let r = self.quick_record().map(|_| ());
+            self.report(r);
+        }
+    }
+
     /// Record now with the last format used (the default the first time): no dialog (C031).
     fn quick_record(&mut self) -> Result<PathBuf, String> {
         let fmt = self.rec.start_format(self.rec.device_channels());
@@ -7052,7 +7058,7 @@ impl WaveApp {
                 button(ui, "▶ Play", "Play (Space)", ActionId::Play, t.mode == Mode::Playing);
                 button(ui, "❚❚ Pause", "Pause; again to resume", ActionId::Pause, t.mode == Mode::Paused);
                 button(ui, "■ Stop", "Stop", ActionId::Stop, false);
-                record = ui.add(egui::Button::new(tr("transport.record")).selected(recording)).on_hover_text("Record (Shift+Space)").clicked();
+                record = ui.add(egui::Button::new(tr("transport.record")).selected(recording)).on_hover_text(tr("transport.record_hint")).clicked();
                 button(ui, "Marker ▶", &next_tip, ActionId::MarkerNext, false);
                 button(ui, "End ▶|", "Go to end (End)", ActionId::CursorToEnd, false);
                 ui.separator();
@@ -7102,12 +7108,7 @@ impl WaveApp {
             ui.monospace(format!("Speed {}", transport::speed_label(speed))).on_hover_text("Playback speed; L, J and K shuttle");
         });
         if record {
-            if recording {
-                self.finish_recording(true, ui.ctx());
-            } else {
-                let r = self.quick_record().map(|_| ());
-                self.report(r);
-            }
+            self.record_now(ui.ctx());
         }
         let now = ui.input(|i| i.time);
         match held {
@@ -8790,9 +8791,10 @@ impl WaveApp {
             }
         });
         ui.collapsing("Fields shown", |ui| {
+            let rows = wavcraft_core::meta_view::rows(&src.meta);
             for key in &all_keys {
                 let mut on = self.meta_sets.is_shown(key);
-                if ui.checkbox(&mut on, key.replace('_', " ")).changed() {
+                if ui.checkbox(&mut on, meta_labels::label(&rows, key)).changed() {
                     let mut now: Vec<String> = all_keys.iter().filter(|k| self.meta_sets.is_shown(k)).cloned().collect();
                     now.retain(|k| k != key);
                     if on {
@@ -16050,13 +16052,7 @@ impl eframe::App for WaveApp {
         }
         // Shift+Space: record now (C031); while recording it stops the take.
         if !typing && consume_record_now(&ctx) {
-            if self.rec.is_active() {
-                self.finish_recording(true, &ctx);
-            } else if self.rec.is_armed() {
-                self.rec.disarm();
-            } else {
-                let _ = self.quick_record();
-            }
+            self.record_now(&ctx);
         }
         // While the shortcuts dialog waits for a chord, or its search box has the keyboard, keys
         // are not commands (f46).
