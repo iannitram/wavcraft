@@ -1,51 +1,82 @@
-//! Rows refused before a batch starts, because their output would land on a file the queue
-//! still needs or on another row's output.
+//! Which file a path names, also before it exists, and the rows refused before a batch starts
+//! because their output would land on a file the queue still needs.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use super::{Job, output_name};
 
-/// The real path of `p`, or of its folder with its name when it does not exist yet, in lower
-/// case: names that differ only in case are one file on macOS and Windows.
-fn key(p: &Path) -> Option<String> {
-    let real: PathBuf = match p.canonicalize() {
-        Ok(c) => c,
-        Err(_) => p.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new(".")).canonicalize().ok()?.join(p.file_name()?),
-    };
-    Some(real.to_string_lossy().to_lowercase())
+/// The path `p` will name once its missing folders are made: links are followed and `..` is taken
+/// as the system takes it, one component at a time, so a detour through a folder that does not
+/// exist yet ends where the write will.
+pub(super) fn real_path(p: &Path) -> PathBuf {
+    // `absolute` keeps `..` on Unix and folds it on Windows, as each system does when it opens.
+    let whole = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let mut out = PathBuf::new();
+    for part in whole.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::Normal(name) => {
+                out.push(name);
+                if let Ok(real) = out.canonicalize() {
+                    out = real;
+                }
+            }
+            root => out.push(root),
+        }
+    }
+    out
+}
+
+/// What tells two existing files apart: the device and the file number.
+#[cfg(unix)]
+fn identity(p: &Path) -> Option<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
+}
+
+/// What tells two existing files apart: the canonical path, which has the case on disk.
+#[cfg(not(unix))]
+fn identity(p: &Path) -> Option<PathBuf> {
+    p.canonicalize().ok()
+}
+
+/// Whether names differing only in case are taken for one file before either exists.
+const CASE_BLIND: bool = cfg!(any(target_os = "macos", windows));
+
+/// Do the two [`real_path`]s name the same file? Either may not exist yet.
+pub(super) fn same_real(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (identity(a), identity(b)) {
+        // The file system decides: case matters on some and not on others.
+        (Some(a), Some(b)) => a == b,
+        (None, None) => CASE_BLIND && a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase(),
+        _ => false,
+    }
 }
 
 /// Do the two paths name the same file? (The target may not exist yet.)
 pub(super) fn same_file(a: &Path, b: &Path) -> bool {
-    key(a).is_some_and(|a| key(b).is_some_and(|b| a == b))
+    same_real(&real_path(a), &real_path(b))
 }
 
-/// For each row, why it must not run, or `None`. Refused whatever `overwrite` says: an output on
-/// another row's input, and an output an earlier row already makes. A row over its own input is
-/// left to the runner's overwrite check.
+/// For each row, why it must not run, or `None`: its output is another row's input, which is
+/// refused whatever `overwrite` says. A row over its own input is left to the runner's overwrite
+/// check, and so is an output an earlier row has made, which only the run can tell.
 pub(super) fn refusals(job: &Job) -> Vec<Option<String>> {
-    let inputs: Vec<Option<String>> = job.inputs.iter().map(|p| key(p)).collect();
-    let mut claimed: Vec<(String, usize)> = Vec::new();
+    let inputs: Vec<PathBuf> = job.inputs.iter().map(|p| real_path(p)).collect();
     job.inputs
         .iter()
         .enumerate()
         .map(|(row, input)| {
             let target = job.out_dir.join(output_name(&job.pattern, input, row).ok()?);
-            // A folder not made yet has no real path; its targets are compared as written.
-            let id = key(&target).unwrap_or_else(|| target.to_string_lossy().to_lowercase());
-            let queued = inputs.iter().enumerate().find(|(other, k)| *other != row && k.as_deref() == Some(id.as_str()));
-            if let Some((other, _)) = queued {
-                return Some(format!(
-                    "the output {} is the input of row {} in this queue; choose another folder or name pattern",
-                    target.display(),
-                    other + 1
-                ));
-            }
-            if let Some((_, first)) = claimed.iter().find(|(k, _)| *k == id) {
-                return Some(format!("row {} already makes {}; use {{n}} in the name pattern", first + 1, target.display()));
-            }
-            claimed.push((id, row));
-            None
+            let real = real_path(&target);
+            let (other, _) = inputs.iter().enumerate().find(|(other, k)| *other != row && same_real(k, &real))?;
+            Some(format!("the output {} is the input of row {} in this queue; choose another folder or name pattern", target.display(), other + 1))
         })
         .collect()
 }
