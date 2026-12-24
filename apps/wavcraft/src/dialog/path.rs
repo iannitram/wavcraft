@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use egui::{FontId, Response, TextStyle, Ui};
+use egui::{FontId, Label, Response, RichText, TextStyle, Ui};
 
 /// The mark that stands for the part left out.
 const GAP: char = '…';
@@ -34,7 +34,7 @@ pub(crate) fn shortened(text: &str, fits: impl Fn(&str) -> bool) -> String {
 }
 
 /// `text` shortened to the dialogs' path width in the `style` font. Show the whole on hover.
-pub(crate) fn elide_middle(ui: &Ui, style: TextStyle, text: &str) -> String {
+fn elide_middle(ui: &Ui, style: TextStyle, text: &str) -> String {
     let font: FontId = style.resolve(ui.style());
     let width = crate::theme::metrics().dialog_path_width;
     shortened(text, |t| ui.painter().layout_no_wrap(t.to_string(), font.clone(), ui.visuals().text_color()).size().x <= width)
@@ -45,7 +45,7 @@ pub(crate) fn path_label(ui: &mut Ui, path: &Path) -> Response {
     let whole = path.display().to_string();
     let short = elide_middle(ui, TextStyle::Monospace, &whole);
     let cut = short != whole;
-    let label = ui.monospace(short);
+    let label = ui.add(Label::new(RichText::new(short).monospace()).extend());
     if cut { label.on_hover_text(whole) } else { label }
 }
 

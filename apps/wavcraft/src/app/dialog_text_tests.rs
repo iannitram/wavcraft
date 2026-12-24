@@ -68,6 +68,19 @@ fn a_long_folder_is_cut_in_the_middle() {
     assert!(drawn.iter().all(|(_, r, _)| r.right() < 700.0), "the page is not widened: {drawn:?}");
 }
 
+#[test]
+fn the_take_folder_is_one_line_of_its_own() {
+    let scratch = Scratch::new("dialog-take");
+    let mut app = with_tone(&scratch);
+    let long: PathBuf = ["start", &"middle".repeat(40), "the end"].iter().collect();
+    app.settings.recordings_folder = Some(long);
+    app.rec.dialog = Some(app.rec.start_format(Some(2)));
+    let drawn = texts(&settle(&mut app));
+    let (shown, rect, _) = drawn.iter().find(|(t, ..)| t.starts_with("start")).expect("the folder, on its own");
+    assert!(shown.contains('…') && shown.ends_with("the end"), "{shown}");
+    assert!(rect.height() < 24.0, "on one line: {rect:?}");
+}
+
 /// Every outlined rectangle in `shape`.
 fn outlines(shape: &egui::Shape, out: &mut Vec<egui::Rect>) {
     match shape {

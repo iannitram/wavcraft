@@ -1053,7 +1053,7 @@ One row per test file. A test that is ignored is counted in "Tests"; a stub's te
 | `apps/wavcraft/src/app/ux_dialog_tests.rs` | The shortcut editor's own window, Auto Save in seconds, Noise Reduction's labels, the Help table. | 4 tests | I2, I3 | app.rs, app/help_list.rs |
 | `apps/wavcraft/src/app/dialog_tests.rs` | Every dialog opens in the middle of 1280x800; a dragged one stays and reopens in the middle. | 2 tests | I2 | app.rs, dialog/ |
 | `apps/wavcraft/src/app/dialog_keys_tests.rs` | The close box and Esc cancel; Esc takes the top dialog only; the filled button; the row's place and order. | 5 tests | I2 | app.rs, dialog/ |
-| `apps/wavcraft/src/app/dialog_text_tests.rs` | Plurals, title case, spelling, label before value, long paths, group widths. | 5 tests | I2, I3 | app.rs, dialog/path.rs |
+| `apps/wavcraft/src/app/dialog_text_tests.rs` | Plurals, title case, spelling, label before value, long paths, group widths. | 6 tests | I2, I3 | app.rs, dialog/path.rs |
 | `apps/wavcraft/src/dialog/path_tests.rs` | The middle of a long text left out, start and end kept. | 1 test | I2 | dialog/path.rs |
 | `apps/wavcraft/src/app/ux_effect_tests.rs` | Effect windows drag, hold no dead controls, Normalize fits its rows, Parametric Equalizer handle labels read in every set. | 6 tests | E5, G3 | effect_dialog |
 | `apps/wavcraft/src/app/ux_status_tests.rs` | Failed-open line, job progress bar, marker names on the ruler, amplitude marks. | 7 tests | A1, B1, H1 | app/status_bits.rs, app/ruler_labels.rs |

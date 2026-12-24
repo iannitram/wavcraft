@@ -3,12 +3,12 @@
 mod format;
 mod target;
 
-use wavcraft_core::i18n::{tr, tr_args};
+use wavcraft_core::i18n::tr;
 use wavcraft_core::record::RecFormat;
 
 use super::Recording;
 use super::args::record_dir;
-use crate::dialog::{Buttons, Dialog, elide_middle};
+use crate::dialog::{Buttons, Dialog, path_label};
 
 impl Recording {
     /// The new-recording dialog. Returns the format when Start is clicked.
@@ -32,9 +32,8 @@ impl Recording {
             }
             match record_dir(folder.as_deref()) {
                 Ok(d) => {
-                    let whole = d.display().to_string();
-                    let short = elide_middle(ui, egui::TextStyle::Body, &whole);
-                    ui.label(tr_args("recording.saved_in", &[&short])).on_hover_text(whole);
+                    ui.label(tr("recording.saved_in"));
+                    path_label(ui, &d);
                 }
                 Err(e) => {
                     ui.label(e);
