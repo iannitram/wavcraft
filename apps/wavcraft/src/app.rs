@@ -18076,6 +18076,8 @@ mod dialog_esc_tests;
 #[cfg(test)]
 mod dialog_keys_tests;
 #[cfg(test)]
+mod dialog_resize_tests;
+#[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
 mod dialog_text_tests;
