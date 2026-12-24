@@ -12,6 +12,7 @@ use crate::multitrack_ui::Replace;
 
 mod close;
 mod documents;
+mod parked;
 mod work;
 
 use work::Token;
@@ -29,6 +30,8 @@ pub(super) struct QuitState {
     pub(super) takes: Vec<(PathBuf, bool)>,
     /// The parked document the unsaved prompt asks about without bringing it up.
     about: Option<u64>,
+    /// The document whose save the prompt started that way, and the one then in front.
+    beside: Option<(u64, u64)>,
     /// The take under way is a timed one the user agreed to stop: it runs on as other work does.
     pub(super) keeps_take: bool,
 }
@@ -90,7 +93,6 @@ impl WaveApp {
             });
         if keep {
             self.quit.asking = false;
-            self.quit.consent.clear();
         } else if quit {
             self.quit.asking = false;
             self.quit.consent.extend(work.tokens);

@@ -44,6 +44,7 @@ pub(in crate::app) struct Work {
 }
 
 impl Work {
+    /// Name a piece of droppable work, if it is running (`token` says which run).
     fn add(&mut self, name: String, token: Option<Token>) {
         if let Some(token) = token {
             self.droppable.push(name);

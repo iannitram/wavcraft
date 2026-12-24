@@ -28,6 +28,15 @@ impl RackPanel {
         Ok(())
     }
 
+    /// A scan that runs until the returned sender answers or is dropped, with no worker.
+    #[cfg(test)]
+    pub(crate) fn pretend_scan(&mut self) -> std::sync::mpsc::Sender<wavcraft_core::vst3::ScanReport> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.scan = Some(rx);
+        self.scans += 1;
+        tx
+    }
+
     /// Which scan is running, counted from the first.
     pub fn scan_serial(&self) -> Option<u64> {
         self.scan.as_ref().map(|_| self.scans)

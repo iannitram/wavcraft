@@ -37,11 +37,12 @@ impl WaveApp {
     /// A close that is no longer under way was called off: the consent goes with it, and a take
     /// it ended opens as after Stop.
     fn quit_settle(&mut self, ctx: &Context, closing: bool) {
-        if self.allow_close || self.quit.asking || self.quit.resent || self.quit_prompt_up() {
+        if self.allow_close || self.quit.asking || self.quit_prompt_up() {
             return;
         }
         self.quit.consent.clear();
         self.quit.keeps_take = false;
+        self.quit.beside = None;
         // Not under another prompt: it keeps to the file it asks about.
         if closing || self.open_prompt || self.confirm_close {
             return;
@@ -60,19 +61,27 @@ impl WaveApp {
         }
     }
 
-    /// An unsaved prompt of a close is up, or its save is being written.
+    /// An unsaved prompt of a close is up, its save is being written, or the close it sent is
+    /// still on its way: nothing may come in front of what the next prompt asks about.
     pub(in crate::app) fn quit_prompt_up(&self) -> bool {
-        (self.confirm_close && !self.closing_doc) || self.mtv.replacing == Some(Replace::Quit) || self.quit_saving()
+        self.quit.resent || (self.confirm_close && !self.closing_doc) || self.mtv.replacing == Some(Replace::Quit) || self.quit_saving()
     }
 
+    /// The Save of a close's prompt is being written.
     fn quit_saving(&self) -> bool {
         !self.closing_doc && self.saving.as_ref().is_some_and(|s| s.then_close)
     }
 
-    /// Consented work that ends while the close saves waits, or its edit would keep the window
-    /// from closing.
+    /// Consented work that ends while the close saves waits, up to the frame the close arrives
+    /// again: its edit would have the saved document asked about a second time.
     pub(in crate::app) fn quit_holds_edits(&self) -> bool {
-        !self.quit.consent.is_empty() && self.quit_saving()
+        !self.quit.consent.is_empty() && (self.quit.resent || self.quit_saving())
+    }
+
+    /// Whether the save of `doc`, written while it was parked, was one the close made where the
+    /// document is, with the same document still in front: only then does the close go on.
+    pub(in crate::app) fn quit_saved_beside(&mut self, doc: u64) -> bool {
+        self.quit.beside.take() == Some((doc, self.doc_id))
     }
 
     /// Consented work that ends under a prompt must not put a new document in front of it.

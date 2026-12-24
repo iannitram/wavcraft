@@ -98,6 +98,7 @@ record.recorded = Recorded {0}
 record.take_kept = The take was not put in the file. It is kept in {0}
 quit.title = Work is still running
 quit.running = Still running: {0}
+quit.close_dialog=Close the effect dialog first
 quit.drop = Quitting now stops this work, and its result is lost.
 quit.writing = Files are still being written. You can quit once they are done.
 button.quit_drop = Quit and Stop It

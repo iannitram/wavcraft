@@ -3712,6 +3712,9 @@ impl WaveApp {
             None => {
                 self.stop_effect_preview();
                 self.set_audio(None);
+                // Their scans read a file that is gone.
+                self.freq.reset();
+                self.meters.new_file();
                 self.generation += 1;
                 self.spectrum = None;
                 self.edit_picture = Default::default();
@@ -6146,10 +6149,14 @@ impl WaveApp {
     fn set_tempo(&mut self, tempo: Tempo) {
         self.tempo = tempo;
         self.player.set_metronome(self.player.metronome(), tempo);
-        if self.doc_path.as_os_str().is_empty() {
-            return;
+        if !self.doc_path.as_os_str().is_empty() {
+            self.keep_tempo(&self.doc_path.clone(), tempo);
         }
-        self.settings.set_tempo_for(&self.doc_path, tempo);
+    }
+
+    /// Remember `tempo` for the file at `path`.
+    fn keep_tempo(&mut self, path: &Path, tempo: Tempo) {
+        self.settings.set_tempo_for(path, tempo);
         if let Some(file) = &self.settings_path
             && let Err(e) = self.settings.save(file)
         {
@@ -10135,6 +10142,7 @@ impl WaveApp {
             // close request stay as they are.
             Ok(()) if doc_id != self.doc_id => {
                 if let Some(slot) = self.docs.parked_mut().iter_mut().find(|s| s.doc_id == doc_id) {
+                    let tempo = slot.tempo;
                     let closes = closes_after_save(slot.editor.as_ref().map(|e| e.history.current()), &state);
                     slot.saved = Some(state);
                     slot.doc_path = path.clone();
@@ -10146,8 +10154,11 @@ impl WaveApp {
                         doc.path = path.clone();
                     }
                     self.notice = Some(format!("Saved {} ({} {})", path.display(), ty.describe(), label));
+                    if tempo != Tempo::default() {
+                        self.keep_tempo(&path, tempo);
+                    }
                     // The close's Save of a document that was asked about where it is.
-                    if then_close && closes && !self.closing_doc {
+                    if then_close && closes && self.quit_saved_beside(doc_id) {
                         self.close_again(ctx);
                     }
                 } else {
