@@ -102,7 +102,7 @@ impl WaveApp {
 
     /// Why the close's Don't Save cannot remove the current document. Work the user agreed to
     /// stop does not stand in the way: removing the document stops it.
-    fn quit_discard_blocked(&self) -> Option<String> {
+    pub(super) fn quit_discard_blocked(&self) -> Option<String> {
         if self.quit.consent.is_empty() {
             return self.close_blocked();
         }

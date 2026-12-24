@@ -56,6 +56,17 @@ fn a_finished_scan_of_a_hidden_panel_is_not_named() {
 }
 
 #[test]
+fn a_finished_frequency_scan_of_a_hidden_panel_is_not_named() {
+    let scratch = Scratch::new("quit-freq-done");
+    let mut app = saved(&scratch);
+    let state = app.editor.as_ref().map(|e| e.history.current().clone()).expect("a document");
+    let channels = app.editor.as_ref().map(|e| e.channels).expect("channels");
+    app.freq.start_scan(&state, channels, 0..state.len_frames());
+    assert!(app.quit_has_work());
+    until(&mut app, |a| !a.quit_has_work());
+}
+
+#[test]
 fn a_vst3_scan_that_answered_is_not_named() {
     let scratch = Scratch::new("quit-vst3-done");
     let mut app = saved(&scratch);

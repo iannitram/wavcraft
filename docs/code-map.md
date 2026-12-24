@@ -1069,9 +1069,10 @@ One row per test file. A test that is ignored is counted in "Tests"; a stub's te
 | `apps/wavcraft/src/app/quit_guard_take_edge_tests.rs` | A take at the edges: timed as the window goes, no audio, a failed writer, another file on its way. | 4 | A1 | app/quit_guard/close.rs |
 | `apps/wavcraft/src/app/quit_guard_hold_tests.rs` | Results and takes wait while a close saves and while its close is on the way, through whole frames. | 3 | A1 | app/quit_guard/close.rs |
 | `apps/wavcraft/src/app/quit_guard_switched_tests.rs` | The user switches to, closes or opens a file under a close's prompt or save. | 4 | A1 | app/quit_guard/documents.rs |
-| `apps/wavcraft/src/app/quit_guard_scan_tests.rs` | User scans are named and stopped; the app's own are not. | 6 | A1 | app/quit_guard/work.rs |
+| `apps/wavcraft/src/app/quit_guard_scan_tests.rs` | User scans are named and stopped; the app's own are not. | 7 | A1 | app/quit_guard/work.rs |
 | `apps/wavcraft/src/app/quit_guard_names_tests.rs` | The question names each kind of running work. | 3 | A1 | app/quit_guard/work.rs |
 | `apps/wavcraft/src/app/quit_guard_open_prompt_tests.rs` | The open prompt under a close: one click answers one prompt, and a take the close ended waits for it and for its save. | 3 | A1 | app/quit_guard/close.rs, app.rs |
+| `apps/wavcraft/src/app/quit_guard_discard_tests.rs` | Removing a document or closing the window stops each kind of work; Don't Save still waits for a recording or an effect dialog. | 5 | A1 | app/quit_guard/parked.rs, app/quit_guard/work.rs, app/quit_guard/documents.rs |
 | `apps/wavcraft/src/app/clip_source_tests.rs` | CLIP edit's temp folder is private and ignores a planted link. | 1 | A2 | app.rs (CLIP edit) |
 | `apps/wavcraft/src/app/open_guard_tests.rs` | Opening a file while an effect runs never loses the result. | 5 | A1 | app/open_guard.rs |
 | `apps/wavcraft/src/app/record_start_tests.rs` | Starting a take stops the dialog previews. | 2 | J1 | app/record_start.rs |

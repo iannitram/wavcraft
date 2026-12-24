@@ -20,6 +20,7 @@ pub(super) enum Token {
 }
 
 impl PartialEq for Token {
+    /// The same run of the same work.
     fn eq(&self, other: &Token) -> bool {
         match (self, other) {
             (Token::Flag(a), Token::Flag(b)) => Arc::ptr_eq(a, b),

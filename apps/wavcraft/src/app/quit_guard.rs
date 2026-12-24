@@ -112,6 +112,9 @@ mod consent_docs_tests;
 #[path = "quit_guard_consent_tests.rs"]
 mod consent_tests;
 #[cfg(test)]
+#[path = "quit_guard_discard_tests.rs"]
+mod discard_tests;
+#[cfg(test)]
 #[path = "quit_guard_hold_tests.rs"]
 mod hold_tests;
 #[cfg(test)]
