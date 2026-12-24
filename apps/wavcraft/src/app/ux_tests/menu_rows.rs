@@ -156,5 +156,11 @@ fn play_and_record_stay_on_screen_in_every_face_and_layout() {
         win.app.settings.layout_style = LayoutStyle::Workbench;
         win.draw();
         assert!(win.shows("▶"), "{face:?}: the Workbench transport has Play");
+        // Record there is a painted red dot, with no text.
+        let m = crate::theme::metrics();
+        let (dot, red) = ((m.control_height * 0.34).max(m.space_s), crate::theme::pal().alert);
+        let shapes = win.frame(Vec::new()).shapes;
+        let record = shapes.iter().any(|s| matches!(&s.shape, Shape::Circle(c) if c.radius == dot && c.fill == red));
+        assert!(record, "{face:?}: and Record");
     }
 }

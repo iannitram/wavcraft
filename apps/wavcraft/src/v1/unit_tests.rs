@@ -116,6 +116,17 @@ fn release_menus_list_nothing_deliberately_not_in_v1() {
     }
 }
 
+/// menus-26: the lone Waveform Editor radio follows the rule in a release build.
+#[test]
+fn the_lone_editor_radio_is_gated_in_view() {
+    let lines: Vec<&str> = include_str!("../app.rs").lines().map(str::trim).collect();
+    let gate = "let choice = offered::editor_choice(v1::RELEASE);";
+    assert!(lines.contains(&gate), "app.rs lacks `{gate}`");
+    let radio: Vec<&&str> = lines.iter().filter(|l| l.contains("menus::bar::WAVEFORM_EDITOR.label()")).collect();
+    assert_eq!(radio.len(), 1, "{radio:?}");
+    assert!(radio[0].contains("choice && ui.menu_radio_value("), "{radio:?}");
+}
+
 #[test]
 fn the_mixer_panel_is_gated_behind_multitrack() {
     let lines: Vec<&str> = include_str!("../app.rs").lines().collect();
