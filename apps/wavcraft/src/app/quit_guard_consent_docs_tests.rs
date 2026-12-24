@@ -49,6 +49,8 @@ fn the_parked_document_is_saved_or_discarded_where_it_is() {
         assert!(frame(&mut app, true, Vec::new()).0 && app.quit.about.is_some());
         let out: PathBuf = scratch.0.join("second.wav");
         app.scripted_pick = Some(Some(out.clone()));
+        let tempo = Tempo { bpm: 93.0, ..Default::default() };
+        app.docs.parked_mut()[0].tempo = tempo;
         click(&mut app, answer);
         let ctx = app.ctx.clone();
         while app.saving.is_some() {
@@ -57,6 +59,7 @@ fn the_parked_document_is_saved_or_discarded_where_it_is() {
         }
         assert_eq!((app.doc_id, out.is_file()), (first, answer == "button.save"), "{answer}: {:?}", app.error);
         assert!(app.running.is_some(), "{answer}");
+        assert_eq!(app.settings.tempo_for(&out) == tempo, answer == "button.save", "{answer}: its tempo goes with it");
         assert!(!frame(&mut app, true, Vec::new()).0, "{answer}: the window closes");
         assert!(app.running.is_none());
     }
