@@ -114,3 +114,24 @@ fn every_dialog_opens_in_the_middle_of_a_1280_by_800_window() {
         assert!(centred(rect), "{name}: {rect:?}");
     }
 }
+
+#[test]
+fn about_and_the_statistics_have_no_collapse_triangle() {
+    for title in ["About WavCraft", "Sample Statistics", "Amplitude/Loudness Statistics"] {
+        let scratch = Scratch::new("dialog-collapse");
+        let mut app = with_tone(&scratch);
+        (app.show_about, app.stats.show, app.meters.show_stats) =
+            (title == "About WavCraft", title == "Sample Statistics", title.starts_with("Amplitude"));
+        settle(&mut app);
+        let id = Id::new(Some(title));
+        let rect = app.ctx.memory(|m| m.area_rect(id)).expect("open");
+        // Where the triangle would be.
+        let corner = rect.left_top() + vec2(16.0, 16.0);
+        drag(&mut app, corner, corner);
+        for _ in 0..4 {
+            settle(&mut app);
+        }
+        let after = app.ctx.memory(|m| m.area_rect(id)).expect("still open");
+        assert!((after.height() - rect.height()).abs() < 2.0, "{title}: {rect:?} -> {after:?}");
+    }
+}

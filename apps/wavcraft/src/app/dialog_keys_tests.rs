@@ -1,56 +1,28 @@
-//! The dialogs' button rows (design audit dialogs-18): the close box and Esc do what Cancel does,
-//! Esc goes to the dialog on top only, and only the button Enter presses is filled.
+//! The dialogs' button rows (design audit dialogs-18): Esc goes to the dialog on top only, and only the button Enter presses is filled.
 
 use egui::{Event, Key, Modifiers, Rect, vec2};
 
-use super::dialog_tests::{SCREEN, drag, opened, windows};
+use super::dialog_cancel_tests::close_box;
+use super::dialog_tests::{SCREEN, opened, windows};
 use super::ux_probe_tests::{Scratch, at, frame, settle, texts, with_tone};
 use super::*;
 
-fn esc(app: &mut WaveApp) {
+pub(super) fn esc(app: &mut WaveApp) {
     let key = Event::Key { key: Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
     frame(app, SCREEN, vec![key]);
     settle(app);
 }
 
-/// Click the close box of a window that takes `rect`.
-fn close_box(app: &mut WaveApp, rect: Rect) {
-    let x = rect.right_top() + vec2(-16.0, 16.0);
-    drag(app, x, x);
-    settle(app);
-}
-
-/// Every prompt and dialog that asks: how to open it, and whether it is still up.
 #[test]
-fn the_close_box_and_esc_cancel() {
-    type Case = (&'static str, fn(&mut WaveApp), fn(&WaveApp) -> bool);
-    let cases: [Case; 6] = [
-        ("unsaved close", |a| a.close_doc().expect("it asks"), |a| a.confirm_close),
-        ("unsaved open", |a| a.request_open(vec!["other.wav".into()]), |a| a.open_prompt || !a.open_queue.is_empty()),
-        ("unsaved session", |a| a.mtv.replacing = Some(crate::multitrack_ui::Replace::NewSession), |a| a.mtv.replacing.is_some()),
-        ("clear history", |a| a.confirm_clear_history = true, |a| a.confirm_clear_history),
-        ("save as", |a| a.export_open = true, |a| a.export_open),
-        ("new audio", |a| a.new_audio = Some(Default::default()), |a| a.new_audio.is_some()),
-    ];
-    for (name, open, up) in cases {
-        for by_box in [false, true] {
-            let scratch = Scratch::new("dialog-cancel");
-            let mut app = with_tone(&scratch);
-            settle(&mut app);
-            let before = windows(&app);
-            open(&mut app);
-            settle(&mut app);
-            assert!(up(&app), "{name} is up");
-            let (_, rect) = opened(&app, &before);
-            if by_box {
-                close_box(&mut app, rect)
-            } else {
-                esc(&mut app)
-            }
-            assert!(!up(&app), "{name}: {} leaves it up", if by_box { "the close box" } else { "Esc" });
-            assert!(app.editor.is_some() && app.unsaved() && app.error.is_none(), "{name}: nothing else happened: {:?}", app.error);
-        }
-    }
+fn esc_on_a_dialog_is_not_also_the_panels() {
+    let scratch = Scratch::new("dialog-claim");
+    let mut app = with_tone(&scratch);
+    app.set_band(Some(Band::default()));
+    app.new_audio = Some(Default::default());
+    settle(&mut app);
+    esc(&mut app);
+    assert!(app.new_audio.is_none(), "the dialog on top closed");
+    assert!(app.band.is_some(), "and the selection behind it did not see the key");
 }
 
 #[test]

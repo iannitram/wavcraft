@@ -109,3 +109,17 @@ fn ago(t: Option<SystemTime>) -> String {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{ago, steps};
+
+    #[test]
+    fn one_of_a_thing_is_not_said_in_the_plural() {
+        assert_eq!((steps(1), steps(2)), ("1 step".to_string(), "2 steps".to_string()));
+        let day = std::time::Duration::from_secs(86_400);
+        let now = std::time::SystemTime::now();
+        assert_eq!(ago(now.checked_sub(day)), "saved 1 day ago");
+        assert_eq!(ago(now.checked_sub(day * 3)), "saved 3 days ago");
+    }
+}

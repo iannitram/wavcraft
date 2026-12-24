@@ -18069,6 +18069,8 @@ mod clip_source_tests;
 #[cfg(test)]
 mod check_here_tests;
 #[cfg(test)]
+mod dialog_cancel_tests;
+#[cfg(test)]
 mod dialog_keys_tests;
 #[cfg(test)]
 mod dialog_tests;
