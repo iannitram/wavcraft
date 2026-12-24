@@ -955,7 +955,7 @@ pub struct WaveApp {
     meta_filter: String,
     meta_sets: wavcraft_core::meta_view::DisplaySets,
     meta_set_name: String,
-    /// Video › Attach video file…: the picture of a video file at the playhead (f122).
+    /// Video › Attach Video File…: the picture of a video file at the playhead (f122).
     video: Option<VideoPanel>,
     show_video: bool,
     /// Control-channel `VIDEO frame` requests waiting for their picture.
@@ -4706,7 +4706,7 @@ impl WaveApp {
         self.show_video = true;
     }
 
-    /// Associate a video file with the open document (Video › Attach video file…).
+    /// Associate a video file with the open document (Video › Attach Video File…).
     fn attach_video(&mut self, path: PathBuf, ctx: &egui::Context) -> Result<(), String> {
         if self.editor.is_none() {
             return Err("open a file first: the video goes with the open document".to_string());

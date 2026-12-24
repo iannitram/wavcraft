@@ -13,7 +13,7 @@ use crate::menu_edges::EdgedUi;
 const RANGES_DB: [u32; 7] = [40, 60, 80, 100, 120, 140, 160];
 
 impl WaveApp {
-    /// View > Frequency scale (linear, logarithmic above 1 kHz, fully logarithmic) and Reset
+    /// View > Frequency Scale (linear, logarithmic above 1 kHz, fully logarithmic) and Reset
     /// frequency range.
     pub(in crate::app) fn frequency_scale_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button(tr("menu.frequency_scale"), |ui| {
