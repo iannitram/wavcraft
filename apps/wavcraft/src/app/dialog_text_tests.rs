@@ -69,6 +69,17 @@ fn a_long_folder_is_cut_in_the_middle() {
 }
 
 #[test]
+fn a_long_recordings_folder_is_cut_in_the_middle() {
+    let scratch = Scratch::new("dialog-recordings");
+    let mut app = with_tone(&scratch);
+    let long: PathBuf = ["start", &"middle".repeat(40), "the-end"].iter().collect();
+    app.settings.recordings_folder = Some(long);
+    let drawn = page(&mut app, PrefPage::PlaybackRecording);
+    let shown = &drawn.iter().find(|(t, ..)| t.starts_with("start")).expect("the folder").0;
+    assert!(shown.contains('…') && shown.ends_with("the-end"), "{shown}");
+}
+
+#[test]
 fn the_take_folder_is_one_line_of_its_own() {
     let scratch = Scratch::new("dialog-take");
     let mut app = with_tone(&scratch);

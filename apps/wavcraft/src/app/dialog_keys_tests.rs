@@ -3,7 +3,7 @@
 use egui::{Event, Key, Modifiers};
 
 use super::dialog_cancel_tests::close_box;
-use super::dialog_tests::{SCREEN, opened, windows};
+use super::dialog_tests::{SCREEN, drag, opened, windows};
 use super::ux_probe_tests::{Scratch, at, frame, settle, texts, with_tone};
 use super::*;
 
@@ -80,6 +80,46 @@ fn only_the_button_enter_presses_is_marked() {
     app.confirm_clear_history = true;
     settle(&mut app);
     assert!(!marked(&mut app, "Clear"));
+}
+
+#[test]
+fn edit_tempo_marks_ok_only_in_the_time_signature() {
+    let scratch = Scratch::new("dialog-tempo");
+    let mut app = with_tone(&scratch);
+    let ctx = app.ctx.clone();
+    assert!(app.control_request("ACTION view.editTempo", &ctx).starts_with("OK"));
+    let drawn = texts(&settle(&mut app));
+    assert!(!marked(&mut app, "OK"), "Enter does nothing yet");
+    let field = at(&drawn, "4/4").center();
+    drag(&mut app, field, field);
+    settle(&mut app);
+    assert!(marked(&mut app, "OK"));
+}
+
+#[test]
+fn the_quit_question_and_the_unsaved_prompts_mark_no_button() {
+    let prompts: [(fn(&mut WaveApp), [&str; 2]); 4] = [
+        (
+            |a| {
+                let ctx = a.ctx.clone();
+                assert!(a.control_request("JOB testslow 30000", &ctx).starts_with("OK"));
+                a.quit.asking = true;
+            },
+            ["Quit and Stop It", "Keep Working"],
+        ),
+        (|a| a.close_doc().expect("it asks"), ["Save", "Cancel"]),
+        (|a| a.request_open(vec!["other.wav".into()]), ["Save", "Cancel"]),
+        (|a| a.mtv.replacing = Some(crate::multitrack_ui::Replace::NewSession), ["Save", "Cancel"]),
+    ];
+    for (open, buttons) in prompts {
+        let scratch = Scratch::new("dialog-unmarked");
+        let mut app = with_tone(&scratch);
+        open(&mut app);
+        settle(&mut app);
+        for label in buttons {
+            assert!(!marked(&mut app, label), "{label}");
+        }
+    }
 }
 
 #[test]

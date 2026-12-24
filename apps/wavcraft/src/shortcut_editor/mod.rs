@@ -62,4 +62,10 @@ impl ShortcutDialog {
     pub fn capturing(&self) -> bool {
         self.capturing
     }
+
+    /// Wait for a chord, as the Assign button does.
+    #[cfg(test)]
+    pub fn start_capture(&mut self) {
+        self.capturing = true;
+    }
 }

@@ -2,7 +2,7 @@
 
 use crate::check_panel::CheckRun;
 use crate::confirm_delete::{Doomed, confirm_delete};
-use crate::dialog::{Buttons, Dialog, Press, claim_escape, escape, path_label};
+use crate::dialog::{Buttons, Dialog, Press, begin_escape, claim_escape, end_escape, escape, path_label};
 use crate::empty_run::empty_run;
 use crate::float_size::float_size;
 use crate::menu_edges::{Edged, EdgedUi};
@@ -15992,6 +15992,7 @@ impl eframe::App for WaveApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        begin_escape(&ctx, self.shortcut_dialog.as_ref().is_some_and(|d| d.capturing()));
         self.check_run.poll();
         self.expire_refusal();
         self.apply_look(&ctx);
@@ -16017,9 +16018,7 @@ impl eframe::App for WaveApp {
         }
         // Running work is asked about first; the unsaved prompts wait for that answer.
         self.quit_prompts(&ctx);
-        if !self.shortcut_dialog.as_ref().is_some_and(|d| d.capturing()) {
-            claim_escape(&ctx);
-        }
+        claim_escape(&ctx);
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
         self.transcript_confirm_window(&ctx);
@@ -16387,6 +16386,7 @@ impl eframe::App for WaveApp {
         if self.layout_dirty && !ctx.input(|i| i.pointer.any_down()) {
             self.save_panels();
         }
+        end_escape(&ctx);
         self.frame_timer_end();
     }
 }
@@ -18070,6 +18070,9 @@ mod clip_source_tests;
 mod check_here_tests;
 #[cfg(test)]
 mod dialog_cancel_tests;
+#[cfg(test)]
+#[path = "app/dialog_esc_tests.rs"]
+mod dialog_esc_tests;
 #[cfg(test)]
 mod dialog_keys_tests;
 #[cfg(test)]

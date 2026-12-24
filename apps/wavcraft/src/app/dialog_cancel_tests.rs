@@ -15,6 +15,19 @@ pub(super) fn close_box(app: &mut WaveApp, rect: Rect) {
     settle(app);
 }
 
+/// A take a crashed recording left, which the Recover Unsaved Work window offers.
+fn leftover_take(app: &mut WaveApp) {
+    let fmt = app.rec.start_format(Some(2));
+    let take = wavcraft_core::take_recovery::UnfinishedTake { path: "a.wav".into(), marker: "a.rec".into(), fmt, frames: 48_000, header_ok: true };
+    app.recovery.takes.push(take);
+}
+
+/// "Later" puts the window away; the take stays.
+fn recovery_up(app: &WaveApp) -> bool {
+    let id = egui::Id::new(Some(tr("dialog.recovery")));
+    app.ctx.memory(|m| m.areas().visible_last_frame(&egui::LayerId::new(egui::Order::Middle, id)))
+}
+
 /// Every prompt and dialog that asks: how to open it, and whether it is still up.
 #[test]
 fn the_close_box_and_esc_cancel() {
@@ -23,7 +36,7 @@ fn the_close_box_and_esc_cancel() {
         let ctx = app.ctx.clone();
         assert!(app.control_request(line, &ctx).starts_with("OK"), "{line}");
     }
-    let cases: [Case; 19] = [
+    let cases: [Case; 21] = [
         ("unsaved close", |a| a.close_doc().expect("it asks"), |a| a.confirm_close),
         ("unsaved open", |a| a.request_open(vec!["other.wav".into()]), |a| a.open_prompt || !a.open_queue.is_empty()),
         ("unsaved session", |a| a.mtv.replacing = Some(crate::multitrack_ui::Replace::NewSession), |a| a.mtv.replacing.is_some()),
@@ -43,6 +56,8 @@ fn the_close_box_and_esc_cancel() {
         ("preferences", |a| a.open_preferences(), |a| a.prefs.is_some()),
         ("generator", |a| run(a, "GENERATE_DIALOG tone"), |a| a.effect_dialog.is_some()),
         ("effect", |a| run(a, "EFFECT_DIALOG parametric_eq"), |a| a.effect_dialog.is_some()),
+        ("mix paste", |a| a.mix_paste = Some(mixpaste::Dialog::new()), |a| a.mix_paste.is_some()),
+        ("recovery", leftover_take, recovery_up),
     ];
     for (name, open, up) in cases {
         for by_box in [false, true] {

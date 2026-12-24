@@ -6,7 +6,7 @@ mod escape;
 mod path;
 
 pub(crate) use buttons::{Buttons, Press};
-pub(crate) use escape::{claim_escape, escape};
+pub(crate) use escape::{begin_escape, claim_escape, end_escape, escape};
 pub(crate) use path::path_label;
 
 use egui::{Align2, Context, Id, LayerId, Order, Ui};
