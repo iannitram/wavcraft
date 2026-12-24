@@ -26,8 +26,6 @@ struct State {
     reveal: Option<Id>,
     /// A row was run: close the menus once it has been drawn.
     ran: bool,
-    /// A menu that stays open when one of its rows is clicked.
-    stays: Option<Id>,
 }
 
 /// The stored state's id.
@@ -50,11 +48,6 @@ pub fn bar_menu<R>(ui: &mut Ui, label: impl Into<egui::WidgetText>, body: impl F
     let response = ui.menu_button(label.into(), body).response;
     with(ui.ctx(), |s| s.bar.push(response.id));
     response
-}
-
-/// Say that the popup `menu` stays open after a click on one of its rows, so Enter leaves it open too.
-pub fn stays_open(ctx: &egui::Context, menu: Id) {
-    with(ctx, |s| s.stays = Some(menu));
 }
 
 /// Inside a menu's scroll area, after its rows: bring the row the keyboard moved to into view.

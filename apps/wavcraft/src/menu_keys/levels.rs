@@ -29,26 +29,25 @@ pub(super) struct Level {
 pub fn after_draw(ctx: &Context) {
     let levels = open_levels(ctx);
     let focus = ctx.memory(|m| m.focused());
-    let (row, ran, stays) = with(ctx, |s| (s.row, std::mem::take(&mut s.ran), s.stays));
+    let (row, ran) = with(ctx, |s| (s.row, std::mem::take(&mut s.ran)));
     let shown = row.filter(|_| row == focus);
     if let Some((layer, r)) = levels.iter().find_map(|l| l.rows.iter().find(|r| Some(r.id) == shown).map(|r| (l.layer, r))) {
         let clip = ctx.read_response(r.id).map_or(r.rect, |x| x.interact_rect);
         let stroke = Stroke::new(theme::metrics().line_width * 2.0, theme::pal().accent);
         ctx.layer_painter(layer).with_clip_rect(clip).rect_stroke(r.rect, 0.0, stroke, StrokeKind::Inside);
     }
-    let closes = ran && levels.first().is_none_or(|l| stays != Some(l.layer.id));
-    if closes {
+    if ran {
         Popup::close_all(ctx);
         ctx.request_repaint();
     }
     // A closed menu gives the keyboard back.
-    if (closes || levels.is_empty())
+    if (ran || levels.is_empty())
         && let Some(row) = row
     {
         ctx.memory_mut(|m| m.surrender_focus(row));
         with(ctx, |s| (s.row, s.reveal, s.enter) = (None, None, None));
     }
-    with(ctx, |s| s.levels = if closes { Vec::new() } else { levels });
+    with(ctx, |s| s.levels = if ran { Vec::new() } else { levels });
 }
 
 /// The open menus of the frame just drawn, the root first.

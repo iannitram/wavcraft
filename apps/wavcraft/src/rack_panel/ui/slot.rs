@@ -77,7 +77,7 @@ impl RackPanel {
             if let Some(e) = effect {
                 // Stays open for typing in its name field: a preset's button closes it itself.
                 let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-                let (more, _) = egui::containers::menu::MenuButton::new("...").config(config).ui(ui, |ui| {
+                egui::containers::menu::MenuButton::new("...").config(config).ui(ui, |ui| {
                     ui.add(
                         egui::TextEdit::singleline(&mut self.slot_preset_name)
                             .desired_width(theme::metrics().rack_preset_name_width)
@@ -106,7 +106,6 @@ impl RackPanel {
                         }
                     }
                 });
-                crate::menu_keys::stays_open(ui.ctx(), more.id.with("popup"));
             }
         });
     }

@@ -1,6 +1,6 @@
 //! The keys of an open menu with a cut-off menu, the mouse and a right-click menu (menus-19).
 
-use egui::{Event, Key, Modifiers, Pos2};
+use egui::{Event, Key, Modifiers, Pos2, Shape};
 
 use super::Win;
 use super::menu_keys::{any_menu, highlighted, open_menu, press, walk_to};
@@ -56,4 +56,25 @@ fn a_right_click_menu_is_walked_too() {
     assert_eq!(win.ask("STATE"), both);
     press(&mut win, Key::Escape);
     assert!(!any_menu(&win));
+}
+
+/// The highlighted row has an edge in the accent colour, and only that row.
+#[test]
+fn the_highlighted_row_is_outlined() {
+    let mut win = Win::with_file("ux-outline");
+    open_menu(&mut win, "Edit");
+    press(&mut win, Key::ArrowDown);
+    let row = win.app.ctx.memory(|m| m.focused()).expect("a row");
+    let rect = win.app.ctx.read_response(row).expect("drawn").rect;
+    let width = crate::theme::metrics().line_width * 2.0;
+    let edges: Vec<_> = win
+        .frame(Vec::new())
+        .shapes
+        .into_iter()
+        .filter_map(|s| match s.shape {
+            Shape::Rect(r) if r.stroke.width == width && r.stroke.color == crate::theme::pal().accent => Some(r.rect),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(edges, [rect]);
 }
