@@ -115,7 +115,6 @@ fn each_result_that_changes_a_document_waits_for_the_close() {
     hold(&mut app, false);
     app.finish_inserting(&ctx);
     assert!(app.inserting.is_none());
-
     hold(&mut app, true);
     let plan = RecPlan { mode: RecMode::Insert, target: Default::default(), cursor: 0, selection: 0..0 };
     app.integrating = Some(Integrating { result: channel().1, base: base.clone(), doc_id: app.doc_id, path: PathBuf::new(), plan });
@@ -124,7 +123,6 @@ fn each_result_that_changes_a_document_waits_for_the_close() {
     hold(&mut app, false);
     app.finish_integration(&ctx);
     assert!(app.integrating.is_none());
-
     hold(&mut app, true);
     let (cancel, progress) = Default::default();
     app.opening = Some(Opening { path: PathBuf::new(), result: channel().1, cancel, progress, fresh: true, started: Instant::now() });
@@ -133,7 +131,6 @@ fn each_result_that_changes_a_document_waits_for_the_close() {
     hold(&mut app, false);
     app.finish_opening();
     assert!(app.opening.is_none());
-
     hold(&mut app, true);
     let (cancel, progress) = Default::default();
     app.appending = Some(Appending { to: AppendTo::New, paths: 1, result: channel().1, progress, cancel });
@@ -143,18 +140,24 @@ fn each_result_that_changes_a_document_waits_for_the_close() {
     app.finish_appending(&ctx);
     assert!(app.appending.is_none());
 
-    // No way to ask these two whether their worker is done: give them time.
+    // No way to ask these two whether their worker is done: give it time. One at a time, as a
+    // match under way holds a transcript back by itself.
     hold(&mut app, true);
-    app.matcher.start_run(base.clone());
     transcribe(&mut app);
-    let started = Instant::now();
-    while started.elapsed().as_millis() < 1_500 {
-        app.finish_match(&ctx);
+    for _ in 0..150 {
         app.poll_transcript();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert!(app.matcher.holds_work(), "match");
     assert!(app.transcript_run.running(), "transcript");
     hold(&mut app, false);
-    until(&mut app, |a| !a.matcher.holds_work() && !a.transcript_run.running());
+    until(&mut app, |a| !a.transcript_run.running());
+    hold(&mut app, true);
+    app.matcher.start_run(base);
+    for _ in 0..150 {
+        app.finish_match(&ctx);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(app.matcher.holds_work(), "match");
+    hold(&mut app, false);
+    until(&mut app, |a| !a.matcher.holds_work());
 }

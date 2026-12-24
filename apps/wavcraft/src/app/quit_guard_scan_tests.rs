@@ -62,7 +62,8 @@ fn a_vst3_scan_that_answered_is_not_named() {
     let tx = app.rack.pretend_scan();
     assert!(app.quit_has_work());
     tx.send(Default::default()).expect("sent");
-    until(&mut app, |a| !a.quit_has_work());
+    app.poll_hidden_scans();
+    assert!(!app.quit_has_work());
 }
 
 #[test]
