@@ -2,6 +2,7 @@
 //! on, and one that ends while another file is on its way.
 
 use super::super::transcript_land::tests::in_child;
+#[cfg(unix)]
 use super::super::ux_close_tests::until;
 use super::super::ux_probe_tests::{Scratch, with_tone};
 use super::super::*;
