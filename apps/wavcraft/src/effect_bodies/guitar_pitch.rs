@@ -3,14 +3,14 @@
 use egui::Ui;
 
 use super::widgets::{choice_menu, toggle};
-use crate::effect_frame::{SLIDER_W, group, row_label, slider_row, tick_slider, value_field};
+use crate::effect_frame::{SLIDER_W, group, row_label, slider_row, tick_slider, value_field, wide_group};
 use crate::theme;
 
 /// Pitch Shifter: Pitch Transpose (Semi-tones, Cents and the Ratio). WavCraft's shifter has one
 /// quality and sets its own splicing, so Audition's other two boxes are not shown.
 pub(super) fn pitch_shift(ui: &mut Ui, v: &mut [f64]) {
     let pal = theme::pal();
-    group(ui, "Pitch Transpose", |ui| {
+    wide_group(ui, "Pitch Transpose", |ui| {
         slider_row(ui, "Semi-tones:", 80.0, &mut v[0], -24.0..=24.0, &[-20.0, -10.0, 0.0, 10.0, 20.0], "", 0);
         slider_row(ui, "Cents:", 80.0, &mut v[1], -100.0..=100.0, &[-100.0, -50.0, 0.0, 50.0, 100.0], "", 0);
         ui.horizontal(|ui| {

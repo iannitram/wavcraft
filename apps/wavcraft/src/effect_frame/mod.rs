@@ -17,7 +17,7 @@ pub use footer_bar::footer;
 pub use freq_axis::{freq_grid, hz_x, x_hz};
 pub use presets::{PresetAction, presets_row};
 pub use sliders::{band_slider, slider_row, tick_slider, tick_text};
-pub use widgets::{group, row_label, value_field};
+pub use widgets::{group, row_label, value_field, wide_group};
 
 /// Width of a horizontal slider, and of a value readout.
 pub const SLIDER_W: f32 = 150.0;
