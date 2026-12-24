@@ -32,7 +32,7 @@ float.match	Match Loudness panel, floating	float:match	PANEL float match 300 200
 float.findings	Episode Check panel, floating	float:findings	PANEL float findings 300 200 520 460	?PANELS=>floating=findings	-
 float.transcript	Transcript panel, floating	float:transcript	PANEL float transcript 300 200 520 460	?PANELS=>floating=transcript	-
 panel.levels.hidden	Levels strip hidden	-	METERS show 0	?PANELS=>levels=0	-
-panel.metadata	Metadata panel	-	UI click #0 View ; UI click Metadata panel	Metadata	-
+panel.metadata	Metadata Panel	-	UI click #0 View ; UI click Metadata Panel	Metadata	-
 panel.maximized	A maximized panel	-	PANEL maximize history	Restore (`)	-
 editor.hud	Amplitude HUD over a selection	-	SELECT 48000 144000	Gain*	-
 editor.documents	Two documents open (document tabs)	-	!two	second.wav*	-
@@ -50,13 +50,13 @@ menu.file	File menu	menu:File	UI click #0 File	Quit	-
 menu.edit	Edit menu	menu:Edit	UI click #0 Edit	Marker	-
 menu.effects	Effects menu	menu:Effects	UI click #0 Effects	Show Effects Rack	-
 menu.favorites	Favorites menu	menu:Favorites	UI click #0 Favorites	Fade In…	-
-menu.view	View menu	menu:View	UI click #0 View	Frequency scale	-
+menu.view	View menu	menu:View	UI click #0 View	Frequency Scale	-
 menu.window	Window menu	menu:Window	UI click #0 Window	Reset Panel Layout	-
 menu.help	Help menu	menu:Help	UI click #0 Help	About WavCraft…	-
 menu.file.open_recent	File > Open Recent	menu:Open Recent	UI click #0 File ; UI hover Open Recent	Clear Recent	-
 menu.file.open_append	File > Open Append	menu:Open Append	UI click #0 File ; UI hover Open Append	To New…	-
 menu.file.new	File > New	menu:New	UI click #0 File ; UI hover New	Audio File…	-
-menu.file.sample_type_on_save	File > Sample Type on Save	menu:Sample Type on Save	UI click #0 File ; UI hover Sample Type on Save	Keep the file's own	-
+menu.file.sample_type_on_save	File > Sample Type on Save	menu:Sample Type on Save	UI click #0 File ; UI hover Sample Type on Save	Keep the File's Own	-
 menu.file.import	File > Import	menu:Import	UI click #0 File ; UI hover Import	Raw Data…	-
 menu.file.export	File > Export	menu:Export	UI click #0 File ; UI hover Export	File…	-
 menu.edit.select	Edit > Select	menu:Select	UI click #0 Edit ; UI hover Select	Select All	-
@@ -76,9 +76,9 @@ menu.effects.noise_reduction_restoration	Effects > Noise Reduction / Restoration
 menu.effects.reverb	Effects > Reverb	menu:Reverb	UI click #0 Effects ; UI hover Reverb	Plate…	-
 menu.effects.special	Effects > Special	menu:Special	UI click #0 Effects ; UI hover Special	Saturator…	-
 menu.effects.time_and_pitch	Effects > Time and Pitch	menu:Time and Pitch	UI click #0 Effects ; UI hover Time and Pitch	Pitch Shifter…	-
-menu.view.frequency_scale	View > Frequency scale	menu:Frequency scale	UI click #0 View ; UI hover Frequency scale	Linear	-
-menu.view.spectral_display	View > Spectral display	menu:Spectral display	UI click #0 View ; UI hover Spectral display	Resolution up	-
-menu.view.playback_resampling	View > Playback Resampling	menu:Playback Resampling	UI click #0 View ; UI hover Playback Resampling	High quality	-
+menu.view.frequency_scale	View > Frequency Scale	menu:Frequency Scale	UI click #0 View ; UI hover Frequency Scale	Linear	-
+menu.view.spectral_display	View > Spectral Display	menu:Spectral Display	UI click #0 View ; UI hover Spectral Display	Resolution Up	-
+menu.view.playback_resampling	View > Playback Resampling	menu:Playback Resampling	UI click #0 View ; UI hover Playback Resampling	High Quality	-
 menu.view.zoom_to_time	View > Zoom to Time	menu:Zoom to Time	UI click #0 View ; UI hover Zoom to Time	Set Slot 1 from View	-
 menu.view.snapping	View > Snapping	menu:Snapping	UI click #0 View ; UI hover Snapping	Snap to Markers	-
 menu.view.time_display	View > Time Display	menu:Time Display	UI click #0 View ; UI hover Time Display	Samples*	-
@@ -87,14 +87,14 @@ context.editor	Right-click menu of the editor	context:editor	SELECT 48000 96000 
 context.ruler	Right-click menu of the time ruler	context:ruler	UI rclick_at 560 115	Snap to Markers	-
 context.history	Right-click menu of the History panel	context:history	ACTION effect.reverse ; UI click History ; UI rclick_at 1150 700	#1 Redo	-
 context.history_row	Right-click menu of a History state	context:history_row	ACTION effect.reverse ; UI click History ; UI rclick Reverse	#1 Delete State	-
-context.panel_tab	Right-click menu of a panel tab	context:panel_tab	UI rclick History	Undock Panel (float)	-
+context.panel_tab	Right-click menu of a panel tab	context:panel_tab	UI rclick History	Undock Panel (Float)	-
 context.panel_button	A panel's menu button	menu:≡	UI click ≡	Close Panel	-
-context.history_button	History panel's menu button	-	ACTION effect.reverse ; UI click History ; UI click ≡	Close Panel	-
+context.history_button	History panel's menu button	-	ACTION effect.reverse ; PANEL close waveform ; PANEL close spectral ; UI click History ; UI click ≡	Close Panel	-
 context.files_row	Right-click menu of a file in the Files panel	context:files_row	UI click Files ; UI rclick test.wav	#1 Open…	-
 context.status	Status bar field menu	context:status	UI rclick_at 1100 1188	Show in the status bar	-
 context.zoom_preset	Right-click menu of a Zoom panel preset	context:zoom_preset	PANEL close rack ; UI click Zoom ; UI rclick 30 s	Set from current view	-
 menu.columns.files	Files panel Columns menu	menu:Columns	DIVIDER drag left 250 0 ; UI click Files ; UI click Columns	Title	-
-menu.columns.markers	Markers panel Columns menu	-	UI click Markers ; UI click Columns	description	-
+menu.columns.markers	Markers panel Columns menu	-	UI click Markers ; UI click Columns	Description	-
 menu.rack.load	Effects Rack: Load rack menu	menu:Load rack	PRESET save rack Demo ; UI click Load rack	#0 Demo	-
 menu.rack.delete	Effects Rack: Delete rack menu	menu:Delete rack	PRESET save rack Demo ; UI click Delete rack	#0 Demo	-
 menu.rack.slot	Effects Rack: a slot's menu	menu:...	RACK set 1 gain ; UI click ...	Save preset	-

@@ -56,7 +56,7 @@ pub(super) fn source_keys() -> Vec<String> {
         let name = file.strip_prefix(&root).unwrap_or(&file).to_string_lossy().replace('\\', "/");
         // Test modules written inside a file draw nothing the app shows.
         let text = text.split("\n#[cfg(test)]\nmod tests {").next().unwrap_or_default();
-        for argument in arguments(text, ".menu_button(") {
+        for argument in arguments(text, ".menu_button(").chain(arguments(text, "menu_keys::bar_menu(ui, ")) {
             if let Some(bar) = argument.strip_prefix("menus::bar::") {
                 let constant = bar.split('.').next().unwrap_or("");
                 let entry = BAR_NAMES.iter().find(|(n, _)| *n == constant).map(|(_, e)| *e);
@@ -66,7 +66,11 @@ pub(super) fn source_keys() -> Vec<String> {
                 // "Clip" is the Multitrack editor's menu.
                 keys.extend((label != "Clip").then(|| format!("menu:{label}")));
             } else {
-                assert!(argument == "*group", "{name}: the inventory cannot name the menu {argument}");
+                // menu_keys::bar_menu passes its caller's label on.
+                assert!(
+                    argument == "*group" || (name == "menu_keys/mod.rs" && argument == "label.into()"),
+                    "{name}: the inventory cannot name the menu {argument}"
+                );
             }
         }
         for argument in arguments(text, "Window::new(") {

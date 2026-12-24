@@ -1,6 +1,7 @@
 //! Menu/toolbar command types and right-click context menus.
 
 use wavcraft_core::actions::{self, ActionId};
+use wavcraft_core::shortcuts::Command;
 
 use crate::app::Tool;
 
@@ -32,6 +33,19 @@ pub struct Item {
     pub name: &'static str,
     pub label: &'static str,
     pub cmd: Cmd,
+}
+
+impl Item {
+    /// The command a key would run for this entry; a tool button has none here.
+    pub fn command(self) -> Option<Command> {
+        match self.cmd {
+            Cmd::Action(id) => Some(Command::Action(id)),
+            Cmd::Open => Some(Command::Open),
+            Cmd::Save => Some(Command::Save),
+            Cmd::PlayStop => Some(Command::PlayStop),
+            Cmd::Tool(_) => None,
+        }
+    }
 }
 
 pub(super) const fn app(name: &'static str, label: &'static str, cmd: Cmd) -> Entry {

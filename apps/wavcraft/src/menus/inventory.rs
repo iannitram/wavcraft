@@ -87,19 +87,19 @@ pub fn bar_labels(release: bool) -> Vec<String> {
     // The ungated View submenus implemented in app/spectral.rs.
     labels.extend(
         [
-            "Frequency scale",
-            "Linear",
-            "Logarithmic (above 1 kHz)",
-            "Logarithmic (full)",
-            "Reset frequency range",
-            "Spectral display",
-            "Resolution up",
-            "Resolution down",
+            "menu.frequency_scale",
+            "menu.scale.linear",
+            "menu.scale.log_above",
+            "menu.scale.log_full",
+            "menu.reset_frequency_range",
+            "menu.spectral_display",
+            "menu.resolution_up",
+            "menu.resolution_down",
         ]
         .into_iter()
-        .map(str::to_string),
+        .map(wavcraft_core::i18n::tr),
     );
-    labels.extend(wavcraft_core::settings::SpecWindow::ALL.iter().map(|window| window.name().to_string()));
-    labels.extend([40, 60, 80, 100, 120, 140, 160].into_iter().map(|db| format!("{db} dB range")));
+    labels.extend(wavcraft_core::settings::SpecWindow::ALL.iter().map(|window| wavcraft_core::i18n::tr(&format!("menu.window.{}", window.name()))));
+    labels.extend([40, 60, 80, 100, 120, 140, 160].into_iter().map(|db| wavcraft_core::i18n::tr_args("menu.db_range", &[&db.to_string()])));
     labels
 }

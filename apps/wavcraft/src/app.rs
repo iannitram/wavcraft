@@ -4358,7 +4358,7 @@ impl WaveApp {
                         }
                         if r.imported {
                             resp.context_menu(|ui| {
-                                if ui.button("Open this file").clicked() {
+                                if ui.button(tr("menu.files.open_this")).clicked() {
                                     go = Some(r.doc);
                                     ui.close();
                                 }
@@ -4366,7 +4366,7 @@ impl WaveApp {
                                     insert_mt = Some(PathBuf::from(&r.path));
                                     ui.close();
                                 }
-                                if ui.button("Remove from the list").clicked() {
+                                if ui.button(tr("menu.files.remove")).clicked() {
                                     unlist = Some(r.doc);
                                     ui.close();
                                 }
@@ -4417,7 +4417,7 @@ impl WaveApp {
                 for c in files::Col::ALL {
                     let mut on = cols.contains(&c);
                     // At least one column stays.
-                    if ui.add_enabled(!on || cols.len() > 1, Edged(egui::Checkbox::new(&mut on, c.title()))).changed() {
+                    if ui.add_enabled(!on || cols.len() > 1, Edged(egui::Checkbox::new(&mut on, c.menu_title()))).changed() {
                         if on {
                             cols.push(c);
                         } else {
@@ -5925,15 +5925,11 @@ impl WaveApp {
         let mut result: Result<(), String> = Ok(());
         let mut done = false;
         for (i, name) in self.workspaces.names().into_iter().enumerate() {
-            let mut label = if name == current && modified { format!("{name} (changed)") } else { name.clone() };
-            // f96: the first nine show their Alt+Shift+n key.
-            if i < 9 {
-                let keys = self.keymap.menu_text(Command::Workspace(i as u8 + 1), cfg!(target_os = "macos"));
-                if !keys.is_empty() {
-                    label = format!("{label}    {keys}");
-                }
-            }
-            if ui.menu_radio(name == current, label).clicked() && name != current {
+            let label = if name == current && modified { format!("{name} (changed)") } else { name.clone() };
+            // f96: the first nine show their Alt+Shift+n key, in the column the other rows use.
+            let keys = u8::try_from(i + 1).ok().filter(|n| *n <= 9).map(|n| self.keymap.menu_text(Command::Workspace(n), cfg!(target_os = "macos")));
+            let atoms = (label, egui::Atom::grow(), egui::RichText::new(keys.unwrap_or_default()).weak());
+            if ui.menu_radio(name == current, atoms).clicked() && name != current {
                 result = self.workspace_command(&format!("switch {name}"));
                 done = true;
             }
@@ -6030,7 +6026,7 @@ impl WaveApp {
     fn panel_menu(&mut self, ui: &mut egui::Ui, id: &str) {
         let here = self.layout.zone_of(id);
         for zone in panels::ZONES {
-            if Some(zone) != here && ui.button(format!("Move to {}", zone.name())).clicked() {
+            if Some(zone) != here && ui.button(tr(&format!("menu.panel.move_{}", zone.name()))).clicked() {
                 self.layout.move_to(id, zone, None).ok();
                 self.save_panels();
                 ui.close();
@@ -6043,16 +6039,20 @@ impl WaveApp {
                 ui.close();
             }
         } else {
-            if ui.button("Undock Panel (float)").clicked() {
+            if ui.button(tr("menu.panel.undock")).clicked() {
                 self.float_panel(ui.ctx(), id, false);
                 ui.close();
             }
-            if ui.button("Undock Frame (float all tabs)").clicked() {
+            if ui.button(tr("menu.panel.undock_frame")).clicked() {
                 self.float_panel(ui.ctx(), id, true);
                 ui.close();
             }
         }
-        if ui.button("Maximize (`)").clicked() {
+        // The same words as the panel's own menu: Restore while this panel fills the window.
+        let maximized = self.layout.maximized(&self.panels) == Some(id);
+        let label = panels::menu(id, maximized).into_iter().find(|i| i.id == "maximize").map_or("Maximize", |i| i.label);
+        let keys = self.keymap.menu_text(Command::Action(ActionId::WindowMaximizePanel), cfg!(target_os = "macos"));
+        if ui.add(egui::Button::new(label).shortcut_text(keys)).clicked() {
             self.layout.toggle_maximize(id);
             ui.close();
         }
@@ -8319,18 +8319,18 @@ impl WaveApp {
         let mut chosen = None;
         self.toolbar_rows(ui, |app, ui| {
             let shown = app.editor.is_some() && app.panels.is_shown("spectral");
-            for e in menus::toolbar() {
+            let mac = cfg!(target_os = "macos");
+            for e in menus::toolbar_buttons(app.face == settings::Face::Podcast) {
                 match e {
                     Entry::Sep => {
                         ui.separator();
                     }
-                    Entry::Item(item) if matches!(item.cmd, Cmd::Tool(_)) => {}
-                    // The Podcast face has no spectral display to toggle.
-                    Entry::Item(item) if app.face == settings::Face::Podcast && item.name == "view.spectral.toggle" => {}
                     Entry::Item(item) => {
                         let on = Self::toolbar_item_on(&item, app.player.is_playing(), app.settings.snap.enabled, shown);
                         let b = egui::Button::new(menus::glyph(&item)).selected(on);
-                        if ui.add_enabled(app.item_enabled(&item), b).on_hover_text(item.label).clicked() {
+                        // The hover text names the key too, as the menus do.
+                        let tip = item.command().map_or_else(|| item.label.to_string(), |c| app.keymap.tooltip(c, item.label, mac));
+                        if ui.add_enabled(app.item_enabled(&item), b).on_hover_text(tip).clicked() {
                             chosen = Some(item);
                         }
                     }
@@ -13623,8 +13623,11 @@ impl WaveApp {
         egui::MenuBar::new().ui(ui, |ui| {
             crate::menu_keys::start_bar(ui.ctx());
             crate::menu_keys::bar_menu(ui, menus::bar::FILE.label(), |ui| {
-                let open = format!("{}  {}", menus::bar::OPEN.label(), self.keymap.menu_text(Command::Open, cfg!(target_os = "macos")));
-                if ui.button(open).clicked() {
+                let mac = cfg!(target_os = "macos");
+                let has_doc = self.editor.is_some() && self.saving.is_none();
+                let busy = self.saving.is_some() || self.making.is_some() || self.save_all.is_some();
+                let open = egui::Button::new(menus::bar::OPEN.label()).shortcut_text(self.keymap.menu_text(Command::Open, mac));
+                if ui.add(open).clicked() {
                     self.pick_file(ui.ctx());
                 }
                 ui.menu_button(menus::bar::OPEN_RECENT.label(), |ui| self.recent_menu(ui));
@@ -13649,8 +13652,22 @@ impl WaveApp {
                         ui.close();
                     }
                 });
-                let mac = cfg!(target_os = "macos");
-                let has_doc = self.editor.is_some() && self.saving.is_none();
+                ui.separator();
+                if ui
+                    .add_enabled(has_doc, egui::Button::new(menus::bar::CLOSE.label()).shortcut_text(self.keymap.menu_text(Command::Close, mac)))
+                    .clicked()
+                {
+                    ui.close();
+                    if let Err(e) = self.close_doc() {
+                        self.error = Some(e);
+                    }
+                }
+                if ui.add_enabled(self.editor.is_some() && !busy, egui::Button::new(menus::bar::CLOSE_ALL.label())).clicked()
+                    && let Err(e) = self.close_all_docs(true)
+                {
+                    self.error = Some(e);
+                }
+                ui.separator();
                 let (save, save_as) = (self.keymap.menu_text(Command::Save, mac), self.keymap.menu_text(Command::SaveAs, mac));
                 if ui.add_enabled(has_doc, egui::Button::new(menus::bar::SAVE.label()).shortcut_text(save)).clicked()
                     && let Err(e) = self.save(ui.ctx(), false, None, false)
@@ -13661,14 +13678,16 @@ impl WaveApp {
                     self.open_export_dialog();
                     ui.close();
                 }
-                if ui
-                    .add_enabled(has_doc, egui::Button::new(menus::bar::CLOSE.label()).shortcut_text(self.keymap.menu_text(Command::Close, mac)))
-                    .clicked()
+                let has_sel = has_doc && self.selection.start() < self.selection.end();
+                if ui.add_enabled(has_sel, egui::Button::new(menus::bar::SAVE_SELECTION.label())).clicked()
+                    && let Err(e) = self.save_copy(ui.ctx(), true, None)
                 {
-                    ui.close();
-                    if let Err(e) = self.close_doc() {
-                        self.error = Some(e);
-                    }
+                    self.error = Some(e);
+                }
+                if ui.add_enabled(self.editor.is_some() && !busy, egui::Button::new(menus::bar::SAVE_ALL.label())).clicked()
+                    && let Err(e) = self.save_all_docs(true)
+                {
+                    self.error = Some(e);
                 }
                 ui.menu_button(menus::bar::SAMPLE_TYPE.label(), |ui| {
                     ui.menu_radio_value(&mut self.save_type, None, menus::bar::KEEP_SAMPLE_TYPE.label());
@@ -13685,12 +13704,7 @@ impl WaveApp {
                 {
                     self.set_include_meta(meta);
                 }
-                let has_sel = has_doc && self.selection.start() < self.selection.end();
-                if ui.add_enabled(has_sel, egui::Button::new(menus::bar::SAVE_SELECTION.label())).clicked()
-                    && let Err(e) = self.save_copy(ui.ctx(), true, None)
-                {
-                    self.error = Some(e);
-                }
+                ui.separator();
                 ui.menu_button(menus::bar::IMPORT.label(), |ui| {
                     if ui.button(menus::bar::IMPORT_FILE.label()).on_hover_text("Add files to the Files panel without opening them").clicked() {
                         self.pick_import();
@@ -13715,6 +13729,7 @@ impl WaveApp {
                     }
                 });
                 if menus::bar::NEW_SESSION.offered_in(v1::RELEASE) {
+                    ui.separator();
                     let has_session = self.mtv.mt.is_some();
                     if ui.add_enabled(has_session, egui::Button::new(menus::bar::SAVE_SESSION.label())).clicked() {
                         self.mtv.save_session_dialog(false);
@@ -13731,22 +13746,11 @@ impl WaveApp {
                         ui.close();
                     }
                 }
-                let busy = self.saving.is_some() || self.making.is_some() || self.save_all.is_some();
-                if ui.add_enabled(self.editor.is_some() && !busy, egui::Button::new(menus::bar::SAVE_ALL.label())).clicked()
-                    && let Err(e) = self.save_all_docs(true)
-                {
-                    self.error = Some(e);
-                }
-                if ui.add_enabled(self.editor.is_some() && !busy, egui::Button::new(menus::bar::CLOSE_ALL.label())).clicked()
-                    && let Err(e) = self.close_all_docs(true)
-                {
-                    self.error = Some(e);
-                }
+                ui.separator();
                 if ui.add_enabled(self.editor.is_some() && !busy, egui::Button::new(menus::bar::RUN_SCRIPT.label())).clicked() {
                     ui.close();
                     self.pick_run_script(ui.ctx());
                 }
-                ui.separator();
                 if menus::bar::BATCH.offered_in(v1::RELEASE) && ui.button(menus::bar::BATCH.label()).clicked() {
                     self.batch.open = true;
                 }
@@ -13841,7 +13845,9 @@ impl WaveApp {
                         self.report(r);
                     }
                     ui.separator();
-                    let mut switched = ui.menu_radio_value(&mut self.mtv.show, false, menus::bar::WAVEFORM_EDITOR.label()).clicked();
+                    // With no other editor to choose, the lone radio is left out.
+                    let choice = offered::editor_choice(v1::RELEASE);
+                    let mut switched = choice && ui.menu_radio_value(&mut self.mtv.show, false, menus::bar::WAVEFORM_EDITOR.label()).clicked();
                     if menus::bar::MULTITRACK_EDITOR.offered_in(v1::RELEASE) {
                         switched |= ui.menu_radio_value(&mut self.mtv.show, true, menus::bar::MULTITRACK_EDITOR.label()).clicked();
                     }
@@ -14041,6 +14047,25 @@ impl WaveApp {
                 if ui.add_enabled(playable && !self.rec.is_active(), egui::Button::new(label)).on_hover_text("Space").clicked() {
                     self.toggle_play();
                 }
+                if self.rec.is_active() {
+                    if ui.button(menus::bar::STOP_RECORDING.label()).clicked() {
+                        self.finish_recording(true, ui.ctx());
+                    }
+                    let label = if self.rec.is_paused() { menus::bar::RESUME_RECORDING.label() } else { menus::bar::PAUSE_RECORDING.label() };
+                    if ui.button(label).on_hover_text("Space").clicked() {
+                        self.rec.set_paused(!self.rec.is_paused());
+                    }
+                } else if self.rec.is_armed() {
+                    if ui.button(menus::bar::CANCEL_TIMED_RECORDING.label()).clicked() {
+                        self.rec.disarm();
+                    }
+                } else if ui
+                    .add_enabled(self.opening.is_none() && self.saving.is_none(), egui::Button::new(menus::bar::RECORD.label()))
+                    .on_hover_text("New Recording (Shift+Space records at once with the last settings)")
+                    .clicked()
+                {
+                    self.rec.dialog = Some(self.rec.start_format(self.rec.device_channels()));
+                }
                 let mut m = self.player.metronome();
                 let mut changed = ui
                     .menu_checkbox(&mut m.on, menus::bar::METRONOME.label())
@@ -14061,25 +14086,6 @@ impl WaveApp {
                 }
                 if changed {
                     self.set_metronome(m);
-                }
-                if self.rec.is_active() {
-                    if ui.button(menus::bar::STOP_RECORDING.label()).clicked() {
-                        self.finish_recording(true, ui.ctx());
-                    }
-                    let label = if self.rec.is_paused() { menus::bar::RESUME_RECORDING.label() } else { menus::bar::PAUSE_RECORDING.label() };
-                    if ui.button(label).on_hover_text("Space").clicked() {
-                        self.rec.set_paused(!self.rec.is_paused());
-                    }
-                } else if self.rec.is_armed() {
-                    if ui.button(menus::bar::CANCEL_TIMED_RECORDING.label()).clicked() {
-                        self.rec.disarm();
-                    }
-                } else if ui
-                    .add_enabled(self.opening.is_none() && self.saving.is_none(), egui::Button::new(menus::bar::RECORD.label()))
-                    .on_hover_text("New Recording (Shift+Space records at once with the last settings)")
-                    .clicked()
-                {
-                    self.rec.dialog = Some(self.rec.start_format(self.rec.device_channels()));
                 }
             }
         });
@@ -16056,6 +16062,8 @@ impl eframe::App for WaveApp {
         self.check_run.poll();
         self.expire_refusal();
         self.apply_look(&ctx);
+        // A delete question answers Escape first.
+        self.delete_escape(&ctx);
         // Before anything reads the keys: an open menu takes its own.
         crate::menu_keys::before_draw(&ctx);
         if self.rec.is_active() {
@@ -16083,7 +16091,6 @@ impl eframe::App for WaveApp {
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
         self.transcript_confirm_window(&ctx);
-        self.delete_escape(&ctx);
         // An open menu keeps the keys: none of them reaches the file behind it.
         let menu_open = menu_scroll::holds_keys(&ctx);
         if !menu_open {

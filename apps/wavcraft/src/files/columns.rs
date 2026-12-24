@@ -2,6 +2,7 @@
 
 use std::cmp::Ordering;
 
+use wavcraft_core::i18n::tr;
 use wavcraft_core::recent;
 
 use super::Row;
@@ -55,6 +56,15 @@ impl Col {
             Col::Path => "Path",
             Col::Title => "Title",
             Col::Size => "Size",
+        }
+    }
+
+    /// The column's name in the Columns menu: in full where the header is short.
+    pub fn menu_title(self) -> String {
+        match self {
+            Col::Unsaved => tr("menu.column.unsaved"),
+            Col::Channels => tr("menu.column.channels"),
+            _ => self.title().to_string(),
         }
     }
 

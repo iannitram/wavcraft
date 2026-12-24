@@ -56,7 +56,7 @@ impl MarkersUi {
             ui.menu_button("Columns", |ui| {
                 for (i, name) in MarkerColumns::NAMES.iter().enumerate() {
                     let mut on = settings.marker_columns.get(i);
-                    if ui.menu_checkbox(&mut on, *name).changed() {
+                    if ui.menu_checkbox(&mut on, tr(&format!("menu.marker_column.{name}"))).changed() {
                         settings.marker_columns.set(i, on);
                         out.columns_changed = true;
                     }

@@ -56,6 +56,26 @@ pub fn toolbar() -> Vec<Entry> {
     v
 }
 
+/// The buttons the toolbar draws: the tools stand in the tools bar under it, Play is on the menu
+/// bar beside Record, and the Podcast face has no spectral display to toggle. No separator leads,
+/// trails or stands twice.
+pub fn toolbar_buttons(podcast: bool) -> Vec<Entry> {
+    let drawn = |e: &Entry| match e {
+        Entry::Sep => true,
+        Entry::Item(i) => !matches!(i.cmd, Cmd::Tool(_) | Cmd::PlayStop) && !(podcast && i.name == "view.spectral.toggle"),
+    };
+    let mut out: Vec<Entry> = Vec::new();
+    for e in toolbar().into_iter().filter(drawn) {
+        if e != Entry::Sep || out.last().is_some_and(|last| *last != Entry::Sep) {
+            out.push(e);
+        }
+    }
+    if out.last() == Some(&Entry::Sep) {
+        out.pop();
+    }
+    out
+}
+
 /// The short text on a toolbar button (the label is its tooltip).
 pub fn glyph(item: &Item) -> &'static str {
     match item.name {

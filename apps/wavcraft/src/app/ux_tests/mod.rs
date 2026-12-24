@@ -6,6 +6,7 @@ mod faces;
 mod keys;
 mod menu_keys;
 mod menu_keys_more;
+mod menu_rows;
 mod menus;
 mod scroll;
 

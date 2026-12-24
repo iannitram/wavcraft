@@ -110,7 +110,7 @@ fn release_lists_nothing_deliberately_not_in_v1() {
 #[test]
 fn release_menus_list_nothing_deliberately_not_in_v1() {
     let (release, debug) = (menus::bar_labels(true), menus::bar_labels(false));
-    for word in OUT.iter().copied().chain(["Mixer panel", "Ogg"]) {
+    for word in OUT.iter().copied().chain(["Mixer Panel", "Ogg"]) {
         assert!(!release.iter().any(|label| label.contains(word)), "a release build lists {word}: {release:?}");
         assert!(debug.iter().any(|label| label.contains(word)), "a debug build is missing {word}: {debug:?}");
     }
@@ -135,7 +135,7 @@ fn the_mixer_panel_is_gated_behind_multitrack() {
     let ungated = "if self.show_mixer {";
     assert!(!lines.iter().any(|l| l.trim() == ungated), "app.rs still draws the mixer panel with `{ungated}`");
 
-    assert_eq!(menus::bar::MIXER_PANEL.label(), "Mixer panel");
+    assert_eq!(menus::bar::MIXER_PANEL.label(), "Mixer Panel");
     assert_eq!(menus::bar::MIXER_PANEL.gate, Some(Feature::Multitrack));
     assert!(menus::bar::MIXER_PANEL.offered_in(false), "a debug build keeps the Mixer panel checkbox");
     assert!(!menus::bar::MIXER_PANEL.offered_in(true), "a release build hides the Mixer panel checkbox");
