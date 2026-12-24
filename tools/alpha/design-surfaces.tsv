@@ -129,8 +129,8 @@ dialog.metadata_display	Metadata Display	window:Metadata Display	METADATA open	M
 dialog.restore_defaults	Restore Preference Defaults	window:Restore Preference Defaults	UI click #0 File ; UI click Restore Preference Defaults…	Restore Preference Defaults	-
 dialog.save_as	Save As / Export	window:Save As / Export	UI click #0 File ; UI click Save As…	Save As / Export	-
 dialog.raw_import	Import Raw Data	window:Import Raw Data	UI open rawimport {wav}	Import Raw Data	-
-dialog.unsaved_close	Unsaved changes, on closing	window:Unsaved Changes	ACTION effect.reverse ; UI click #0 File ; UI click Close	Unsaved Changes	-
-dialog.unsaved_open	Unsaved changes, on opening another file	window:Unsaved Changes	ACTION effect.reverse ; OPEN_PICK {second}	Unsaved Changes	dialog.unsaved_close
+dialog.unsaved_close	Unsaved Changes, on closing	window:Unsaved Changes	ACTION effect.reverse ; UI click #0 File ; UI click Close	Unsaved Changes	-
+dialog.unsaved_open	Unsaved Changes, on opening another file	window:Unsaved Changes	ACTION effect.reverse ; OPEN_PICK {second}	Unsaved Changes	dialog.unsaved_close
 dialog.quit_working	Quitting while work is running	window:Work is still running	SELECT 0 240000 ; JOB testslow 30000 ; UI click #0 File ; UI click Quit	Work is still running	-
 dialog.clear_history	Clear History	window:Clear History	ACTION effect.reverse ; PANELMENU history run clear_history	Remove every step*	-
 dialog.speech_model	Download Speech Model	window:Download Speech Model	UI open speechmodel	Download Speech Model	-
