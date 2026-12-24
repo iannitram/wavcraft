@@ -68,7 +68,7 @@ mod check_fix;
 mod edit_rows;
 mod help_list;
 mod hud_place;
-mod menu_scroll;
+pub(crate) mod menu_scroll;
 mod offered;
 mod open_guard;
 mod panel_choice;
@@ -5954,7 +5954,7 @@ impl WaveApp {
             result = self.workspace_command(&format!("reset {current}"));
             done = true;
         }
-        ui.menu_button(menus::bar::DELETE_WORKSPACE.label(), |ui| {
+        menu_scroll::submenu(ui, menus::bar::DELETE_WORKSPACE.label(), |ui| {
             let others: Vec<String> = self.workspaces.names().into_iter().filter(|n| *n != current && !workspaces::is_builtin(n)).collect();
             if others.is_empty() {
                 ui.add_enabled(false, egui::Label::new(menus::bar::NO_WORKSPACES.label()));
@@ -13165,7 +13165,7 @@ impl WaveApp {
         }
         // Edit › Preferences: a submenu of the pages, as in Audition; each opens the dialog there.
         let mut chosen = None;
-        ui.menu_button(menus::bar::PREFERENCES.label().trim_end_matches('…'), |ui| {
+        menu_scroll::submenu(ui, menus::bar::PREFERENCES.label().trim_end_matches('…'), |ui| {
             for (i, p) in offered::pref_pages(&PrefPage::MENU, v1::RELEASE).into_iter().enumerate() {
                 let mut item = egui::Button::new(format!("{}…", p.title()));
                 if p == PrefPage::General {
@@ -13407,7 +13407,7 @@ impl WaveApp {
             if members.is_empty() && !extra {
                 continue;
             }
-            ui.menu_button(*group, |ui| match *group {
+            menu_scroll::submenu(ui, *group, |ui| match *group {
                 "Noise Reduction / Restoration" => {
                     let keys = keymap.menu_text(Command::Action(ActionId::CaptureNoisePrint), mac);
                     if ui.add_enabled(can(ActionId::CaptureNoisePrint), egui::Button::new("Capture Noise Print").shortcut_text(keys)).clicked() {
@@ -13790,7 +13790,7 @@ impl WaveApp {
                     ui.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
-            crate::menu_keys::bar_menu(ui, menus::bar::EDIT.label(), |ui| menu_scroll::scrolling(ui, |ui| self.edit_menu(ui)));
+            crate::menu_keys::bar_menu(ui, menus::bar::EDIT.label(), |ui| self.edit_menu(ui));
             if menus::bar::MULTITRACK.offered_in(v1::RELEASE) {
                 crate::menu_keys::bar_menu(ui, menus::bar::MULTITRACK.label(), |ui| {
                     let has = self.mtv.mt.as_ref().is_some_and(|m| m.clip_count() > 0);
@@ -13832,143 +13832,141 @@ impl WaveApp {
             crate::menu_keys::bar_menu(ui, menus::bar::EFFECTS.label(), |ui| self.effects_menu(ui));
             crate::menu_keys::bar_menu(ui, menus::bar::FAVORITES.label(), |ui| self.favorites_menu(ui));
             crate::menu_keys::bar_menu(ui, menus::bar::VIEW.label(), |ui| {
-                menu_scroll::scrolling(ui, |ui| {
-                    // The interface's face (M1.4): Studio or Podcast, a radio choice like the toolbar's switch.
-                    let mut face_choice = None;
-                    for (face, label) in faces::FACE_SWITCH {
-                        if ui.menu_radio(self.face == face, label).clicked() {
-                            face_choice = Some(face);
+                // The interface's face (M1.4): Studio or Podcast, a radio choice like the toolbar's switch.
+                let mut face_choice = None;
+                for (face, label) in faces::FACE_SWITCH {
+                    if ui.menu_radio(self.face == face, label).clicked() {
+                        face_choice = Some(face);
+                    }
+                }
+                if let Some(face) = face_choice {
+                    let r = self.set_face(face);
+                    self.report(r);
+                }
+                ui.separator();
+                // With no other editor to choose, the lone radio is left out.
+                let choice = offered::editor_choice(v1::RELEASE);
+                let mut switched = choice && ui.menu_radio_value(&mut self.mtv.show, false, menus::bar::WAVEFORM_EDITOR.label()).clicked();
+                if menus::bar::MULTITRACK_EDITOR.offered_in(v1::RELEASE) {
+                    switched |= ui.menu_radio_value(&mut self.mtv.show, true, menus::bar::MULTITRACK_EDITOR.label()).clicked();
+                }
+                if switched {
+                    self.cdv.show = false;
+                }
+                if menus::bar::CD_LAYOUT.offered_in(v1::RELEASE) {
+                    ui.menu_radio_value(&mut self.cdv.show, true, menus::bar::CD_LAYOUT.label());
+                }
+                if self.clip_edit.is_some() && ui.button(menus::bar::RETURN_TO_SESSION.label()).clicked() {
+                    let r = self.return_to_session(ui.ctx()).map(|_| ());
+                    self.report(r);
+                }
+                // Up here, so that the way back from the HUD's Hide is in sight in a small window.
+                let mut hud = self.settings.show_hud;
+                if ui.menu_checkbox(&mut hud, menus::bar::SHOW_HUD.label()).changed() {
+                    self.set_show_hud(hud);
+                }
+                ui.separator();
+                self.frequency_scale_menu(ui);
+                self.spectral_menu(ui);
+                ui.separator();
+                ui.menu_button(menus::bar::PLAYBACK_RESAMPLING.label(), |ui| {
+                    for q in [Quality::High, Quality::Fast] {
+                        let label = if q == Quality::High { menus::bar::HIGH_QUALITY.label() } else { menus::bar::FAST.label() };
+                        if ui
+                            .menu_radio(self.settings.playback_quality == q, label)
+                            .on_hover_text("Used when the file's sample rate differs from the output device's")
+                            .clicked()
+                        {
+                            let r = self.pref_set("playback_quality", q.as_str());
+                            self.report(r);
                         }
                     }
-                    if let Some(face) = face_choice {
-                        let r = self.set_face(face);
-                        self.report(r);
+                });
+                ui.separator();
+                let mut chosen = self.view_command_rows(ui);
+                // Zoom to Time (f69): recall a slot, or store the view's time in one.
+                let (open, mut set_slot) = (self.doc.is_some(), None);
+                ui.menu_button(menus::bar::ZOOM_TO_TIME.label(), |ui| {
+                    for (slot, id) in actions::ZOOM_PRESET_ACTIONS.into_iter().enumerate() {
+                        let secs = self.settings.zoom_presets.0[slot];
+                        if ui.add_enabled(open, egui::Button::new(format!("Slot {}: {}", slot + 1, slot_text(secs)))).clicked() {
+                            chosen = Some(id);
+                        }
                     }
                     ui.separator();
-                    // With no other editor to choose, the lone radio is left out.
-                    let choice = offered::editor_choice(v1::RELEASE);
-                    let mut switched = choice && ui.menu_radio_value(&mut self.mtv.show, false, menus::bar::WAVEFORM_EDITOR.label()).clicked();
-                    if menus::bar::MULTITRACK_EDITOR.offered_in(v1::RELEASE) {
-                        switched |= ui.menu_radio_value(&mut self.mtv.show, true, menus::bar::MULTITRACK_EDITOR.label()).clicked();
+                    for slot in 0..wavcraft_core::view::ZOOM_SLOTS {
+                        if ui.add_enabled(open, egui::Button::new(format!("Set Slot {} from View", slot + 1))).clicked() {
+                            set_slot = Some(slot);
+                        }
                     }
-                    if switched {
-                        self.cdv.show = false;
-                    }
-                    if menus::bar::CD_LAYOUT.offered_in(v1::RELEASE) {
-                        ui.menu_radio_value(&mut self.cdv.show, true, menus::bar::CD_LAYOUT.label());
-                    }
-                    if self.clip_edit.is_some() && ui.button(menus::bar::RETURN_TO_SESSION.label()).clicked() {
-                        let r = self.return_to_session(ui.ctx()).map(|_| ());
-                        self.report(r);
-                    }
-                    // Up here, so that the way back from the HUD's Hide is in sight in a small window.
-                    let mut hud = self.settings.show_hud;
-                    if ui.menu_checkbox(&mut hud, menus::bar::SHOW_HUD.label()).changed() {
-                        self.set_show_hud(hud);
-                    }
-                    ui.separator();
-                    self.frequency_scale_menu(ui);
-                    self.spectral_menu(ui);
-                    ui.separator();
-                    ui.menu_button(menus::bar::PLAYBACK_RESAMPLING.label(), |ui| {
-                        for q in [Quality::High, Quality::Fast] {
-                            let label = if q == Quality::High { menus::bar::HIGH_QUALITY.label() } else { menus::bar::FAST.label() };
-                            if ui
-                                .menu_radio(self.settings.playback_quality == q, label)
-                                .on_hover_text("Used when the file's sample rate differs from the output device's")
-                                .clicked()
-                            {
-                                let r = self.pref_set("playback_quality", q.as_str());
-                                self.report(r);
+                });
+                if let Some(slot) = set_slot {
+                    let _ = self.set_zoom_slot(slot);
+                }
+                if let Some(id) = chosen {
+                    let _ = self.run_action(id, ui.ctx());
+                }
+                // Snapping (f09, f49): one switch per target, shared with the ruler's menu.
+                let mut snap_chosen = None;
+                ui.menu_button(menus::bar::SNAPPING.label(), |ui| snap_chosen = snap_items(ui, &self.settings.snap, &self.keymap));
+                if let Some(id) = snap_chosen {
+                    self.toggle_snap_menu(id);
+                }
+                ui.separator();
+                let mut picked = None;
+                let mut open_custom = false;
+                ui.menu_button(menus::bar::TIME_DISPLAY.label(), |ui| {
+                    for f in TimeFormat::ALL {
+                        let shown = if matches!(f, TimeFormat::Custom(_)) { TimeFormat::Custom(self.settings.custom_fps) } else { f };
+                        if ui.menu_radio(self.time_format.name() == f.name(), shown.menu_with_rate()).clicked() {
+                            if matches!(f, TimeFormat::Custom(_)) {
+                                open_custom = true;
+                            } else {
+                                picked = Some(f);
                             }
+                            ui.close();
                         }
-                    });
-                    ui.separator();
-                    let mut chosen = self.view_command_rows(ui);
-                    // Zoom to Time (f69): recall a slot, or store the view's time in one.
-                    let (open, mut set_slot) = (self.doc.is_some(), None);
-                    ui.menu_button(menus::bar::ZOOM_TO_TIME.label(), |ui| {
-                        for (slot, id) in actions::ZOOM_PRESET_ACTIONS.into_iter().enumerate() {
-                            let secs = self.settings.zoom_presets.0[slot];
-                            if ui.add_enabled(open, egui::Button::new(format!("Slot {}: {}", slot + 1, slot_text(secs)))).clicked() {
-                                chosen = Some(id);
-                            }
-                        }
-                        ui.separator();
-                        for slot in 0..wavcraft_core::view::ZOOM_SLOTS {
-                            if ui.add_enabled(open, egui::Button::new(format!("Set Slot {} from View", slot + 1))).clicked() {
-                                set_slot = Some(slot);
-                            }
-                        }
-                    });
-                    if let Some(slot) = set_slot {
-                        let _ = self.set_zoom_slot(slot);
                     }
-                    if let Some(id) = chosen {
-                        let _ = self.run_action(id, ui.ctx());
+                });
+                if let Some(f) = picked {
+                    self.set_time_format(f);
+                }
+                if open_custom {
+                    let _ = self.run_action(ActionId::TimeCustom, ui.ctx());
+                }
+                ui.menu_checkbox(&mut self.show_metadata, menus::bar::METADATA_PANEL.label());
+                ui.separator();
+                for (id, label) in [
+                    (ActionId::ViewSyncSelection, menus::bar::SYNC_SELECTION.label()),
+                    (ActionId::ViewSyncZoom, menus::bar::SYNC_ZOOM.label()),
+                    (ActionId::ViewSyncPlayhead, menus::bar::SYNC_PLAYHEAD.label()),
+                ] {
+                    let s = self.settings.sync;
+                    let mut on = match id {
+                        ActionId::ViewSyncSelection => s.selection,
+                        ActionId::ViewSyncZoom => s.zoom,
+                        _ => s.playhead,
+                    };
+                    if ui.menu_checkbox(&mut on, label).changed() {
+                        self.toggle_sync(id);
                     }
-                    // Snapping (f09, f49): one switch per target, shared with the ruler's menu.
-                    let mut snap_chosen = None;
-                    ui.menu_button(menus::bar::SNAPPING.label(), |ui| snap_chosen = snap_items(ui, &self.settings.snap, &self.keymap));
-                    if let Some(id) = snap_chosen {
-                        self.toggle_snap_menu(id);
-                    }
-                    ui.separator();
-                    let mut picked = None;
-                    let mut open_custom = false;
-                    ui.menu_button(menus::bar::TIME_DISPLAY.label(), |ui| {
-                        for f in TimeFormat::ALL {
-                            let shown = if matches!(f, TimeFormat::Custom(_)) { TimeFormat::Custom(self.settings.custom_fps) } else { f };
-                            if ui.menu_radio(self.time_format.name() == f.name(), shown.menu_with_rate()).clicked() {
-                                if matches!(f, TimeFormat::Custom(_)) {
-                                    open_custom = true;
-                                } else {
-                                    picked = Some(f);
-                                }
+                }
+                ui.separator();
+                let mut chosen_language = None;
+                let languages = offered::languages(v1::RELEASE);
+                if languages.len() > 1 {
+                    ui.menu_button(menus::bar::LANGUAGE.label(), |ui| {
+                        for code in languages {
+                            if ui.selectable_label(i18n::language() == code, tr(&format!("language.{code}"))).clicked() {
+                                chosen_language = Some(code);
                                 ui.close();
                             }
                         }
                     });
-                    if let Some(f) = picked {
-                        self.set_time_format(f);
-                    }
-                    if open_custom {
-                        let _ = self.run_action(ActionId::TimeCustom, ui.ctx());
-                    }
-                    ui.menu_checkbox(&mut self.show_metadata, menus::bar::METADATA_PANEL.label());
-                    ui.separator();
-                    for (id, label) in [
-                        (ActionId::ViewSyncSelection, menus::bar::SYNC_SELECTION.label()),
-                        (ActionId::ViewSyncZoom, menus::bar::SYNC_ZOOM.label()),
-                        (ActionId::ViewSyncPlayhead, menus::bar::SYNC_PLAYHEAD.label()),
-                    ] {
-                        let s = self.settings.sync;
-                        let mut on = match id {
-                            ActionId::ViewSyncSelection => s.selection,
-                            ActionId::ViewSyncZoom => s.zoom,
-                            _ => s.playhead,
-                        };
-                        if ui.menu_checkbox(&mut on, label).changed() {
-                            self.toggle_sync(id);
-                        }
-                    }
-                    ui.separator();
-                    let mut chosen_language = None;
-                    let languages = offered::languages(v1::RELEASE);
-                    if languages.len() > 1 {
-                        ui.menu_button(menus::bar::LANGUAGE.label(), |ui| {
-                            for code in languages {
-                                if ui.selectable_label(i18n::language() == code, tr(&format!("language.{code}"))).clicked() {
-                                    chosen_language = Some(code);
-                                    ui.close();
-                                }
-                            }
-                        });
-                    }
-                    if let Some(code) = chosen_language {
-                        self.set_language(code);
-                    }
-                })
+                }
+                if let Some(code) = chosen_language {
+                    self.set_language(code);
+                }
             });
             crate::menu_keys::bar_menu(ui, menus::bar::WINDOW.label(), |ui| {
                 let offered: Vec<&panels::PanelInfo> = panels::REGISTRY.iter().filter(|p| self.panels.offers(p.id)).collect();
@@ -14008,7 +14006,7 @@ impl WaveApp {
                 ui.menu_checkbox(&mut self.meters.show_stats, menus::bar::AMPLITUDE_STATS.label());
                 ui.add_enabled_ui(self.editor.is_some(), |ui| ui.menu_checkbox(&mut self.stats.show, menus::bar::SAMPLE_STATS.label()));
                 ui.separator();
-                ui.menu_button(menus::bar::WORKSPACE.label(), |ui| self.workspace_menu(ui));
+                menu_scroll::submenu(ui, menus::bar::WORKSPACE.label(), |ui| self.workspace_menu(ui));
                 if ui.button(menus::bar::RESET_PANELS.label()).clicked() {
                     self.layout = Layout::default();
                     self.save_panels();

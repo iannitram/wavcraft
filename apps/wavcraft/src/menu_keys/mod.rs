@@ -43,9 +43,9 @@ pub fn start_bar(ctx: &egui::Context) {
     with(ctx, |s| s.bar.clear());
 }
 
-/// A menu of the menu bar: Left and Right step between these.
+/// A menu of the menu bar: Left and Right step between these. It scrolls when the window cuts it off.
 pub fn bar_menu<R>(ui: &mut Ui, label: impl Into<egui::WidgetText>, body: impl FnOnce(&mut Ui) -> R) -> Response {
-    let response = ui.menu_button(label.into(), body).response;
+    let response = ui.menu_button(label.into(), |ui| crate::app::menu_scroll::scrolling(ui, body)).response;
     with(ui.ctx(), |s| s.bar.push(response.id));
     response
 }
