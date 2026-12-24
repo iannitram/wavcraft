@@ -96,9 +96,12 @@ fn edit_tempo_marks_ok_only_in_the_time_signature() {
     assert!(marked(&mut app, "OK"));
 }
 
+/// How to open a prompt, and the buttons it has.
+type Prompt = (fn(&mut WaveApp), [&'static str; 2]);
+
 #[test]
 fn the_quit_question_and_the_unsaved_prompts_mark_no_button() {
-    let prompts: [(fn(&mut WaveApp), [&str; 2]); 4] = [
+    let prompts: [Prompt; 4] = [
         (
             |a| {
                 let ctx = a.ctx.clone();

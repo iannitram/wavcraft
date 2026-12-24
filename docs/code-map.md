@@ -1054,7 +1054,7 @@ One row per test file. A test that is ignored is counted in "Tests"; a stub's te
 | `apps/wavcraft/src/app/dialog_tests.rs` | Every dialog opens in the middle of 1280x800; a dragged one stays and reopens in the middle. | 3 tests | I2 | app.rs, dialog/ |
 | `apps/wavcraft/src/app/dialog_cancel_tests.rs` | The close box and Esc do what Cancel does in every prompt and dialog of the window; Save As has a Cancel button. | 2 tests | I2 | app.rs, dialog/ |
 | `apps/wavcraft/src/app/dialog_esc_tests.rs` | An open list, a panel's text field and a shortcut being recorded take Esc before a dialog. | 3 tests | I2 | app.rs, dialog/escape.rs |
-| `apps/wavcraft/src/app/dialog_keys_tests.rs` | Esc takes the top dialog only and not the panels behind; which button is filled, and which prompts fill none; the row's place and order. | 6 tests | I2 | app.rs, dialog/ |
+| `apps/wavcraft/src/app/dialog_keys_tests.rs` | Esc takes the top dialog only and not the panels behind; which button is filled, and which prompts fill none; the row's place and order. | 7 tests | I2 | app.rs, dialog/ |
 | `apps/wavcraft/src/multitrack_ui/menu/dialog_cancel_tests.rs` | The close box and Esc do what Cancel does in the Multitrack Editor's dialogs. | 1 test | I2 | multitrack_ui/ |
 | `apps/wavcraft/src/app/dialog_text_tests.rs` | Plurals, title case, spelling, label before value, long paths, group widths. | 7 tests | I2, I3 | app.rs, dialog/path.rs |
 | `apps/wavcraft/src/dialog/path_tests.rs` | The middle of a long text left out, start and end kept. | 1 test | I2 | dialog/path.rs |
