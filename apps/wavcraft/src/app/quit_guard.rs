@@ -118,6 +118,9 @@ mod hold_tests;
 #[path = "quit_guard_names_tests.rs"]
 mod names_tests;
 #[cfg(test)]
+#[path = "quit_guard_open_prompt_tests.rs"]
+mod open_prompt_tests;
+#[cfg(test)]
 #[path = "quit_guard_scan_tests.rs"]
 mod scan_tests;
 #[cfg(test)]

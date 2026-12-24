@@ -3389,23 +3389,22 @@ impl WaveApp {
         }
         let name = path_name(&self.doc_path);
         let mut choice = None;
-        egui::Window::new(tr("dialog.unsaved")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
-            ctx,
-            |ui| {
-                ui.label(tr_args("dialog.unsaved.body", &[&name]));
-                ui.horizontal(|ui| {
-                    if ui.button(tr("button.save")).clicked() {
-                        choice = Some("save");
-                    }
-                    if ui.button(tr("button.dont_save")).clicked() {
-                        choice = Some("discard");
-                    }
-                    if ui.button(tr("button.cancel")).clicked() {
-                        choice = Some("cancel");
-                    }
-                });
-            },
-        );
+        // Its own id: a click that answered the quit prompt, in this same place, must not press its buttons.
+        let window = egui::Window::new(tr("dialog.unsaved")).id(egui::Id::new("unsaved-open"));
+        window.collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+            ui.label(tr_args("dialog.unsaved.body", &[&name]));
+            ui.horizontal(|ui| {
+                if ui.button(tr("button.save")).clicked() {
+                    choice = Some("save");
+                }
+                if ui.button(tr("button.dont_save")).clicked() {
+                    choice = Some("discard");
+                }
+                if ui.button(tr("button.cancel")).clicked() {
+                    choice = Some("cancel");
+                }
+            });
+        });
         if let Some(answer) = choice
             && let Err(e) = self.answer_open_prompt(answer, ctx)
         {

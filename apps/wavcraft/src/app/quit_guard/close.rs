@@ -43,14 +43,15 @@ impl WaveApp {
         self.quit.consent.clear();
         self.quit.keeps_take = false;
         self.quit.beside = None;
-        // Not under another prompt: it keeps to the file it asks about.
-        if closing || self.open_prompt || self.confirm_close {
+        // Not under another prompt: it keeps to the file it asks about. Not during a save: one that
+        // fails drops the files queued to open.
+        if closing || self.open_prompt || self.confirm_close || self.saving.is_some() {
             return;
         }
         for (path, clean) in std::mem::take(&mut self.quit.takes) {
             let shown = path.display().to_string();
-            // An open under way would be cancelled by this one, and a save is waited for.
-            if self.opening.is_some() || self.saving.is_some() {
+            // An open under way would be cancelled by this one, and files already queued go first.
+            if self.opening.is_some() || !self.open_queue.is_empty() {
                 self.open_queue.push_back(path);
             } else {
                 self.open_when_free(path, ctx);

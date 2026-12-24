@@ -2,6 +2,7 @@
 
 Newest first. One line per change of stage, release or decision that the next session needs.
 
+- 2026-12-24 Closing the window while the "save changes before opening?" prompt is up: one click on Don't Save or Cancel no longer answers that prompt as well, which could remove a second unsaved file.
 - 2026-12-23 Quitting with work running: "Quit and Stop It" now stops the work only once every later prompt is passed (Cancel or a failed save keeps it running and asks again next time); a take for a new file that the close ended opens if you stay; the scans you started (Diagnostics, both Statistics, Frequency Analysis, Match Loudness, VST3, Mic Check) are named too.
 - 2026-12-23 No work lost on switching or quitting: a finished transcript goes to its own document even when another is current, Episode Check findings show only on the document scanned, and closing the window while work runs asks first (files being written are waited for).
 - 2026-12-23 Roadmap: an Android version joins 1.0 by my decision, as Stage 5c (`S5.9` to `S5.21`) before the design pass; 103 steps remain for 1.0. iOS and a mobile remote stay out (#1337, Q14).
