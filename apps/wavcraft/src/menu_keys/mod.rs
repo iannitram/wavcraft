@@ -49,12 +49,3 @@ pub fn bar_menu<R>(ui: &mut Ui, label: impl Into<egui::WidgetText>, body: impl F
     with(ui.ctx(), |s| s.bar.push(response.id));
     response
 }
-
-/// Inside a menu's scroll area, after its rows: bring the row the keyboard moved to into view.
-pub fn reveal(ui: &Ui) {
-    let Some(row) = with(ui.ctx(), |s| s.reveal) else { return };
-    if let Some(r) = ui.ctx().read_response(row).filter(|r| r.layer_id == ui.layer_id()) {
-        ui.scroll_to_rect_animation(r.rect, None, egui::style::ScrollAnimation::none());
-        with(ui.ctx(), |s| s.reveal = None);
-    }
-}

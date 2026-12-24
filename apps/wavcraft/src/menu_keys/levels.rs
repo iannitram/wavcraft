@@ -45,7 +45,7 @@ pub fn after_draw(ctx: &Context) {
         && let Some(row) = row
     {
         ctx.memory_mut(|m| m.surrender_focus(row));
-        with(ctx, |s| (s.row, s.reveal, s.enter) = (None, None, None));
+        with(ctx, |s| (s.row, s.enter) = (None, None));
     }
     with(ctx, |s| s.levels = if ran { Vec::new() } else { levels });
 }

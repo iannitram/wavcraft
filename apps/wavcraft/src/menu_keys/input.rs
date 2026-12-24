@@ -44,6 +44,20 @@ pub(super) fn hide_pointer(ctx: &Context, levels: &[Level]) {
 
 /// Ask egui to click the widget `id` when it is drawn in this frame.
 pub(super) fn click(ctx: &Context, id: Id) {
-    let request = ActionRequest { action: Action::Click, target_node: id.accesskit_id(), target_tree: TreeId::ROOT, data: None };
+    ask(ctx, id, Action::Click);
+}
+
+/// Ask the scroll area around the row `id` to bring it into view, when it is cut off. Any list
+/// that scrolls obeys this, so combo box lists need no code of their own.
+pub(super) fn reveal(ctx: &Context, id: Id) {
+    let cut = ctx.read_response(id).is_some_and(|r| r.interact_rect.height() < r.rect.height() - 0.5);
+    if cut {
+        ask(ctx, id, Action::ScrollIntoView);
+    }
+}
+
+/// Send the widget `id` the request a screen reader would make.
+fn ask(ctx: &Context, id: Id, action: Action) {
+    let request = ActionRequest { action, target_node: id.accesskit_id(), target_tree: TreeId::ROOT, data: None };
     ctx.input_mut(|i| i.events.push(Event::AccessKitActionRequest(request)));
 }

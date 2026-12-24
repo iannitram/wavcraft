@@ -3,7 +3,7 @@
 
 use egui::{Context, Event, Id, Key, Popup};
 
-use super::input::{click, hide_pointer, take};
+use super::input::{click, hide_pointer, reveal, take};
 use super::{State, state_id, with};
 
 /// How many frames a newly opened menu has to show a row before the highlight is given up.
@@ -26,6 +26,10 @@ pub fn before_draw(ctx: &Context) {
         if !press(ctx, &mut s, key) {
             break;
         }
+    }
+    // Once, for the row the keys ended on.
+    if let Some(row) = s.reveal.take() {
+        reveal(ctx, row);
     }
     with(ctx, |stored| *stored = s);
 }

@@ -9,11 +9,7 @@ pub(super) fn scrolling<R>(ui: &mut egui::Ui, body: impl FnOnce(&mut egui::Ui) -
     // A solid bar, drawn whenever rows are cut off; egui's floating one shows only under the pointer.
     ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
     // A popup offers only egui's default area height, so ask for the room under the menu.
-    let shown = egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, |ui| {
-        let inner = body(ui);
-        crate::menu_keys::reveal(ui);
-        inner
-    });
+    let shown = egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, body);
     shown.inner
 }
 
