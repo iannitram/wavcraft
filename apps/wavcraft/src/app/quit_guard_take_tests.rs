@@ -24,7 +24,7 @@ fn opened(app: &mut WaveApp, take: &std::path::Path) {
 }
 
 /// Nothing has opened the take yet.
-fn unopened(app: &WaveApp, take: &std::path::Path) -> bool {
+pub(super) fn unopened(app: &WaveApp, take: &std::path::Path) -> bool {
     app.doc_path != take && app.opening.is_none() && app.open_queue.is_empty()
 }
 

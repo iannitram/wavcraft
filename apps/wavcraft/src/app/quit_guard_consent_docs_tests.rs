@@ -66,7 +66,13 @@ fn the_parked_document_is_saved_or_discarded_where_it_is() {
 fn dont_save_stops_the_work_on_that_document_without_asking() {
     let scratch = Scratch::new("consent-discard");
     let (mut app, _, second) = two_documents(&scratch);
+    let base = app.editor.as_ref().map(|e| e.history.current().clone()).expect("a document");
+    let plan = RecPlan { mode: RecMode::Insert, target: Default::default(), cursor: 0, selection: 0..0 };
+    app.integrating = Some(Integrating { result: std::sync::mpsc::channel().1, base, doc_id: app.doc_id, path: PathBuf::new(), plan });
+    // Agreed to with the job.
+    app.quit.consent.push(super::Token::File(PathBuf::new()));
     click(&mut app, "button.dont_save");
+    assert!(app.integrating.is_none(), "the take was going into the removed document");
     assert_eq!((app.doc_id, app.error.as_deref()), (second, None));
     assert!(app.running.is_none(), "it was on the removed document");
     assert!(frame(&mut app, true, Vec::new()).0 && app.confirm_close && !app.quit.asking);

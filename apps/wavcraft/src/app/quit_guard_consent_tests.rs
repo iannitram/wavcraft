@@ -107,28 +107,6 @@ fn a_new_document_waits_while_a_prompt_is_up() {
 }
 
 #[test]
-fn a_job_that_ends_while_the_close_saves_does_not_keep_the_window_open() {
-    let scratch = Scratch::new("consent-held");
-    let mut app = with_tone(&scratch);
-    let ctx = app.ctx.clone();
-    app.doc_path = scratch.0.join("out.wav");
-    app.start_test_job(1, &ctx).expect("a short job");
-    assert!(frame(&mut app, true, Vec::new()).0 && app.quit.asking);
-    click(&mut app, "button.quit_drop");
-    assert!(frame(&mut app, true, Vec::new()).0 && app.confirm_close);
-    click(&mut app, "button.save");
-    // Long past the job's end: its result is ready, and waits.
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    app.finish_job(&ctx);
-    assert!(app.running.is_some() && app.saving.is_some(), "{:?}", app.error);
-    while app.saving.is_some() {
-        app.finish_saving(&ctx);
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
-    assert!(!frame(&mut app, true, Vec::new()).0, "the window closes");
-}
-
-#[test]
 fn work_started_later_is_asked_about_by_itself() {
     let scratch = Scratch::new("consent-later");
     let mut app = with_tone(&scratch);

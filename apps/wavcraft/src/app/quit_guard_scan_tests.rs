@@ -20,8 +20,9 @@ fn every_scan_the_user_started_is_named_and_stopped() {
     app.freq.start_scan(&state, app.editor.as_ref().map(|e| e.channels).expect("channels"), 0..len);
     app.matcher.start_scan(state, "tone".to_string());
     app.mic = Some(MicCheck { started: Instant::now(), secs: 60.0, reply: None });
+    let _plugins = app.rack.pretend_scan();
     let work = app.quit_work();
-    let keys = ["diagnostics", "sample_stats", "loudness_stats", "freq_scan", "match_scan", "mic_check"];
+    let keys = ["diagnostics", "sample_stats", "loudness_stats", "freq_scan", "match_scan", "vst3_scan", "mic_check"];
     assert_eq!(work.droppable, keys.map(|k| tr(&format!("work.{k}"))), "{:?}", app.error);
     let flags = [app.diag.scan_flag(), app.stats.scan_flag(), app.meters.scan_flag(), app.freq.scan_flag(), app.matcher.scan_flag()];
     app.drop_work();
@@ -52,6 +53,28 @@ fn a_finished_scan_of_a_hidden_panel_is_not_named() {
     app.meters.show_stats = false;
     app.meters.start(state.clone(), 0..state.len_frames(), "Whole file".to_string());
     until(&mut app, |a| !a.quit_has_work());
+}
+
+#[test]
+fn a_vst3_scan_that_answered_is_not_named() {
+    let scratch = Scratch::new("quit-vst3-done");
+    let mut app = saved(&scratch);
+    let tx = app.rack.pretend_scan();
+    assert!(app.quit_has_work());
+    tx.send(Default::default()).expect("sent");
+    until(&mut app, |a| !a.quit_has_work());
+}
+
+#[test]
+fn closing_the_last_document_ends_its_scans() {
+    let scratch = Scratch::new("quit-scan-closed");
+    let mut app = saved(&scratch);
+    let state = app.editor.as_ref().map(|e| e.history.current().clone()).expect("a document");
+    let channels = app.editor.as_ref().map(|e| e.channels).expect("channels");
+    app.freq.start_scan(&state, channels, 0..state.len_frames());
+    app.meters.start(state.clone(), 0..state.len_frames(), "Whole file".to_string());
+    app.remove_current();
+    assert!(app.editor.is_none() && !app.quit_has_work());
 }
 
 #[test]
