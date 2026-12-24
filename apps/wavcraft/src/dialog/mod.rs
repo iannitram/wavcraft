@@ -4,6 +4,7 @@
 mod buttons;
 mod escape;
 mod path;
+mod place;
 
 pub(crate) use buttons::{Buttons, Press};
 pub(crate) use escape::{begin_escape, claim_escape, end_escape, escape};
@@ -43,24 +44,16 @@ impl Dialog {
         LayerId::new(self.order, self.id)
     }
 
-    /// The window: in the middle each time it opens, and where the user drags it after that.
+    /// The window: in the middle until the user drags it, and in the middle again at each opening.
     pub fn window<'a>(&self, ctx: &Context) -> egui::Window<'a> {
-        let centre = ctx.content_rect().center();
-        let layer = self.layer();
         let window = egui::Window::new(self.title.clone())
             .id(self.id)
             .order(self.order)
             .collapsible(false)
             .resizable(false)
             .pivot(Align2::CENTER_CENTER)
-            .default_pos(centre);
-        // egui remembers where a closed window was: a new opening starts in the middle again.
-        if ctx.memory(|m| m.areas().visible_last_frame(&layer)) {
-            return window;
-        }
-        // With title bar dragging egui puts the old place back over `current_pos`, so the
-        // opening frame drags the other way.
-        window.current_pos(centre).drag_area(egui::WindowDrag::Anywhere)
+            .default_pos(ctx.content_rect().center());
+        place::in_middle(ctx, self.id, self.layer(), window)
     }
 
     /// Draw the window with a close box, which Esc presses too. `true` when either was used:
