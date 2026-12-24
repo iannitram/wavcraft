@@ -1056,6 +1056,7 @@ One row per test file. A test that is ignored is counted in "Tests"; a stub's te
 | `apps/wavcraft/src/app/ux_tests/menus.rs` | File, Edit, View, Effects and Window menu rows and scrolling. | 8 tests | I3, M5 | app/view_rows.rs, app/offered.rs, app/panel_choice.rs |
 | `apps/wavcraft/src/app/ux_tests/menu_keys.rs` | A menu walked with real key presses: greyed rows, submenus, the bar, Enter and Esc. | 6 tests | I3 | menu_keys |
 | `apps/wavcraft/src/app/ux_tests/menu_keys_more.rs` | The same with a cut-off menu, a resting pointer and a right-click menu. | 3 tests | I3 | menu_keys |
+| `apps/wavcraft/src/app/ux_tests/menu_rows.rs` | What the menus and toolbar list: File groups, key column, title case, column names, toolbar hover keys, one Play with Record. | 7 tests | I3 | menus/tools.rs, app/offered.rs |
 | `apps/wavcraft/src/app/ux_tests/keys.rs` | Ctrl+W closes the file, or says why not; an open menu keeps the keys. | 7 tests | I3 | app.rs |
 | `apps/wavcraft/src/app/ux_tests/faces.rs` | The Podcast face, the Episode Map in Studio, the narrow toolbar and the empty window. | 6 tests | M1, M2 | app/step_tools.rs, app/toolbar_fit.rs |
 | `apps/wavcraft/src/app/ux_tests/scroll.rs` | A View menu that is cut off shows a scroll bar. | 1 test | I3 | app/menu_scroll.rs |

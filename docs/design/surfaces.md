@@ -42,7 +42,7 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `panel.findings` | Episode Check panel, docked (W) |
 | `panel.transcript` | Transcript panel, docked (W) |
 | `panel.levels.hidden` | Levels strip hidden |
-| `panel.metadata` | Metadata panel |
+| `panel.metadata` | Metadata Panel |
 | `panel.maximized` | A maximized panel |
 
 ## Floating panels
@@ -125,8 +125,8 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `menu.effects.reverb` | Effects > Reverb |
 | `menu.effects.special` | Effects > Special |
 | `menu.effects.time_and_pitch` | Effects > Time and Pitch |
-| `menu.view.frequency_scale` | View > Frequency scale |
-| `menu.view.spectral_display` | View > Spectral display |
+| `menu.view.frequency_scale` | View > Frequency Scale |
+| `menu.view.spectral_display` | View > Spectral Display |
 | `menu.view.playback_resampling` | View > Playback Resampling |
 | `menu.view.zoom_to_time` | View > Zoom to Time |
 | `menu.view.snapping` | View > Snapping |
