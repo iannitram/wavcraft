@@ -73,4 +73,14 @@ mod tests {
         assert_eq!(map.check(), Ok(()));
         assert!(warning.as_deref().is_some_and(|w| w.contains("too large")), "{warning:?}");
     }
+
+    /// menus-30: the four arrow keys are drawn as arrows.
+    #[test]
+    fn menus_draw_every_arrow_key_as_an_arrow() {
+        for (name, arrow) in [("ArrowUp", "↑"), ("ArrowDown", "↓"), ("ArrowLeft", "←"), ("ArrowRight", "→"), ("Backtick", "`")] {
+            let chord = super::Shortcut::parse(name).expect(name);
+            assert!(chord.text(false).ends_with(arrow) && chord.text(true).ends_with(arrow), "{name}");
+            assert_eq!(chord.to_ascii(), name);
+        }
+    }
 }
