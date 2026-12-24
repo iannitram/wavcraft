@@ -85,8 +85,7 @@ fn a_take_does_not_open_between_two_prompts() {
     app.settings.recordings_folder = Some(scratch.0.join("takes"));
     let take = app.start_recording(app.rec.start_format(Some(2))).expect("a take");
     std::thread::sleep(std::time::Duration::from_millis(300));
-    // As the time limit of a recording stops it.
-    app.finish_recording(true, &ctx);
+    app.finish_recording(true, &ctx); // as the time limit of a recording stops it
     click(&mut app, "button.dont_save");
     for close in [true, false] {
         whole_frame(&mut app, close);
@@ -139,9 +138,7 @@ fn each_result_that_changes_a_document_waits_for_the_close() {
     hold(&mut app, false);
     app.finish_appending(&ctx);
     assert!(app.appending.is_none());
-
-    // No way to ask these two whether their worker is done: give it time. One at a time, as a
-    // match under way holds a transcript back by itself.
+    // These two cannot say their worker is done, and a match holds a transcript back itself.
     hold(&mut app, true);
     transcribe(&mut app);
     for _ in 0..150 {
