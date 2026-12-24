@@ -180,7 +180,7 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `dialog.interpret` | Interpret Sample Rate |
 | `dialog.insert_silence` | Insert Silence |
 | `dialog.tempo` | Edit Tempo |
-| `dialog.frame_rate` | Custom frame rate |
+| `dialog.frame_rate` | Custom Frame Rate |
 | `dialog.new_audio` | New Audio File |
 | `dialog.new_recording` | New Recording |
 | `dialog.mic_check` | Mic Check |
@@ -188,12 +188,12 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `dialog.restore_defaults` | Restore Preference Defaults |
 | `dialog.save_as` | Save As / Export |
 | `dialog.raw_import` | Import Raw Data |
-| `dialog.unsaved_close` | Unsaved changes, on closing |
-| `dialog.unsaved_open` | Unsaved changes, on opening another file |
+| `dialog.unsaved_close` | Unsaved Changes, on closing |
+| `dialog.unsaved_open` | Unsaved Changes, on opening another file |
 | `dialog.quit_working` | Quitting while work is running |
 | `dialog.clear_history` | Clear History |
 | `dialog.speech_model` | Download Speech Model (W) |
-| `dialog.recovery` | Recover unsaved work (W) |
+| `dialog.recovery` | Recover Unsaved Work (W) |
 | `dialog.amplitude_stats` | Amplitude/Loudness Statistics |
 | `dialog.sample_stats` | Sample Statistics |
 | `dialog.effect.gain` | Effect: Gain |
