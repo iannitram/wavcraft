@@ -1,0 +1,49 @@
+//! What the keys of an open menu read from and put into egui's input.
+
+use egui::accesskit::{Action, ActionRequest, TreeId};
+use egui::{Context, Event, FocusDirection, Id, Key, PointerState};
+
+use super::levels::Level;
+
+/// Take the menu's keys out of this frame's input; the presses, in order. A text field in a menu
+/// keeps Left, Right, Enter and Space.
+pub(super) fn take(ctx: &Context) -> Vec<Key> {
+    let typing = ctx.text_edit_focused();
+    let mine = |key: Key| match key {
+        Key::ArrowUp | Key::ArrowDown | Key::Escape => true,
+        Key::ArrowLeft | Key::ArrowRight | Key::Enter | Key::Space => !typing,
+        _ => false,
+    };
+    let mut pressed = Vec::new();
+    ctx.input_mut(|i| {
+        i.events.retain(|e| match e {
+            Event::Key { key, pressed: down, .. } if mine(*key) => {
+                if *down {
+                    pressed.push(*key);
+                }
+                false
+            }
+            _ => true,
+        });
+    });
+    // egui also moves the focus with the arrows, by where things are: the rows' order rules here.
+    if !pressed.is_empty() {
+        ctx.memory_mut(|m| m.move_focus(FocusDirection::None));
+    }
+    pressed
+}
+
+/// A pointer resting on a menu would open and close submenus under the keyboard: forget it until it
+/// moves again.
+pub(super) fn hide_pointer(ctx: &Context, levels: &[Level]) {
+    let Some(pos) = ctx.pointer_hover_pos() else { return };
+    if ctx.layer_id_at(pos).is_some_and(|at| levels.iter().any(|l| l.layer == at)) {
+        ctx.input_mut(|i| i.pointer = PointerState::default());
+    }
+}
+
+/// Ask egui to click the widget `id` when it is drawn in this frame.
+pub(super) fn click(ctx: &Context, id: Id) {
+    let request = ActionRequest { action: Action::Click, target_node: id.accesskit_id(), target_tree: TreeId::ROOT, data: None };
+    ctx.input_mut(|i| i.events.push(Event::AccessKitActionRequest(request)));
+}

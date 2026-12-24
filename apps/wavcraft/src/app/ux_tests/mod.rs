@@ -4,6 +4,8 @@
 
 mod faces;
 mod keys;
+mod menu_keys;
+mod menu_keys_more;
 mod menus;
 mod scroll;
 

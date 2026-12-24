@@ -37,6 +37,7 @@ mod input_monitor;
 mod markers_panel;
 mod match_ui;
 mod menu_edges;
+mod menu_keys;
 mod menus;
 mod meta_labels;
 mod meters_ui;

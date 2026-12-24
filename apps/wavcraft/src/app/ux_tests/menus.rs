@@ -88,6 +88,8 @@ fn edit_groups_its_long_blocks() {
         assert!(!win.shows(row), "{row} is not in the menu itself");
         win.click(menu);
         assert!(win.shows(row), "{menu} has {row}");
+        // Once for the submenu, once for the menu.
+        win.ask("UI key Escape");
         win.ask("UI key Escape");
     }
 }

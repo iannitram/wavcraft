@@ -13621,7 +13621,8 @@ impl WaveApp {
 
     fn menu(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button(menus::bar::FILE.label(), |ui| {
+            crate::menu_keys::start_bar(ui.ctx());
+            crate::menu_keys::bar_menu(ui, menus::bar::FILE.label(), |ui| {
                 let open = format!("{}  {}", menus::bar::OPEN.label(), self.keymap.menu_text(Command::Open, cfg!(target_os = "macos")));
                 if ui.button(open).clicked() {
                     self.pick_file(ui.ctx());
@@ -13785,9 +13786,9 @@ impl WaveApp {
                     ui.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
-            ui.menu_button(menus::bar::EDIT.label(), |ui| menu_scroll::scrolling(ui, |ui| self.edit_menu(ui)));
+            crate::menu_keys::bar_menu(ui, menus::bar::EDIT.label(), |ui| menu_scroll::scrolling(ui, |ui| self.edit_menu(ui)));
             if menus::bar::MULTITRACK.offered_in(v1::RELEASE) {
-                ui.menu_button(menus::bar::MULTITRACK.label(), |ui| {
+                crate::menu_keys::bar_menu(ui, menus::bar::MULTITRACK.label(), |ui| {
                     let has = self.mtv.mt.as_ref().is_some_and(|m| m.clip_count() > 0);
                     let norm = self.mtv.mix_normalize.then_some(-1.0);
                     ui.menu_checkbox(&mut self.mtv.mix_normalize, menus::bar::NORMALIZE_MIXDOWN.label());
@@ -13812,7 +13813,7 @@ impl WaveApp {
             }
             if v1::offered(Feature::Multitrack) && self.mtv.show {
                 let has_sel = self.mtv.has_selected_clips();
-                ui.menu_button("Clip", |ui| {
+                crate::menu_keys::bar_menu(ui, "Clip", |ui| {
                     if ui.add_enabled(has_sel, egui::Button::new("Nudge Left").shortcut_text("Alt+Left")).clicked() {
                         self.mtv.nudge_selected(false);
                         ui.close();
@@ -13824,9 +13825,9 @@ impl WaveApp {
                 });
             }
             // Audition's order: File, Edit, Multitrack, Clip, Effects, Favorites, View, Window, Help.
-            ui.menu_button(menus::bar::EFFECTS.label(), |ui| self.effects_menu(ui));
-            ui.menu_button(menus::bar::FAVORITES.label(), |ui| self.favorites_menu(ui));
-            ui.menu_button(menus::bar::VIEW.label(), |ui| {
+            crate::menu_keys::bar_menu(ui, menus::bar::EFFECTS.label(), |ui| self.effects_menu(ui));
+            crate::menu_keys::bar_menu(ui, menus::bar::FAVORITES.label(), |ui| self.favorites_menu(ui));
+            crate::menu_keys::bar_menu(ui, menus::bar::VIEW.label(), |ui| {
                 menu_scroll::scrolling(ui, |ui| {
                     // The interface's face (M1.4): Studio or Podcast, a radio choice like the toolbar's switch.
                     let mut face_choice = None;
@@ -13963,7 +13964,7 @@ impl WaveApp {
                     }
                 })
             });
-            ui.menu_button(menus::bar::WINDOW.label(), |ui| {
+            crate::menu_keys::bar_menu(ui, menus::bar::WINDOW.label(), |ui| {
                 let offered: Vec<&panels::PanelInfo> = panels::REGISTRY.iter().filter(|p| self.panels.offers(p.id)).collect();
                 for p in offered {
                     let mut shown = self.panels.is_shown(p.id);
@@ -14009,7 +14010,7 @@ impl WaveApp {
                 }
             });
             if menus::bar::VIDEO.offered_in(v1::RELEASE) {
-                ui.menu_button(menus::bar::VIDEO.label(), |ui| {
+                crate::menu_keys::bar_menu(ui, menus::bar::VIDEO.label(), |ui| {
                     if ui.add_enabled(self.editor.is_some(), egui::Button::new(menus::bar::ATTACH_VIDEO.label())).clicked() {
                         self.pick_video(ui.ctx());
                     }
@@ -14019,7 +14020,7 @@ impl WaveApp {
                     ui.menu_checkbox(&mut self.show_video, menus::bar::VIDEO_PANEL.label());
                 });
             }
-            ui.menu_button(menus::bar::HELP.label(), |ui| {
+            crate::menu_keys::bar_menu(ui, menus::bar::HELP.label(), |ui| {
                 if ui.button(menus::bar::KEYBOARD_SHORTCUTS.label()).clicked() {
                     self.show_shortcuts = true;
                     ui.close();
@@ -16055,6 +16056,8 @@ impl eframe::App for WaveApp {
         self.check_run.poll();
         self.expire_refusal();
         self.apply_look(&ctx);
+        // Before anything reads the keys: an open menu takes its own.
+        crate::menu_keys::before_draw(&ctx);
         if self.rec.is_active() {
             // Closing the window ends the take cleanly; a kill is covered by the header.
             if ctx.input(|i| i.viewport().close_requested()) && !self.quit_keeps_take() {
@@ -16444,6 +16447,7 @@ impl eframe::App for WaveApp {
         if self.layout_dirty && !ctx.input(|i| i.pointer.any_down()) {
             self.save_panels();
         }
+        crate::menu_keys::after_draw(&ctx);
         self.frame_timer_end();
     }
 }
