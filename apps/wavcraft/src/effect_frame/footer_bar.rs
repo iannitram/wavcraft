@@ -1,8 +1,10 @@
 //! Footer bar for effect dialogs: In/Out channel readout, Power, Preview, Apply, and Close.
 
 use egui::{Sense, Stroke, Ui, pos2, vec2};
+use wavcraft_core::i18n::tr;
 
-use super::{FrameState, VALUE_W};
+use super::FrameState;
+use crate::dialog::{Buttons, Press};
 use crate::effect_dialog::Answer;
 use crate::theme;
 
@@ -33,15 +35,13 @@ pub fn footer(ui: &mut Ui, state: &mut FrameState, io_channels: usize, preview: 
                 answer = Some(Answer::TogglePreview);
             }
         }
-        let btn_w = VALUE_W + theme::metrics().space_l;
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.add(egui::Button::new("Close").min_size(vec2(btn_w, 0.0))).clicked() {
-                answer = Some(Answer::Cancel);
-            }
-            if ui.add(egui::Button::new("Apply").min_size(vec2(btn_w, 0.0))).clicked() {
-                answer = Some(Answer::Ok);
-            }
-        });
+        // Enter means Apply unless something has the keyboard.
+        let row = Buttons::default().confirm(tr("button.apply")).cancel(tr("button.close"));
+        match row.enter(!ui.ctx().egui_wants_keyboard_input()).end(ui) {
+            Some(Press::Confirm) => answer = Some(Answer::Ok),
+            Some(_) => answer = Some(Answer::Cancel),
+            None => {}
+        }
     });
     answer
 }

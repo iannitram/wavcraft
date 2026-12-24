@@ -8,10 +8,10 @@ mod controls;
 mod graph;
 mod presets;
 
-use egui::Align2;
 use wavcraft_core::effects::{Effect, peq};
 use wavcraft_core::presets::Presets;
 
+use crate::dialog::Dialog;
 use crate::effect_dialog::Answer;
 use crate::theme;
 
@@ -85,47 +85,40 @@ pub fn show(
     }
     let mut answer = None;
     let mut preset_action = None;
-    let mut open = true;
-    egui::Window::new("Effect - Parametric Equalizer")
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .pivot(Align2::CENTER_CENTER)
-        .default_pos(ctx.content_rect().center())
-        .show(ctx, |ui| {
-            let pal = theme::pal();
-            preset_action = presets::draw_presets_row(ui, values, state, preset_name, presets);
-            ui.add_space(theme::metrics().space_s);
-            ui.separator();
-            ui.add_space(theme::metrics().space_s);
+    let cancelled = Dialog::new("Effect - Parametric Equalizer").cancelable(ctx, |ui| {
+        let pal = theme::pal();
+        preset_action = presets::draw_presets_row(ui, values, state, preset_name, presets);
+        ui.add_space(theme::metrics().space_s);
+        ui.separator();
+        ui.add_space(theme::metrics().space_s);
 
-            let range_96 = values[peq::RANGE_96] >= 0.5;
-            let max_db = if range_96 { 48.0 } else { 15.0 };
-            ui.horizontal(|ui| {
-                graph::draw_gain_fader(ui, &mut values[peq::MASTER_GAIN]);
-                ui.add_space(theme::metrics().space_s);
-                graph::draw_response_graph(ui, values, state, max_db);
-            });
-            ui.add_space(theme::metrics().space_6);
-
-            bands::draw_band_table(ui, values);
-            ui.add_space(theme::metrics().space_6);
-            ui.separator();
+        let range_96 = values[peq::RANGE_96] >= 0.5;
+        let max_db = if range_96 { 48.0 } else { 15.0 };
+        ui.horizontal(|ui| {
+            graph::draw_gain_fader(ui, &mut values[peq::MASTER_GAIN]);
             ui.add_space(theme::metrics().space_s);
-
-            controls::draw_options_row(ui, values);
-            ui.add_space(theme::metrics().space_6);
-            ui.separator();
-            ui.add_space(theme::metrics().space_s);
-
-            answer = controls::draw_footer_row(ui, values, state, preview_on, reset_requested);
-            if !note.is_empty() {
-                ui.add_space(theme::metrics().space_xs);
-                ui.label(egui::RichText::new(note).small().color(pal.text_dim));
-            }
+            graph::draw_response_graph(ui, values, state, max_db);
         });
+        ui.add_space(theme::metrics().space_6);
 
-    if !open && answer.is_none() {
+        bands::draw_band_table(ui, values);
+        ui.add_space(theme::metrics().space_6);
+        ui.separator();
+        ui.add_space(theme::metrics().space_s);
+
+        controls::draw_options_row(ui, values);
+        ui.add_space(theme::metrics().space_6);
+        ui.separator();
+        ui.add_space(theme::metrics().space_s);
+
+        answer = controls::draw_footer_row(ui, values, state, preview_on, reset_requested);
+        if !note.is_empty() {
+            ui.add_space(theme::metrics().space_xs);
+            ui.label(egui::RichText::new(note).small().color(pal.text_dim));
+        }
+    });
+
+    if cancelled && answer.is_none() {
         answer = Some(Answer::Cancel);
     }
     (answer, preset_action)

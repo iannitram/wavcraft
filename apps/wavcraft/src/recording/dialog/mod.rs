@@ -3,11 +3,12 @@
 mod format;
 mod target;
 
-use egui::vec2;
+use wavcraft_core::i18n::{tr, tr_args};
 use wavcraft_core::record::RecFormat;
 
 use super::Recording;
 use super::args::record_dir;
+use crate::dialog::{Buttons, Dialog, elide_middle};
 
 impl Recording {
     /// The new-recording dialog. Returns the format when Start is clicked.
@@ -19,7 +20,7 @@ impl Recording {
             *mode = None;
         }
         let mut choice = None;
-        egui::Window::new("New Recording").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        let cancelled = Dialog::new("New Recording").cancelable(ctx, |ui| {
             egui::Grid::new("rec-format").num_columns(2).show(ui, |ui| {
                 format::format_rows(ui, fmt);
                 if doc_open {
@@ -29,19 +30,21 @@ impl Recording {
             if mode.is_some() {
                 ui.label("The sample rate and channels follow the file; the take is saved first, then brought in as one undo step.");
             }
-            ui.label(match record_dir(folder.as_deref()) {
-                Ok(d) => format!("The take is saved in {}", d.display()),
-                Err(e) => e,
-            });
-            ui.horizontal(|ui| {
-                if ui.button("Record").clicked() {
-                    choice = Some(true);
+            match record_dir(folder.as_deref()) {
+                Ok(d) => {
+                    let whole = d.display().to_string();
+                    let short = elide_middle(ui, egui::TextStyle::Body, &whole);
+                    ui.label(tr_args("recording.saved_in", &[&short])).on_hover_text(whole);
                 }
-                if ui.button("Cancel").clicked() {
-                    choice = Some(false);
+                Err(e) => {
+                    ui.label(e);
                 }
-            });
+            }
+            choice = Buttons::default().confirm(tr("button.record")).cancel(tr("button.cancel")).answer(ui);
         });
+        if cancelled {
+            choice = Some(false);
+        }
         match choice {
             Some(true) => self.dialog.take(),
             Some(false) => {

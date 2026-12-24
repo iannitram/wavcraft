@@ -6,6 +6,9 @@ use wavcraft_core::multitrack::bit_depth_from_bits;
 use wavcraft_core::multitrack::soundcraft_model::ChannelFormat;
 use wavcraft_core::session_file;
 
+use wavcraft_core::i18n::tr;
+
+use crate::dialog::{Buttons, Dialog};
 use crate::theme;
 
 use super::super::state::{DIALOG_RATES, MtView};
@@ -17,90 +20,87 @@ impl MtView {
     /// Editor; Cancel (or Escape) leaves everything as it was.
     pub fn dialog_ui(&mut self, ctx: &egui::Context) {
         let Some(d) = &mut self.dialog else { return };
-        let (mut create, mut cancel) = (false, false);
+        let (mut create, mut cancel, mut naming) = (false, false, false);
         let field_w = 230.0;
         let label = |ui: &mut egui::Ui, text: &str| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(text));
         };
-        egui::Window::new("New Multitrack Session").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0]).show(
-            ctx,
-            |ui| {
-                egui::Grid::new("new-session").num_columns(3).spacing([8.0, 8.0]).show(ui, |ui| {
-                    label(ui, "Session Name:");
-                    let name = ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(field_w));
-                    if d.focus_name {
-                        name.request_focus();
-                        d.focus_name = false;
-                    }
-                    if name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !d.name.trim().is_empty() {
-                        create = true;
-                    }
-                    ui.end_row();
-                    label(ui, "Folder Location:");
-                    ui.add(egui::TextEdit::singleline(&mut d.folder).desired_width(field_w));
-                    if ui.button("Browse...").clicked() {
-                        let mut pick = rfd::FileDialog::new().set_title("Folder Location");
-                        if !d.folder.is_empty() {
-                            pick = pick.set_directory(&d.folder);
-                        }
-                        if let Some(dir) = pick.pick_folder() {
-                            d.folder = dir.to_string_lossy().into_owned();
-                        }
-                    }
-                    ui.end_row();
-                    label(ui, "Template:");
-                    egui::ComboBox::from_id_salt("new-template").width(field_w).selected_text("None").show_ui(ui, |ui| {
-                        let _ = ui.selectable_label(true, "None");
-                    });
-                    ui.end_row();
-                    label(ui, "Sample Rate:");
-                    ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("new-rate").width(field_w * 0.5).selected_text(d.rate.to_string()).show_ui(ui, |ui| {
-                            for r in DIALOG_RATES {
-                                ui.selectable_value(&mut d.rate, r, r.to_string());
-                            }
-                        });
-                        ui.label("Hz");
-                    });
-                    ui.end_row();
-                    label(ui, "Bit Depth:");
-                    ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("new-bits")
-                            .width(field_w * 0.5)
-                            .selected_text(if d.bits == 32 { "32 (float)".to_string() } else { d.bits.to_string() })
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut d.bits, 32, "32 (float)");
-                                ui.selectable_value(&mut d.bits, 24, "24");
-                                ui.selectable_value(&mut d.bits, 16, "16");
-                            });
-                        ui.label("bits");
-                    });
-                    ui.end_row();
-                    label(ui, "Mix:");
-                    egui::ComboBox::from_id_salt("new-master").width(field_w * 0.5).selected_text(if d.five_one { "5.1" } else { "Stereo" }).show_ui(
-                        ui,
-                        |ui| {
-                            ui.selectable_value(&mut d.five_one, false, "Stereo");
-                            ui.selectable_value(&mut d.five_one, true, "5.1");
-                        },
-                    );
-                    ui.end_row();
-                });
-                if let Some(m) = &self.message {
-                    ui.colored_label(theme::pal().alert, m);
+        let cancelled = Dialog::new("New Multitrack Session").cancelable(ctx, |ui| {
+            egui::Grid::new("new-session").num_columns(3).spacing([8.0, 8.0]).show(ui, |ui| {
+                label(ui, "Session Name:");
+                let name = ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(field_w));
+                naming = name.has_focus() || d.focus_name;
+                if d.focus_name {
+                    name.request_focus();
+                    d.focus_name = false;
                 }
-                ui.add_space(theme::metrics().space_s);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    cancel = ui.button("Cancel").clicked();
-                    let named = !d.name.trim().is_empty();
-                    create |=
-                        ui.add_enabled(named, egui::Button::new("OK").min_size(egui::vec2(theme::metrics().preferences_ok_width, 0.0))).clicked();
+                if name.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !d.name.trim().is_empty() {
+                    create = true;
+                }
+                ui.end_row();
+                label(ui, "Folder Location:");
+                ui.add(egui::TextEdit::singleline(&mut d.folder).desired_width(field_w));
+                if ui.button("Browse...").clicked() {
+                    let mut pick = rfd::FileDialog::new().set_title("Folder Location");
+                    if !d.folder.is_empty() {
+                        pick = pick.set_directory(&d.folder);
+                    }
+                    if let Some(dir) = pick.pick_folder() {
+                        d.folder = dir.to_string_lossy().into_owned();
+                    }
+                }
+                ui.end_row();
+                label(ui, "Template:");
+                egui::ComboBox::from_id_salt("new-template").width(field_w).selected_text("None").show_ui(ui, |ui| {
+                    let _ = ui.selectable_label(true, "None");
                 });
-            },
-        );
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            cancel = true;
-        }
+                ui.end_row();
+                label(ui, "Sample Rate:");
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("new-rate").width(field_w * 0.5).selected_text(d.rate.to_string()).show_ui(ui, |ui| {
+                        for r in DIALOG_RATES {
+                            ui.selectable_value(&mut d.rate, r, r.to_string());
+                        }
+                    });
+                    ui.label("Hz");
+                });
+                ui.end_row();
+                label(ui, "Bit Depth:");
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("new-bits")
+                        .width(field_w * 0.5)
+                        .selected_text(if d.bits == 32 { "32 (float)".to_string() } else { d.bits.to_string() })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut d.bits, 32, "32 (float)");
+                            ui.selectable_value(&mut d.bits, 24, "24");
+                            ui.selectable_value(&mut d.bits, 16, "16");
+                        });
+                    ui.label("bits");
+                });
+                ui.end_row();
+                label(ui, "Mix:");
+                egui::ComboBox::from_id_salt("new-master").width(field_w * 0.5).selected_text(if d.five_one { "5.1" } else { "Stereo" }).show_ui(
+                    ui,
+                    |ui| {
+                        ui.selectable_value(&mut d.five_one, false, "Stereo");
+                        ui.selectable_value(&mut d.five_one, true, "5.1");
+                    },
+                );
+                ui.end_row();
+            });
+            if let Some(m) = &self.message {
+                ui.colored_label(theme::pal().alert, m);
+            }
+            ui.add_space(theme::metrics().space_s);
+            let named = !d.name.trim().is_empty();
+            let row = Buttons::default().confirm_when(tr("button.ok"), named).cancel(tr("button.cancel"));
+            match row.enter(naming && named).answer(ui) {
+                Some(true) => create = true,
+                Some(false) => cancel = true,
+                None => {}
+            }
+        });
+        cancel |= cancelled;
         if create {
             self.confirm_new_session();
         } else if cancel {

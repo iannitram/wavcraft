@@ -1,6 +1,8 @@
-use egui::{Align2, Key, vec2};
+use egui::Key;
+use wavcraft_core::i18n::tr;
 use wavcraft_core::presets::Presets;
 
+use crate::dialog::{Buttons, Dialog, Press};
 use crate::effect_bodies;
 use crate::effect_frame;
 use crate::parametric_eq_ui::{self, PeqPresetAction};
@@ -33,12 +35,8 @@ impl EffectDialog {
                 Some(PeqPresetAction::DeleteUser(name)) => self.delete_preset(presets, &name),
                 None => {}
             }
-            if answer.is_none() && !ctx.egui_wants_keyboard_input() {
-                if ctx.input(|i| i.key_pressed(Key::Enter)) {
-                    answer = Some(Answer::Ok);
-                } else if ctx.input(|i| i.key_pressed(Key::Escape)) {
-                    answer = Some(Answer::Cancel);
-                }
+            if answer.is_none() && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::Enter)) {
+                answer = Some(Answer::Ok);
             }
             return answer;
         }
@@ -47,9 +45,7 @@ impl EffectDialog {
         }
         let (title, descs) = (self.name(), self.descs());
         let mut answer = None;
-        // Opens in the middle and can be dragged off the selection (an anchored window cannot).
-        let window = egui::Window::new(title).pivot(Align2::CENTER_CENTER).default_pos(ctx.content_rect().center());
-        window.collapsible(false).resizable(false).show(ctx, |ui| {
+        let cancelled = Dialog::new(title).cancelable(ctx, |ui| {
             egui::Grid::new("effect_params").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
                 for (desc, value) in descs.iter().zip(self.values.iter_mut()) {
                     ui.label(desc.label);
@@ -59,20 +55,20 @@ impl EffectDialog {
             });
             ui.add_space(crate::theme::metrics().space_6);
             ui.horizontal(|ui| {
-                if ui.button("OK").clicked() {
-                    answer = Some(Answer::Ok);
-                }
-                if ui.button("Cancel").clicked() {
-                    answer = Some(Answer::Cancel);
-                }
-                if ui.button("Reset").clicked() {
+                if ui.button(tr("button.reset")).clicked() {
                     self.reset();
                 }
-                if ui.button("Preview").clicked() {
+                if ui.button(tr("button.preview")).clicked() {
                     answer = Some(Answer::Preview);
                 }
-                if self.offers_preview() && ui.button(if self.preview_on { "Stop Preview" } else { "Preview" }).clicked() {
+                if self.offers_preview() && ui.button(tr(if self.preview_on { "button.stop_preview" } else { "button.preview" })).clicked() {
                     answer = Some(Answer::TogglePreview);
+                }
+                // Enter means OK here even while a value is being typed.
+                match Buttons::ok_cancel().enter(true).end(ui) {
+                    Some(Press::Confirm) => answer = Some(Answer::Ok),
+                    Some(_) => answer = Some(Answer::Cancel),
+                    None => {}
                 }
             });
             if !self.note.is_empty() {
@@ -82,7 +78,7 @@ impl EffectDialog {
         if answer.is_none() {
             if ctx.input(|i| i.key_pressed(Key::Enter)) {
                 answer = Some(Answer::Ok);
-            } else if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            } else if cancelled {
                 answer = Some(Answer::Cancel);
             }
         }
@@ -99,64 +95,48 @@ impl EffectDialog {
         let offers_preview = self.offers_preview();
         let mut answer = None;
         let mut preset_action = None;
-        let mut open = true;
-        egui::Window::new(title)
-            .id(egui::Id::new(("effect-dialog", id)))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .pivot(Align2::CENTER_CENTER)
-            .default_pos(ctx.content_rect().center())
-            .show(ctx, |ui| {
-                if normalize {
-                    let m = crate::theme::metrics();
-                    let btn_w = effect_frame::VALUE_W + m.space_l;
-                    effect_bodies::normalize(ui, &mut self.values);
-                    ui.add_space(m.space_6);
-                    // In a row of their own: straight in the window the layout takes all its height.
-                    ui.horizontal(|ui| {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.add(egui::Button::new("Close").min_size(vec2(btn_w, 0.0))).clicked() {
-                                answer = Some(Answer::Cancel);
-                            }
-                            if ui.add(egui::Button::new("Apply").min_size(vec2(btn_w, 0.0))).clicked() {
-                                answer = Some(Answer::Ok);
-                            }
-                        });
-                    });
-                    return;
+        let dialog = Dialog::new(title).id(egui::Id::new(("effect-dialog", id)));
+        let cancelled = dialog.cancelable(ctx, |ui| {
+            if normalize {
+                effect_bodies::normalize(ui, &mut self.values);
+                ui.add_space(crate::theme::metrics().space_6);
+                // Enter means Apply unless something has the keyboard.
+                let enter = !ui.ctx().egui_wants_keyboard_input();
+                let row = Buttons::default().confirm(tr("button.apply")).cancel(tr("button.close"));
+                match row.enter(enter).answer(ui) {
+                    Some(true) => answer = Some(Answer::Ok),
+                    Some(false) => answer = Some(Answer::Cancel),
+                    None => {}
                 }
-                preset_action = effect_frame::presets_row(ui, id, &mut self.values, &mut self.frame, &mut self.preset_name, presets);
-                ui.separator();
-                effect_bodies::body(ui, id, descs, &mut self.values, &mut self.body, self.io_channels);
-                if id == "noise_reduction" {
-                    let print = wavcraft_core::noise::current();
-                    if crate::noise_reduction_ui::section(ui, &self.values, print.as_deref()) {
-                        answer = Some(Answer::SelectEntireFile);
-                    }
+                return;
+            }
+            preset_action = effect_frame::presets_row(ui, id, &mut self.values, &mut self.frame, &mut self.preset_name, presets);
+            ui.separator();
+            effect_bodies::body(ui, id, descs, &mut self.values, &mut self.body, self.io_channels);
+            if id == "noise_reduction" {
+                let print = wavcraft_core::noise::current();
+                if crate::noise_reduction_ui::section(ui, &self.values, print.as_deref()) {
+                    answer = Some(Answer::SelectEntireFile);
                 }
-                if let Some(a) = effect_frame::footer(ui, &mut self.frame, self.io_channels, offers_preview, self.preview_on) {
-                    answer = Some(a);
-                }
-                if !self.note.is_empty() {
-                    ui.label(egui::RichText::new(&self.note).small());
-                }
-            });
+            }
+            if let Some(a) = effect_frame::footer(ui, &mut self.frame, self.io_channels, offers_preview, self.preview_on) {
+                answer = Some(a);
+            }
+            if !self.note.is_empty() {
+                ui.label(egui::RichText::new(&self.note).small());
+            }
+        });
         match preset_action {
             Some(effect_frame::PresetAction::Save) => self.save_preset(presets),
             Some(effect_frame::PresetAction::Load(name)) => self.load_preset(presets, &name),
             Some(effect_frame::PresetAction::Delete(name)) => self.delete_preset(presets, &name),
             None => {}
         }
-        if !open && answer.is_none() {
+        if cancelled && answer.is_none() {
             answer = Some(Answer::Cancel);
         }
-        if answer.is_none() && !ctx.egui_wants_keyboard_input() {
-            if ctx.input(|i| i.key_pressed(Key::Enter)) {
-                answer = Some(Answer::Ok);
-            } else if ctx.input(|i| i.key_pressed(Key::Escape)) {
-                answer = Some(Answer::Cancel);
-            }
+        if answer.is_none() && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::Enter)) {
+            answer = Some(Answer::Ok);
         }
         answer
     }

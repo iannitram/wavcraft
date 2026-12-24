@@ -39,7 +39,7 @@ impl MarkersUi {
             // The colour choice has a row of its own, which wraps in a narrow dock.
             ui.horizontal_wrapped(|ui| {
                 let current = markers.iter().find(|m| m.id == *id).map_or(0, |m| m.color);
-                if ui.selectable_label(current == 0, "No colour").clicked() {
+                if ui.selectable_label(current == 0, "No color").clicked() {
                     bar.set_color = Some((*id, 0u8));
                 }
                 for (n, (name, c)) in wavcraft_core::PALETTE.iter().enumerate() {

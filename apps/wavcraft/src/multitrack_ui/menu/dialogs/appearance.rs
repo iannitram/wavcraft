@@ -1,13 +1,16 @@
 //! Clip appearance and inline popover dialogs: Color, Rename, and Clip Gain.
 
+use wavcraft_core::i18n::tr;
+
+use crate::dialog::{Buttons, Dialog, Press};
 use crate::multitrack_ui::MtView;
 
 impl MtView {
     /// Render and apply the Clip / Group Color picker dialog while open.
     pub(super) fn clip_color_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut f) = self.clip_color.take() else { return };
-        let (mut keep, mut ok, mut reset_track, mut cancel) = (true, false, false, false);
-        egui::Window::new("Clip / Group Color").collapsible(false).resizable(false).open(&mut keep).show(ctx, |ui| {
+        let (mut ok, mut reset_track, mut cancel) = (false, false, false);
+        let cancelled = Dialog::new("Clip / Group Color").cancelable(ctx, |ui| {
             let mut c32 = crate::theme::rgb(f.rgb[0], f.rgb[1], f.rgb[2]);
             egui::color_picker::color_picker_color32(ui, &mut c32, egui::color_picker::Alpha::Opaque);
             f.rgb = [c32.r(), c32.g(), c32.b()];
@@ -21,12 +24,14 @@ impl MtView {
                 }
             });
             ui.add_space(crate::theme::metrics().space_s);
-            ui.horizontal(|ui| {
-                ok = ui.button("OK").clicked();
-                reset_track = ui.button("Track Color").clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            match Buttons::ok_cancel().other(tr("button.track_color")).show(ui) {
+                Some(Press::Confirm) => ok = true,
+                Some(Press::Other(_)) => reset_track = true,
+                Some(Press::Cancel) => cancel = true,
+                None => {}
+            }
         });
+        cancel |= cancelled;
         if ok || reset_track {
             self.checkpoint();
             let next_col = if reset_track { None } else { Some(f.rgb) };
@@ -38,7 +43,7 @@ impl MtView {
                 }
             }
             self.drop_checkpoint_if_unchanged();
-        } else if keep && !cancel && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        } else if !cancel {
             self.clip_color = Some(f);
         }
     }
@@ -46,8 +51,8 @@ impl MtView {
     /// Render and apply the inline Rename Clip popover while open.
     pub(super) fn inline_rename_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut f) = self.inline_rename.take() else { return };
-        let (mut keep, mut commit, mut cancel) = (true, false, false);
-        egui::Window::new("Rename Clip").collapsible(false).resizable(false).open(&mut keep).show(ctx, |ui| {
+        let (mut commit, mut cancel) = (false, false);
+        let cancelled = Dialog::new("Rename Clip").cancelable(ctx, |ui| {
             let ed = ui.add(egui::TextEdit::singleline(&mut f.name).desired_width(crate::theme::metrics().marker_name_width));
             if f.focus {
                 ed.request_focus();
@@ -56,11 +61,13 @@ impl MtView {
             if ed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 commit = true;
             }
-            ui.horizontal(|ui| {
-                commit |= ui.button("OK").clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            match Buttons::ok_cancel().enter(ed.has_focus()).answer(ui) {
+                Some(true) => commit = true,
+                Some(false) => cancel = true,
+                None => {}
+            }
         });
+        cancel |= cancelled;
         if commit {
             let trimmed = f.name.trim().to_string();
             if !trimmed.is_empty() {
@@ -72,7 +79,7 @@ impl MtView {
                 }
                 self.drop_checkpoint_if_unchanged();
             }
-        } else if keep && !cancel && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        } else if !cancel {
             self.inline_rename = Some(f);
         }
     }
@@ -80,8 +87,8 @@ impl MtView {
     /// Render and apply the inline Clip Gain popover (`Shift+G`) while open.
     pub(super) fn inline_gain_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut f) = self.inline_gain.take() else { return };
-        let (mut keep, mut close) = (true, false);
-        egui::Window::new("Clip Gain").collapsible(false).resizable(false).open(&mut keep).show(ctx, |ui| {
+        let mut close = false;
+        let cancelled = Dialog::new("Clip Gain").cancelable(ctx, |ui| {
             let prev = f.gain_db;
             ui.horizontal(|ui| {
                 ui.add(egui::Slider::new(&mut f.gain_db, -60.0..=24.0).suffix(" dB").fixed_decimals(1));
@@ -102,11 +109,11 @@ impl MtView {
                     }
                 }
             }
-            ui.horizontal(|ui| {
-                close = ui.button("Done").clicked();
-            });
+            // Enter and Esc both mean Done here: the gain is already applied.
+            close = Buttons::default().confirm(tr("button.done")).enter(true).show(ui).is_some();
         });
-        if keep && !close && !ctx.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)) {
+        close |= cancelled;
+        if !close && !ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
             self.inline_gain = Some(f);
         } else if f.checkpointed {
             self.drop_checkpoint_if_unchanged();

@@ -29,7 +29,7 @@ fn the_markers_buttons_and_colours_fit_the_default_dock() {
     let id = app.editor.as_ref().and_then(|e| e.history.current().markers().id_at(0)).expect("its id");
     app.markers_ui.pick.ids = vec![id];
     let runs = draw(&mut app, NARROW, &mut panel("markers"));
-    for label in ["Add", "Delete", "Merge", "To Range", "To Point", "No colour", "Description"] {
+    for label in ["Add", "Delete", "Merge", "To Range", "To Point", "No color", "Description"] {
         assert!(whole(&runs, NARROW, label), "{label} is cut off");
     }
     let swatches = runs.iter().filter(|r| (r.text == "\u{25cb}" || r.text == "\u{25cf}") && r.rect.right() <= NARROW.0).count();

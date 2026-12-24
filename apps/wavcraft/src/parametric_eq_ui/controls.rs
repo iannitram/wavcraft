@@ -1,8 +1,9 @@
 //! Precision/range options row and footer transport controls for the Parametric EQ dialog.
 
-use egui::vec2;
 use wavcraft_core::effects::peq;
+use wavcraft_core::i18n::tr;
 
+use crate::dialog::{Buttons, Press};
 use crate::effect_dialog::Answer;
 use crate::theme;
 
@@ -77,19 +78,17 @@ pub(super) fn draw_footer_row(
         {
             answer = Some(Answer::TogglePreview);
         }
-        if ui.button("Reset").clicked() {
+        if ui.button(tr("button.reset")).clicked() {
             *reset_requested = true;
             state.active_preset = "(Default)".to_string();
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let btn_size = vec2(theme::metrics().eq_button_width, theme::metrics().eq_button_height);
-            if ui.add(egui::Button::new("Close").min_size(btn_size)).clicked() {
-                answer = Some(Answer::Cancel);
-            }
-            if ui.add(egui::Button::new("Apply").min_size(btn_size)).clicked() {
-                answer = Some(Answer::Ok);
-            }
-        });
+        // Enter means Apply unless something has the keyboard.
+        let row = Buttons::default().confirm(tr("button.apply")).cancel(tr("button.close"));
+        match row.enter(!ui.ctx().egui_wants_keyboard_input()).end(ui) {
+            Some(Press::Confirm) => answer = Some(Answer::Ok),
+            Some(_) => answer = Some(Answer::Cancel),
+            None => {}
+        }
     });
     answer
 }
