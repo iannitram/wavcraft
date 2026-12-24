@@ -34,8 +34,15 @@ fn one_session_is_not_sessions() {
 fn every_title_is_in_title_case_and_the_spelling_is_one() {
     let scratch = Scratch::new("dialog-titles");
     let mut app = with_tone(&scratch);
-    app.close_doc().expect("it asks");
     let ctx = app.ctx.clone();
+    // The History step the marker colours leave.
+    for line in ["ACTION marker.add", "MARKER color 0 1"] {
+        let answer = app.control_request(line, &ctx);
+        assert!(answer.starts_with("OK"), "{line}: {answer}");
+    }
+    let state = app.control_request("STATE", &ctx);
+    assert!(state.contains("undo=Marker Color"), "{state}");
+    app.close_doc().expect("it asks");
     assert!(app.control_request("ACTION view.time_display.custom", &ctx).starts_with("OK"));
     let drawn = texts(&settle(&mut app));
     for title in ["Unsaved Changes", "Custom Frame Rate"] {

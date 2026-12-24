@@ -114,7 +114,7 @@ def main():
         n = steps()
         check("description", c.ask("MARKER desc 0 Count in, then drums") == "OK" and c.ask("MARKER desc 1 the big chorus") == "OK")
         check("colour", c.ask("MARKER color 0 3") == "OK" and c.ask("MARKER color 3 6") == "OK")
-        check("each is one step", steps() == n + 4 and "undo=Marker Colour" in c.ask("STATE"), c.ask("STATE"))
+        check("each is one step", steps() == n + 4 and "undo=Marker Color" in c.ask("STATE"), c.ask("STATE"))
         check("info shows them", info(0) == "OK color=3 desc=Count in, then drums" and info(2) == "OK color=0 desc=", (info(0), info(2)))
         check("colour 0 clears, 7 and an unchanged value are refused", c.ask("MARKER color 3 7").startswith("ERR") and c.ask("MARKER color 3 6").startswith("ERR") and c.ask("MARKER color 3 0") == "OK" and info(3).startswith("OK color=0"))
         c.ask("MARKER color 3 6")
