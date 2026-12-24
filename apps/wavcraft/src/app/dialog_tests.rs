@@ -18,8 +18,8 @@ pub(super) fn windows(app: &WaveApp) -> Vec<(Id, Rect)> {
 
 /// The window drawn last that is not in `before`.
 pub(super) fn opened(app: &WaveApp, before: &[(Id, Rect)]) -> (Id, Rect) {
-    let new = windows(app).into_iter().filter(|(id, _)| before.iter().all(|(b, _)| b != id));
-    new.filter(|(_, r)| r.width() > 100.0 && r.height() > 60.0).last().expect("a dialog opened")
+    let mut new = windows(app).into_iter().filter(|(id, _)| before.iter().all(|(b, _)| b != id));
+    new.rfind(|(_, r)| r.width() > 100.0 && r.height() > 60.0).expect("a dialog opened")
 }
 
 /// Press, move and release the main button.

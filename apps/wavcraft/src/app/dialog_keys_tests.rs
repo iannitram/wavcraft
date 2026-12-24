@@ -1,6 +1,6 @@
 //! The dialogs' button rows (design audit dialogs-18): Esc goes to the dialog on top only, and only the button Enter presses is filled.
 
-use egui::{Event, Key, Modifiers, Rect, vec2};
+use egui::{Event, Key, Modifiers};
 
 use super::dialog_cancel_tests::close_box;
 use super::dialog_tests::{SCREEN, opened, windows};
