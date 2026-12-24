@@ -1,18 +1,19 @@
 //! What the menus and the toolbar list and where: the audit's menus-18 and menus-23 to menus-31.
 
+use super::Win;
 use egui::{Event, Pos2, Shape};
 use wavcraft_core::actions::ActionId;
 use wavcraft_core::settings::{Face, LayoutStyle};
 use wavcraft_core::shortcuts::{Command, Keymap, Shortcut};
 
-use super::Win;
 /// A chord as this platform writes it.
 fn keys(chord: &str) -> String {
     Shortcut::parse(chord).expect(chord).text(cfg!(target_os = "macos"))
 }
 
+type Placed<T> = Vec<(T, egui::Rect)>;
 /// Every drawn text with its rectangle, and the y of every level line, on the topmost layers.
-fn drawn(win: &mut Win) -> (Vec<(String, egui::Rect)>, Vec<(f32, egui::Rect)>) {
+fn drawn(win: &mut Win) -> (Placed<String>, Placed<f32>) {
     fn walk(shape: &Shape, texts: &mut Vec<(String, egui::Rect)>, lines: &mut Vec<(f32, egui::Rect)>) {
         match shape {
             Shape::Text(t) => texts.push((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()))),
@@ -150,8 +151,7 @@ fn play_and_record_stay_on_screen_in_every_face_and_layout() {
         win.draw();
         let texts = drawn(&mut win).0;
         assert!(!texts.iter().any(|(t, _)| t == "Play/Stop"), "{face:?}");
-        let (play, record) = (at(&texts, "▶ Play"), at(&texts, "● Record"));
-        let metronome = at(&texts, "Metronome");
+        let [play, record, metronome] = ["▶ Play", "● Record", "Metronome"].map(|label| at(&texts, label));
         assert!(play.max.x < record.min.x && record.max.x < metronome.min.x, "Record is beside Play");
         win.app.settings.layout_style = LayoutStyle::Workbench;
         win.draw();
