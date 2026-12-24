@@ -101,6 +101,11 @@ impl CheckRun {
         self.job.is_some()
     }
 
+    /// The running scan's stop flag, which also tells one run from another.
+    pub fn cancel_flag(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
+        self.job.as_ref().map(|j| j.cancel.clone())
+    }
+
     /// How far the running scan is, 0 to 1 (0 when none runs).
     pub fn progress(&self) -> f32 {
         self.job

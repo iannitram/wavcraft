@@ -30,7 +30,8 @@ impl WaveApp {
     }
 
     /// Runs every frame, after the documents' close prompt: documents are asked about first.
-    pub(super) fn session_prompt(&mut self, ctx: &Context) {
+    /// True when it held a close request back.
+    pub(super) fn session_prompt(&mut self, ctx: &Context) -> bool {
         let closing = ctx.input(|i| i.viewport().close_requested());
         // An answer goes with the close requests the prompts send themselves; a fresh one from the
         // user starts over.
@@ -38,12 +39,13 @@ impl WaveApp {
         if closing && !answered {
             self.mtv.forget_close_answer();
         }
-        if closing && !answered && !self.allow_close && !self.any_unsaved() && self.mtv.has_unsaved_changes() {
+        let holds = closing && !answered && !self.allow_close && !self.any_unsaved() && self.mtv.has_unsaved_changes();
+        if holds {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.mtv.replacing = Some(Replace::Quit);
         }
         if self.mtv.replacing.is_none() || self.confirm_close {
-            return;
+            return holds;
         }
         let name = self.mtv.session_name();
         let mut answer = None;
@@ -65,12 +67,14 @@ impl WaveApp {
         if let Some(a) = answer {
             self.answer_session_prompt(a, ctx);
         }
+        holds
     }
 
     /// Send the close request a prompt held back once more. The session is not asked about again
     /// while it is as it was when its prompt was answered.
     pub(super) fn close_again(&mut self, ctx: &Context) {
         self.mtv.close_answered = self.mtv.close_answer_holds();
+        self.quit.resent = true;
         ctx.send_viewport_cmd(ViewportCommand::Close);
     }
 

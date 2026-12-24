@@ -24,7 +24,12 @@ pub(super) fn frame(app: &mut WaveApp, close: bool, events: Vec<Event>) -> (bool
 
 pub(super) fn click(app: &mut WaveApp, key: &str) {
     frame(app, false, Vec::new());
-    let pos = at(&frame(app, false, Vec::new()).1, &tr(key)).center();
+    let drawn = frame(app, false, Vec::new()).1;
+    // The menus and the status bar have a Save and a Cancel of their own: an unsaved prompt's
+    // button is the one beside its Don't Save.
+    let row = drawn.iter().find(|(t, ..)| *t == tr("button.dont_save")).map(|(_, r, _)| r.center().y);
+    let beside = drawn.iter().find(|(t, r, _)| *t == tr(key) && row.is_some_and(|y| (r.center().y - y).abs() < 1.0));
+    let pos = beside.map_or_else(|| at(&drawn, &tr(key)), |b| b.1).center();
     let press = |pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
     for event in [Event::PointerMoved(pos), press(true), press(false)] {
         frame(app, false, vec![event]);
@@ -65,17 +70,18 @@ fn escape_and_enter_never_quit_and_the_button_drops_the_work() {
     assert!(frame(&mut app, true, Vec::new()).0, "held");
     let drawn = frame(&mut app, false, vec![key(Key::Enter)]).1;
     assert!(drawn.iter().any(|(t, ..)| *t == tr_args("quit.running", &["Transcribe"])), "{drawn:?}");
-    assert!(app.quit_asking && app.transcript_run.running());
+    assert!(app.quit.asking && app.transcript_run.running());
     focus(&mut app, "button.quit_drop");
     frame(&mut app, false, vec![key(Key::Enter)]);
-    assert!(app.quit_asking && app.transcript_run.running(), "Enter on the focused button does nothing");
+    assert!(app.quit.asking && app.transcript_run.running(), "Enter on the focused button does nothing");
     frame(&mut app, false, vec![key(Key::Escape)]);
-    assert!(!app.quit_asking && !app.allow_close && app.transcript_run.running(), "Escape keeps working");
+    assert!(!app.quit.asking && !app.allow_close && app.transcript_run.running(), "Escape keeps working");
 
     assert!(frame(&mut app, true, Vec::new()).0);
     click(&mut app, "button.quit_drop");
-    assert!(!app.quit_asking && !app.transcript_run.running());
+    assert!(!app.quit.asking && app.transcript_run.running(), "it runs on until the window goes");
     assert!(!frame(&mut app, true, Vec::new()).0, "and the window closes");
+    assert!(!app.transcript_run.running());
 }
 
 #[test]
@@ -85,7 +91,7 @@ fn the_question_goes_when_the_work_ends_and_unsaved_is_then_asked() {
     transcribe(&mut app);
     assert!(frame(&mut app, true, Vec::new()).0);
     until(&mut app, |a| !a.transcript_run.running());
-    assert!(!app.quit_asking && !app.allow_close);
+    assert!(!app.quit.asking && !app.allow_close);
     assert!(frame(&mut app, true, Vec::new()).0 && app.confirm_close, "the transcript is unsaved");
 }
 
@@ -95,17 +101,16 @@ fn work_is_asked_before_unsaved_changes_and_only_once() {
     let mut app = with_tone(&scratch);
     let ctx = app.ctx.clone();
     app.start_test_job(5_000, &ctx).expect("a job");
-    assert!(frame(&mut app, true, Vec::new()).0 && app.quit_asking && !app.confirm_close);
+    assert!(frame(&mut app, true, Vec::new()).0 && app.quit.asking && !app.confirm_close);
     click(&mut app, "button.quit_drop");
-    assert!(app.running.is_none());
-    assert!(frame(&mut app, true, Vec::new()).0 && app.confirm_close && !app.quit_asking);
+    assert!(frame(&mut app, true, Vec::new()).0 && app.confirm_close && !app.quit.asking);
 
     // Work started under the unsaved prompt is asked about before the document goes.
-    app.start_test_job(5_000, &ctx).expect("another job");
+    transcribe(&mut app);
     click(&mut app, "button.dont_save");
-    assert!(app.editor.is_some() && app.running.is_some(), "nothing removed yet");
+    assert!(app.editor.is_some() && app.transcript_run.running(), "nothing removed yet");
     assert_eq!(app.error, None, "the close goes on to the work question instead of being refused");
-    assert!(frame(&mut app, true, Vec::new()).0 && app.quit_asking);
+    assert!(frame(&mut app, true, Vec::new()).0 && app.quit.asking);
     click(&mut app, "button.quit_drop");
     assert!(frame(&mut app, true, Vec::new()).0 && app.confirm_close);
     click(&mut app, "button.dont_save");
@@ -120,12 +125,12 @@ fn a_save_being_written_is_waited_for() {
     let ctx = app.ctx.clone();
     let path = scratch.0.join("out.wav");
     app.save(&ctx, false, Some(path.clone()), false).expect("a save");
-    assert!(frame(&mut app, true, Vec::new()).0 && app.quit_asking);
+    assert!(frame(&mut app, true, Vec::new()).0 && app.quit.asking);
     let drawn = frame(&mut app, false, Vec::new()).1;
     assert!(drawn.iter().any(|(t, ..)| *t == tr("quit.writing")), "{drawn:?}");
     assert!(!drawn.iter().any(|(t, ..)| *t == tr("button.quit_drop")));
     until(&mut app, |a| a.saving.is_none());
-    assert!(!app.quit_asking && path.is_file());
+    assert!(!app.quit.asking && path.is_file());
     assert!(!frame(&mut app, true, Vec::new()).0);
 }
 

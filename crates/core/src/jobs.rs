@@ -52,6 +52,11 @@ impl Job {
         &self.base
     }
 
+    /// The flag that stops this job, which also tells it from any other.
+    pub fn cancel_flag(&self) -> Arc<AtomicBool> {
+        self.cancel.clone()
+    }
+
     /// 0.0 to 1.0.
     pub fn progress(&self) -> f64 {
         f64::from(self.progress.load(Ordering::Relaxed)) / f64::from(FULL)

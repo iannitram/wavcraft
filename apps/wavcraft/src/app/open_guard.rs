@@ -74,7 +74,7 @@ impl WaveApp {
 
     /// Open `path` now, or, while such work runs, once it has finished (a take just recorded).
     pub(super) fn open_when_free(&mut self, path: PathBuf, ctx: &egui::Context) {
-        if self.open_blocked().is_some() {
+        if self.open_blocked().is_some() || self.quit_prompt_up() {
             self.open_queue.push_back(path);
         } else {
             self.open(path, ctx);

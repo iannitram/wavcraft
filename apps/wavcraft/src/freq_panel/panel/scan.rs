@@ -56,7 +56,7 @@ impl FreqPanel {
     }
 
     /// Spawns a background worker thread to average the spectrum over `range`, replacing any prior scan state.
-    pub(super) fn start_scan(&mut self, doc: &Arc<DocState>, channels: ChannelMask, range: std::ops::Range<u64>) {
+    pub(crate) fn start_scan(&mut self, doc: &Arc<DocState>, channels: ChannelMask, range: std::ops::Range<u64>) {
         self.error = None;
         let (tx, rx) = channel();
         let (cancel, progress) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicU32::new(0)));
@@ -72,8 +72,20 @@ impl FreqPanel {
         }
     }
 
+    /// The running scan's stop flag, which also tells one scan from another.
+    pub(crate) fn scan_flag(&self) -> Option<Arc<AtomicBool>> {
+        self.scanning.as_ref().map(|s| s.cancel.clone())
+    }
+
+    /// Stop the running scan and drop its result.
+    pub(crate) fn cancel_scan(&mut self) {
+        if let Some(s) = self.scanning.take() {
+            s.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
     /// Polls the active scan worker without blocking, adopting the result only if the document pointer still matches.
-    pub(super) fn poll(&mut self, doc: &Arc<DocState>) {
+    pub(crate) fn poll(&mut self, doc: &Arc<DocState>) {
         let Some(s) = &self.scanning else { return };
         match s.result.try_recv() {
             Ok(r) => {

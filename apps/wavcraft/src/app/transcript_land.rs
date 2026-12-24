@@ -12,7 +12,7 @@ impl WaveApp {
     /// Take a finished transcription (called every frame): fold in the shifts made since its
     /// starting step and push it as that document's "Transcribe" step.
     pub(super) fn poll_transcript(&mut self) {
-        if self.transcript_held() {
+        if self.quit_holds_edits() || self.transcript_held() {
             return;
         }
         let Some((doc_id, start_step, transcript)) = self.transcript_run.poll() else { return };

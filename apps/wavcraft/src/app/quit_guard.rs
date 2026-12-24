@@ -1,7 +1,8 @@
-//! Quitting while work runs: the close is held and asked about once. Work can be dropped by
-//! choice; files being written are waited for. The unsaved prompts come after this one.
+//! Quitting while work runs: the close is held and asked about once. "Quit and Stop It" is kept
+//! as consent; the work runs on until every later prompt is passed. Files being written are
+//! waited for.
 
-use std::sync::atomic::Ordering;
+use std::path::PathBuf;
 
 use egui::{Context, Event, Key, ViewportCommand, vec2};
 use wavcraft_core::i18n::{tr, tr_args};
@@ -9,77 +10,33 @@ use wavcraft_core::i18n::{tr, tr_args};
 use super::WaveApp;
 use crate::multitrack_ui::Replace;
 
-/// The names of the work a quit would cut off.
+mod close;
+mod documents;
+mod parked;
+mod work;
+
+use work::Token;
+
+/// What a close under way remembers.
 #[derive(Default)]
-pub(super) struct Work {
-    /// Work whose result is lost if it is stopped.
-    pub(super) droppable: Vec<String>,
-    /// Files being written: never stopped by quitting.
-    pub(super) writing: Vec<String>,
+pub(super) struct QuitState {
+    /// The question is up.
+    pub(super) asking: bool,
+    /// The work the user agreed to stop. It is forgotten when the close is called off.
+    consent: Vec<Token>,
+    /// A close a prompt sent has not arrived yet.
+    pub(super) resent: bool,
+    /// Takes for a new file that a close ended: each path, and whether it ended without error.
+    pub(super) takes: Vec<(PathBuf, bool)>,
+    /// The parked document the unsaved prompt asks about without bringing it up.
+    about: Option<u64>,
+    /// The document whose save the prompt started that way, and the one then in front.
+    beside: Option<(u64, u64)>,
+    /// The take under way is a timed one the user agreed to stop: it runs on as other work does.
+    pub(super) keeps_take: bool,
 }
 
 impl WaveApp {
-    /// What is running now.
-    pub(super) fn quit_work(&self) -> Work {
-        let mut work = Work::default();
-        let fresh = self.opening.as_ref().is_some_and(|o| o.fresh);
-        for (on, key) in [
-            (self.transcript_run.running(), "work.transcribe"),
-            (self.check_run.running(), "work.episode_check"),
-            (self.appending.is_some(), "work.open_append"),
-            (self.matcher.holds_work(), "work.match_loudness"),
-            (self.inserting.is_some(), "work.insert_audio"),
-            (fresh, "work.mixdown"),
-            (self.integrating.is_some(), "work.take"),
-            (self.rec.is_armed(), "work.timed_record"),
-        ] {
-            if on {
-                work.droppable.push(tr(key));
-            }
-        }
-        work.droppable.extend(self.running.as_ref().map(|r| r.job.label().to_string()));
-        work.droppable.extend(self.making.as_ref().map(|m| m.what.to_string()));
-        for (on, key) in [(self.saving.is_some(), "work.save"), (self.save_all.is_some(), "work.save_all"), (self.batch.running(), "work.batch")] {
-            if on {
-                work.writing.push(tr(key));
-            }
-        }
-        work.writing.extend(self.batch_write.as_ref().map(|b| b.what.to_string()));
-        work
-    }
-
-    /// Whether anything [`WaveApp::quit_work`] names is running.
-    pub(super) fn quit_has_work(&self) -> bool {
-        let work = self.quit_work();
-        !work.droppable.is_empty() || !work.writing.is_empty()
-    }
-
-    /// Stop everything droppable, as the owner chose.
-    fn drop_work(&mut self) {
-        self.transcript_run.cancel();
-        self.check_run.cancel();
-        if let Some(a) = self.appending.take() {
-            a.cancel.store(true, Ordering::Relaxed);
-        }
-        if let Some(r) = self.running.take() {
-            r.job.cancel();
-        }
-        if self.matcher.holds_work() {
-            self.matcher.new_file();
-        }
-        if let Some(i) = self.inserting.take() {
-            i.cancel.store(true, Ordering::Relaxed);
-        }
-        if let Some(o) = self.opening.take_if(|o| o.fresh) {
-            o.cancel.store(true, Ordering::Relaxed);
-            (self.wave_after_open, self.export_after_open) = (false, false);
-        }
-        // The take's own file stays in the recordings folder.
-        self.integrating = None;
-        self.making = None;
-        self.rec.disarm();
-    }
-
     /// A held close leaves nothing under way behind it, so however the question ends no close
     /// follows by itself and the unsaved prompts ask again.
     fn call_off_close(&mut self) {
@@ -99,17 +56,18 @@ impl WaveApp {
     /// must not act then. When the work ends by itself the question just goes away.
     pub(super) fn quit_gate(&mut self, ctx: &Context) -> bool {
         let closing = ctx.input(|i| i.viewport().close_requested()) && !self.allow_close;
-        if !closing && !self.quit_asking {
+        if !closing && !self.quit.asking {
             return false;
         }
         let work = self.quit_work();
-        if self.allow_close || (work.droppable.is_empty() && work.writing.is_empty()) {
-            self.quit_asking = false;
+        let new = work.unnamed_in(&self.quit.consent);
+        if self.allow_close || (new.is_empty() && work.writing.is_empty()) {
+            self.quit.asking = false;
             return false;
         }
         if closing {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            self.quit_asking = true;
+            self.quit.asking = true;
             self.call_off_close();
         }
         // Neither key may press a button here; Escape keeps working.
@@ -118,7 +76,7 @@ impl WaveApp {
             i.consume_key(egui::Modifiers::NONE, Key::Escape)
         });
         let (mut quit, mut keep) = (false, escape);
-        let names = work.droppable.iter().chain(&work.writing).map(String::as_str).collect::<Vec<_>>().join(", ");
+        let names = new.into_iter().chain(work.writing.iter().map(String::as_str)).collect::<Vec<_>>().join(", ");
         egui::Window::new(tr("quit.title"))
             .id(egui::Id::new("quit-while-working"))
             .collapsible(false)
@@ -134,10 +92,10 @@ impl WaveApp {
                 });
             });
         if keep {
-            self.quit_asking = false;
+            self.quit.asking = false;
         } else if quit {
-            self.quit_asking = false;
-            self.drop_work();
+            self.quit.asking = false;
+            self.quit.consent.extend(work.tokens);
             self.close_again(ctx);
         }
         true
@@ -148,8 +106,35 @@ impl WaveApp {
 #[path = "quit_guard_call_off_tests.rs"]
 mod call_off_tests;
 #[cfg(test)]
+#[path = "quit_guard_consent_docs_tests.rs"]
+mod consent_docs_tests;
+#[cfg(test)]
+#[path = "quit_guard_consent_tests.rs"]
+mod consent_tests;
+#[cfg(test)]
+#[path = "quit_guard_discard_tests.rs"]
+mod discard_tests;
+#[cfg(test)]
+#[path = "quit_guard_hold_tests.rs"]
+mod hold_tests;
+#[cfg(test)]
 #[path = "quit_guard_names_tests.rs"]
 mod names_tests;
+#[cfg(test)]
+#[path = "quit_guard_open_prompt_tests.rs"]
+mod open_prompt_tests;
+#[cfg(test)]
+#[path = "quit_guard_scan_tests.rs"]
+mod scan_tests;
+#[cfg(test)]
+#[path = "quit_guard_switched_tests.rs"]
+mod switched_tests;
+#[cfg(test)]
+#[path = "quit_guard_take_edge_tests.rs"]
+mod take_edge_tests;
+#[cfg(test)]
+#[path = "quit_guard_take_tests.rs"]
+mod take_tests;
 #[cfg(test)]
 #[path = "quit_guard_tests.rs"]
 mod tests;

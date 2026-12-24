@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use wavcraft_core::DocState;
 use wavcraft_core::loudness::Loudness;
@@ -11,6 +11,8 @@ use super::worker::{Job, Work};
 pub struct Finished {
     pub base: Arc<DocState>,
     pub result: MatchResult,
+    /// The Run's stop flag.
+    pub(super) cancel: Arc<AtomicBool>,
 }
 
 pub struct MatchUi {
@@ -51,6 +53,17 @@ impl MatchUi {
     /// Creates a `MatchUi` initialized to the default loudness target and first preset with no active scan or run.
     pub fn new() -> MatchUi {
         MatchUi { target: Target::default(), preset: Some(0), scan: None, job: None, status: None, result: None, finished: None }
+    }
+
+    /// The stop flag of a Run under way or not yet applied, which also tells one from another.
+    pub fn run_flag(&self) -> Option<Arc<AtomicBool>> {
+        let job = self.job.as_ref().filter(|j| matches!(j.work, Work::Run(..)));
+        self.finished.as_ref().map(|f| f.cancel.clone()).or_else(|| job.map(|j| j.cancel.clone()))
+    }
+
+    /// The stop flag of a Scan under way.
+    pub fn scan_flag(&self) -> Option<Arc<AtomicBool>> {
+        self.job.as_ref().filter(|j| matches!(j.work, Work::Scan(..))).map(|j| j.cancel.clone())
     }
 
     /// A new file, or the audio changed: the old scan means nothing now.

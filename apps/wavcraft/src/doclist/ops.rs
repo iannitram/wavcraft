@@ -34,4 +34,15 @@ impl<T> DocList<T> {
         self.current = self.current.min(self.parked.len() - 1);
         Some(self.parked.remove(self.current))
     }
+
+    /// Remove the parked document at `p`, keeping the current one current.
+    pub fn remove_parked(&mut self, p: usize) -> Option<T> {
+        if p >= self.parked.len() {
+            return None;
+        }
+        if p < self.current {
+            self.current -= 1;
+        }
+        Some(self.parked.remove(p))
+    }
 }

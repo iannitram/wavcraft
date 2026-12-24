@@ -890,7 +890,7 @@ pub struct WaveApp {
     /// Closing was confirmed (or nothing was unsaved): let the next close request through.
     allow_close: bool,
     /// The "work is still running" question is up; the window's close waits for its answer.
-    quit_asking: bool,
+    quit: quit_guard::QuitState,
     /// The editor's width last frame, for zoom keys (which have no pointer to zoom around).
     editor_width: f32,
     /// A new document being made from a clip.
@@ -1328,7 +1328,7 @@ impl WaveApp {
             open_prompt: false,
             open_after_save: false,
             allow_close: false,
-            quit_asking: false,
+            quit: Default::default(),
             os_clipboard: crate::oscb::OsClipboard::new(),
             editor_width: 800.0,
             making: None,
@@ -3086,7 +3086,7 @@ impl WaveApp {
     fn finish_opening(&mut self) {
         let Some(Opening { path, result: rx, fresh, started, .. }) = &self.opening else { return };
         // The file waits in the channel while an effect's result still has to land.
-        if self.open_blocked().is_some() {
+        if self.open_blocked().is_some() || self.quit_holds_switch() {
             return;
         }
         let fresh = *fresh;
@@ -3276,6 +3276,9 @@ impl WaveApp {
     }
 
     fn finish_inserting(&mut self, ctx: &egui::Context) {
+        if self.quit_holds_edits() {
+            return;
+        }
         let Some(Inserting { path, result: rx, doc_id, .. }) = &self.inserting else { return };
         let (path, doc_id) = (path.clone(), *doc_id);
         let result = match rx.try_recv() {
@@ -3386,23 +3389,22 @@ impl WaveApp {
         }
         let name = path_name(&self.doc_path);
         let mut choice = None;
-        egui::Window::new(tr("dialog.unsaved")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
-            ctx,
-            |ui| {
-                ui.label(tr_args("dialog.unsaved.body", &[&name]));
-                ui.horizontal(|ui| {
-                    if ui.button(tr("button.save")).clicked() {
-                        choice = Some("save");
-                    }
-                    if ui.button(tr("button.dont_save")).clicked() {
-                        choice = Some("discard");
-                    }
-                    if ui.button(tr("button.cancel")).clicked() {
-                        choice = Some("cancel");
-                    }
-                });
-            },
-        );
+        // Its own id: a click that answered the quit prompt, in this same place, must not press its buttons.
+        let window = egui::Window::new(tr("dialog.unsaved")).id(egui::Id::new("unsaved-open"));
+        window.collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+            ui.label(tr_args("dialog.unsaved.body", &[&name]));
+            ui.horizontal(|ui| {
+                if ui.button(tr("button.save")).clicked() {
+                    choice = Some("save");
+                }
+                if ui.button(tr("button.dont_save")).clicked() {
+                    choice = Some("discard");
+                }
+                if ui.button(tr("button.cancel")).clicked() {
+                    choice = Some("cancel");
+                }
+            });
+        });
         if let Some(answer) = choice
             && let Err(e) = self.answer_open_prompt(answer, ctx)
         {
@@ -3413,7 +3415,7 @@ impl WaveApp {
     /// Start the next queued file when none is opening; report the failures when none is left.
     /// Waits while the open prompt is up or a save is running (the file opens after it).
     fn pump_open_queue(&mut self, ctx: &egui::Context) {
-        if self.opening.is_some() || self.open_prompt || self.saving.is_some() || self.open_blocked().is_some() {
+        if self.opening.is_some() || self.open_prompt || self.saving.is_some() || self.quit_prompt_up() || self.open_blocked().is_some() {
             return;
         }
         self.open_after_save = false;
@@ -3487,7 +3489,7 @@ impl WaveApp {
     }
 
     fn finish_appending(&mut self, ctx: &egui::Context) {
-        if self.open_blocked().is_some() {
+        if self.open_blocked().is_some() || self.quit_holds_switch() {
             return;
         }
         let Some(a) = &self.appending else { return };
@@ -3698,7 +3700,7 @@ impl WaveApp {
         if let Some(j) = self.appending.take_if(|a| matches!(a.to, AppendTo::Current { doc_id, .. } if doc_id == self.doc_id)) {
             j.cancel.store(true, Ordering::Relaxed);
         }
-        self.integrating = None;
+        self.integrating.take_if(|i| i.doc_id == self.doc_id);
         match self.docs.close_current() {
             Some(next) => {
                 self.put_slot(next);
@@ -3709,6 +3711,9 @@ impl WaveApp {
             None => {
                 self.stop_effect_preview();
                 self.set_audio(None);
+                // Their scans read a file that is gone.
+                self.freq.reset();
+                self.meters.new_file();
                 self.generation += 1;
                 self.spectrum = None;
                 self.edit_picture = Default::default();
@@ -3797,7 +3802,7 @@ impl WaveApp {
 
     fn finish_making(&mut self, ctx: &egui::Context) {
         // Work started meanwhile: the new document waits for it.
-        if self.switch_blocked().is_some() {
+        if self.switch_blocked().is_some() || self.quit_holds_switch() {
             return;
         }
         let Some(m) = &self.making else { return };
@@ -6143,10 +6148,14 @@ impl WaveApp {
     fn set_tempo(&mut self, tempo: Tempo) {
         self.tempo = tempo;
         self.player.set_metronome(self.player.metronome(), tempo);
-        if self.doc_path.as_os_str().is_empty() {
-            return;
+        if !self.doc_path.as_os_str().is_empty() {
+            self.keep_tempo(&self.doc_path.clone(), tempo);
         }
-        self.settings.set_tempo_for(&self.doc_path, tempo);
+    }
+
+    /// Remember `tempo` for the file at `path`.
+    fn keep_tempo(&mut self, path: &Path, tempo: Tempo) {
+        self.settings.set_tempo_for(path, tempo);
         if let Some(file) = &self.settings_path
             && let Err(e) = self.settings.save(file)
         {
@@ -6465,6 +6474,9 @@ impl WaveApp {
     }
 
     fn finish_integration(&mut self, ctx: &egui::Context) {
+        if self.quit_holds_edits() {
+            return;
+        }
         let Some(job) = &self.integrating else { return };
         let result = match job.result.try_recv() {
             Ok(r) => r,
@@ -6515,6 +6527,7 @@ impl WaveApp {
     fn finish_recording(&mut self, open: bool, ctx: &egui::Context) -> Option<wavcraft_core::record::Take> {
         let take = self.rec.stop()?;
         let into = self.rec.take_into();
+        self.quit.keeps_take = false;
         let _ = self.player.set_monitor(None);
         self.player.set_muted(false);
         if into.is_some() {
@@ -6547,8 +6560,11 @@ impl WaveApp {
         } else if open && take.frames > 0 {
             self.open_when_free(take.path.clone(), ctx);
             if take.error.is_none() {
-                self.notice = Some(format!("Recorded {}", take.path.display()));
+                self.notice = Some(tr_args("record.recorded", &[&take.path.display().to_string()]));
             }
+        } else if take.frames > 0 {
+            // The window is closing: if the close is called off the take opens then.
+            self.quit.takes.push((take.path.clone(), take.error.is_none()));
         }
         Some(take)
     }
@@ -9733,6 +9749,9 @@ impl WaveApp {
     /// A Match Loudness run from the panel finished (f33): one step on the history, unless the
     /// audio changed while it ran.
     fn finish_match(&mut self, ctx: &egui::Context) {
+        if self.quit_holds_edits() {
+            return;
+        }
         self.matcher.tick();
         let Some(done) = self.matcher.take_finished() else { return };
         let Some(editor) = self.editor.as_mut() else { return };
@@ -9774,6 +9793,9 @@ impl WaveApp {
 
     /// Take a finished job's result: push its undo step, or say why there is none.
     fn finish_job(&mut self, ctx: &egui::Context) {
+        if self.quit_holds_edits() {
+            return;
+        }
         let Some(running) = &mut self.running else { return };
         let result = match running.job.poll() {
             JobPoll::Running => return,
@@ -9897,7 +9919,7 @@ impl WaveApp {
         if self.saving.is_some() {
             return Err("a save is already running".to_string());
         }
-        if self.running.is_some() {
+        if self.running.is_some() && !(then_close && self.quit_saves_beside_job()) {
             return Err("wait for the background job to finish, or cancel it".to_string());
         }
         let Some(editor) = &self.editor else { return Err("no file is open".to_string()) };
@@ -10119,6 +10141,8 @@ impl WaveApp {
             // close request stay as they are.
             Ok(()) if doc_id != self.doc_id => {
                 if let Some(slot) = self.docs.parked_mut().iter_mut().find(|s| s.doc_id == doc_id) {
+                    let tempo = slot.tempo;
+                    let closes = closes_after_save(slot.editor.as_ref().map(|e| e.history.current()), &state);
                     slot.saved = Some(state);
                     slot.doc_path = path.clone();
                     slot.kept_type = kept;
@@ -10129,6 +10153,13 @@ impl WaveApp {
                         doc.path = path.clone();
                     }
                     self.notice = Some(format!("Saved {} ({} {})", path.display(), ty.describe(), label));
+                    if tempo != Tempo::default() {
+                        self.keep_tempo(&path, tempo);
+                    }
+                    // The close's Save of a document that was asked about where it is.
+                    if then_close && closes && self.quit_saved_beside(doc_id) {
+                        self.close_again(ctx);
+                    }
                 } else {
                     log::info!(target: "wavcraft", "a save of a closed file finished: {}", path.display());
                     self.notice = Some(format!("Saved {} ({} {}), a file closed meanwhile", path.display(), ty.describe(), label));
@@ -10491,80 +10522,6 @@ impl WaveApp {
                 }
             }
             _ => "ERR EXPORTPRESET save|load|delete <name>, or list".to_string(),
-        }
-    }
-
-    /// The "save changes?" prompt when the window is closed with unsaved changes.
-    fn close_prompt(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && self.any_unsaved() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.confirm_close = true;
-            self.closing_doc = false;
-            // Ask about the current document first; else bring the first unsaved one up.
-            if !self.unsaved()
-                && let Some(p) = self.docs.parked().iter().position(|s| is_unsaved(&s.editor, &s.saved))
-            {
-                // Refused: the close is off, rather than asking about the wrong document.
-                if let Err(e) = self.switch_doc(if p < self.docs.current() { p } else { p + 1 }) {
-                    (self.error, self.confirm_close) = (Some(e), false);
-                }
-            }
-        }
-        if !self.confirm_close {
-            return;
-        }
-        let name = path_name(&self.doc_path);
-        let mut choice = None;
-        egui::Window::new(tr("dialog.unsaved")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
-            ctx,
-            |ui| {
-                ui.label(tr_args("dialog.unsaved.body", &[&name]));
-                ui.horizontal(|ui| {
-                    if ui.button(tr("button.save")).clicked() {
-                        choice = Some(0);
-                    }
-                    if ui.button(tr("button.dont_save")).clicked() {
-                        choice = Some(1);
-                    }
-                    if ui.button(tr("button.cancel")).clicked() {
-                        choice = Some(2);
-                    }
-                });
-            },
-        );
-        match choice {
-            Some(0) => {
-                self.confirm_close = false;
-                if let Err(e) = self.save(ctx, false, None, true) {
-                    self.error = Some(e);
-                    self.closing_doc = false;
-                    self.close_all = false;
-                }
-            }
-            // Drop this document's changes; closing the window goes on to the next unsaved one.
-            Some(1) => {
-                self.confirm_close = false;
-                let only_doc = std::mem::take(&mut self.closing_doc);
-                // A recording or a job may have started while the question was up. When quitting,
-                // the work question comes back for it and nothing is removed yet.
-                if !only_doc && self.quit_has_work() {
-                    self.close_again(ctx);
-                } else if let Some(why) = self.close_blocked() {
-                    self.error = Some(why);
-                    self.close_all = false;
-                } else {
-                    self.remove_current();
-                    if !only_doc {
-                        self.close_again(ctx);
-                    }
-                }
-            }
-            Some(_) => {
-                self.confirm_close = false;
-                self.closing_doc = false;
-                self.close_all = false;
-            }
-            None => {}
         }
     }
 
@@ -15988,7 +15945,7 @@ impl eframe::App for WaveApp {
             log::info!(target: "wavcraft", "recording: the time limit is reached, stopping");
             self.finish_recording(true, ctx);
         }
-        if let Some((fmt, max)) = self.rec.due() {
+        if let Some((fmt, max)) = self.quit_due() {
             self.start_timed(fmt, max);
         }
         if self.rec.is_active() || self.rec.is_armed() {
@@ -16017,6 +15974,7 @@ impl eframe::App for WaveApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
         self.stats.poll();
+        self.poll_hidden_scans();
         self.poll_transcript();
         self.track_transcript_word();
         self.recovery.poll();
@@ -16099,7 +16057,7 @@ impl eframe::App for WaveApp {
         self.apply_look(&ctx);
         if self.rec.is_active() {
             // Closing the window ends the take cleanly; a kill is covered by the header.
-            if ctx.input(|i| i.viewport().close_requested()) {
+            if ctx.input(|i| i.viewport().close_requested()) && !self.quit_keeps_take() {
                 self.finish_recording(false, &ctx);
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -16118,10 +16076,7 @@ impl eframe::App for WaveApp {
             }
         }
         // Running work is asked about first; the unsaved prompts wait for that answer.
-        if !self.quit_gate(&ctx) {
-            self.close_prompt(&ctx);
-            self.session_prompt(&ctx);
-        }
+        self.quit_prompts(&ctx);
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
         self.transcript_confirm_window(&ctx);
