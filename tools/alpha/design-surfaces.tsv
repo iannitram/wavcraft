@@ -83,13 +83,13 @@ menu.view.zoom_to_time	View > Zoom to Time	menu:Zoom to Time	UI click #0 View ; 
 menu.view.snapping	View > Snapping	menu:Snapping	UI click #0 View ; UI hover Snapping	Snap to Markers	-
 menu.view.time_display	View > Time Display	menu:Time Display	UI click #0 View ; UI hover Time Display	Samples*	-
 menu.window.workspace	Window > Workspace	menu:Workspace	UI click #0 Window ; UI hover Workspace	Save as New Workspace	-
-context.editor	Right-click menu of the editor	context:editor	SELECT 48000 96000 ; UI rclick_at 560 180	Deselect All	-
+context.editor	Right-click menu of the editor	context:editor	SELECT 48000 96000 ; UI rclick_at 560 300	Deselect All	-
 context.ruler	Right-click menu of the time ruler	context:ruler	UI rclick_at 560 115	Snap to Markers	-
 context.history	Right-click menu of the History panel	context:history	ACTION effect.reverse ; UI click History ; UI rclick_at 1150 700	#1 Redo	-
 context.history_row	Right-click menu of a History state	context:history_row	ACTION effect.reverse ; UI click History ; UI rclick Reverse	#1 Delete State	-
 context.panel_tab	Right-click menu of a panel tab	context:panel_tab	UI rclick History	Undock Panel (Float)	-
 context.panel_button	A panel's menu button	menu:≡	UI click ≡	Close Panel	-
-context.history_button	History panel's menu button	-	ACTION effect.reverse ; PANEL close waveform ; PANEL close spectral ; UI click History ; UI click ≡	Close Panel	-
+context.history_button	History panel's menu button	-	ACTION effect.reverse ; PANEL close waveform ; PANEL close spectral ; UI click History ; UI click ≡	#1 Clear History…	-
 context.files_row	Right-click menu of a file in the Files panel	context:files_row	UI click Files ; UI rclick test.wav	#1 Open…	-
 context.status	Status bar field menu	context:status	UI rclick_at 1100 1188	Show in the Status Bar	-
 context.zoom_preset	Right-click menu of a Zoom panel preset	context:zoom_preset	PANEL close rack ; UI click Zoom ; UI rclick 30 s	Set from Current View	-
