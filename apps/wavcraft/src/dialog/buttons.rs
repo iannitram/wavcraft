@@ -65,7 +65,9 @@ impl Buttons {
         self
     }
 
-    /// Enter presses the confirming button now, so it is marked. Never set this otherwise.
+    /// The dialog's own Enter presses the confirming button now, so it is marked. Never set this
+    /// otherwise. A button of the row with the keyboard takes Enter whatever is said here, and the
+    /// mark follows it.
     pub fn enter(mut self, presses: bool) -> Self {
         self.enter = presses;
         self
@@ -78,22 +80,31 @@ impl Buttons {
 
     /// Draw the buttons at the right of the line under way.
     pub fn end(self, ui: &mut Ui) -> Option<Press> {
-        let marked = self.enter && on_top(ui.ctx(), ui.layer_id());
+        let free = self.enter && on_top(ui.ctx(), ui.layer_id());
         let min = vec2(theme::metrics().dialog_button_width, 0.0);
         let mut pressed = None;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // Whether Enter presses another button of the row.
+            let mut taken = false;
             // Right to left: the last button goes in first.
-            if let Some(text) = self.cancel
-                && ui.add(Button::new(text).min_size(min)).clicked()
-            {
-                pressed = Some(Press::Cancel);
+            if let Some(text) = self.cancel {
+                let button = ui.add(Button::new(text).min_size(min));
+                taken |= button.has_focus();
+                if button.clicked() {
+                    pressed = Some(Press::Cancel);
+                }
             }
             for (i, text) in self.others.into_iter().enumerate().rev() {
-                if ui.add(Button::new(text).min_size(min)).clicked() {
+                let button = ui.add(Button::new(text).min_size(min));
+                taken |= button.has_focus();
+                if button.clicked() {
                     pressed = Some(Press::Other(i));
                 }
             }
             if let Some((text, enabled)) = self.confirm {
+                // The id the button is about to get.
+                let focused = ui.ctx().memory(|m| m.has_focus(ui.next_auto_id()));
+                let marked = focused || (free && !taken);
                 let button = if marked && enabled {
                     let v = ui.visuals();
                     let ink = RichText::new(text).color(v.selection.stroke.color);

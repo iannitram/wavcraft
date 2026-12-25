@@ -2,7 +2,7 @@ use egui::Key;
 use wavcraft_core::i18n::tr;
 use wavcraft_core::presets::Presets;
 
-use crate::dialog::{Buttons, Dialog, Press};
+use crate::dialog::{Buttons, Dialog, Press, enter_is_free};
 use crate::effect_bodies;
 use crate::effect_frame;
 use crate::parametric_eq_ui::{self, PeqPresetAction};
@@ -58,14 +58,21 @@ impl EffectDialog {
                 if ui.button(tr("button.reset")).clicked() {
                     self.reset();
                 }
-                if ui.button(tr("button.preview")).clicked() {
+                // A Preview button with the keyboard takes Enter for itself.
+                let preview = ui.button(tr("button.preview"));
+                let mut previewing = preview.has_focus();
+                if preview.clicked() {
                     answer = Some(Answer::Preview);
                 }
-                if self.offers_preview() && ui.button(tr(if self.preview_on { "button.stop_preview" } else { "button.preview" })).clicked() {
-                    answer = Some(Answer::TogglePreview);
+                if self.offers_preview() {
+                    let toggle = ui.button(tr(if self.preview_on { "button.stop_preview" } else { "button.preview" }));
+                    previewing |= toggle.has_focus();
+                    if toggle.clicked() {
+                        answer = Some(Answer::TogglePreview);
+                    }
                 }
-                // Enter means OK here even while a value is being typed.
-                match Buttons::ok_cancel().enter(true).end(ui) {
+                // Otherwise Enter means OK here, whatever else has the keyboard.
+                match Buttons::ok_cancel().enter(!previewing).end(ui) {
                     Some(Press::Confirm) => answer = Some(Answer::Ok),
                     Some(_) => answer = Some(Answer::Cancel),
                     None => {}
@@ -100,8 +107,8 @@ impl EffectDialog {
             if normalize {
                 effect_bodies::normalize(ui, &mut self.values);
                 ui.add_space(crate::theme::metrics().space_6);
-                // Enter means Apply unless something has the keyboard.
-                let enter = !ui.ctx().egui_wants_keyboard_input();
+                // Enter means Apply unless another widget takes it.
+                let enter = enter_is_free(ui.ctx());
                 let row = Buttons::default().confirm(tr("button.apply")).cancel(tr("button.close"));
                 match row.enter(enter).answer(ui) {
                     Some(true) => answer = Some(Answer::Ok),

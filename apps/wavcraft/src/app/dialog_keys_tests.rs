@@ -54,7 +54,7 @@ fn esc_closes_the_dialog_on_top_and_leaves_the_one_below() {
 }
 
 /// Whether the text `label` is in the ink of a filled button.
-fn marked(app: &mut WaveApp, label: &str) -> bool {
+pub(super) fn marked(app: &mut WaveApp, label: &str) -> bool {
     let ink = app.ctx.global_style().visuals.selection.stroke.color;
     let drawn = texts(&frame(app, SCREEN, Vec::new()));
     drawn.iter().rev().find(|(t, ..)| t == label).unwrap_or_else(|| panic!("no {label}: {drawn:?}")).2 == ink

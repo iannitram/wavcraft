@@ -8845,7 +8845,7 @@ impl WaveApp {
                 }
                 ui.label(meta_labels::label(&rows, field));
                 if *field == "coding_history" {
-                    ui.add(egui::TextEdit::multiline(text).desired_rows(3).desired_width(f32::INFINITY));
+                    crate::dialog::keeps_enter(&ui.add(egui::TextEdit::multiline(text).desired_rows(3).desired_width(f32::INFINITY)));
                 } else {
                     ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
                 }
@@ -18070,6 +18070,9 @@ mod clip_source_tests;
 mod check_here_tests;
 #[cfg(test)]
 mod dialog_cancel_tests;
+#[cfg(test)]
+#[path = "app/dialog_enter_tests.rs"]
+mod dialog_enter_tests;
 #[cfg(test)]
 #[path = "app/dialog_esc_tests.rs"]
 mod dialog_esc_tests;

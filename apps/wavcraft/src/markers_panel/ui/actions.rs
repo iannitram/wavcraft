@@ -57,6 +57,7 @@ impl MarkersUi {
             if let Some((_, text)) = self.desc_edit.as_mut() {
                 ui.label("Description");
                 let edit = ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY));
+                crate::dialog::keeps_enter(&edit);
                 if edit.lost_focus() && *text != stored {
                     bar.set_desc = Some((*id, text.clone()));
                 }

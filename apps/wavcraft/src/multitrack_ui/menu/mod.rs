@@ -9,6 +9,8 @@
 mod context;
 #[cfg(test)]
 mod dialog_cancel_tests;
+#[cfg(test)]
+mod dialog_enter_tests;
 mod dialogs;
 mod edit_cmds;
 mod session_cmds;

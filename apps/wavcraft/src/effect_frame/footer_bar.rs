@@ -4,7 +4,7 @@ use egui::{Sense, Stroke, Ui, pos2, vec2};
 use wavcraft_core::i18n::tr;
 
 use super::FrameState;
-use crate::dialog::{Buttons, Press};
+use crate::dialog::{Buttons, Press, enter_is_free};
 use crate::effect_dialog::Answer;
 use crate::theme;
 
@@ -35,9 +35,9 @@ pub fn footer(ui: &mut Ui, state: &mut FrameState, io_channels: usize, preview: 
                 answer = Some(Answer::TogglePreview);
             }
         }
-        // Enter means Apply unless something has the keyboard.
+        // Enter means Apply unless another widget takes it.
         let row = Buttons::default().confirm(tr("button.apply")).cancel(tr("button.close"));
-        match row.enter(!ui.ctx().egui_wants_keyboard_input()).end(ui) {
+        match row.enter(enter_is_free(ui.ctx())).end(ui) {
             Some(Press::Confirm) => answer = Some(Answer::Ok),
             Some(_) => answer = Some(Answer::Cancel),
             None => {}

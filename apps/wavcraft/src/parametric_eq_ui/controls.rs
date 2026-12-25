@@ -3,7 +3,7 @@
 use wavcraft_core::effects::peq;
 use wavcraft_core::i18n::tr;
 
-use crate::dialog::{Buttons, Press};
+use crate::dialog::{Buttons, Press, enter_is_free};
 use crate::effect_dialog::Answer;
 use crate::theme;
 
@@ -82,9 +82,9 @@ pub(super) fn draw_footer_row(
             *reset_requested = true;
             state.active_preset = "(Default)".to_string();
         }
-        // Enter means Apply unless something has the keyboard.
+        // Enter means Apply unless another widget takes it.
         let row = Buttons::default().confirm(tr("button.apply")).cancel(tr("button.close"));
-        match row.enter(!ui.ctx().egui_wants_keyboard_input()).end(ui) {
+        match row.enter(enter_is_free(ui.ctx())).end(ui) {
             Some(Press::Confirm) => answer = Some(Answer::Ok),
             Some(_) => answer = Some(Answer::Cancel),
             None => {}
