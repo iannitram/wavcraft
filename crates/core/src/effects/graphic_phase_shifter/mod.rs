@@ -28,8 +28,10 @@ mod tests;
 pub use curve::{PhaseCurve, phase_at, points, taps};
 pub use params::{CHANNEL, COUNT, FFT_SIZE, FFT_SIZES, MAX_POINTS, POINTS, RANGE, SCALE, SPLINE};
 
+pub(super) use curve::{bspline, interp};
 use params::PARAMS;
-use shifter::{Shifter, chosen};
+pub(super) use shifter::Shifter;
+use shifter::chosen;
 
 pub struct GraphicPhaseShifter;
 

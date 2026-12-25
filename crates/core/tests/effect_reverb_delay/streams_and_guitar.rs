@@ -106,6 +106,10 @@ fn new_effect_streams_reset_deterministically() {
     let probe_r: Vec<f32> = (0..1024).map(|i| ((i as f32 * 0.09).cos()) * 0.5).collect();
     for (id, args) in [
         ("chorus_flanger", "mode=1 speed=2.7 width=86 intensity=87 transience=52"),
+        ("distortion", "time_smoothing=50 pos_points=3 p2_in=-30 p2_out=-10"),
+        ("vocal_enhancer", "mode=2"),
+        ("center_channel", "fft_size=0 decay=50"),
+        ("fft_filter", "spline=1 points=3 p1_hz=20 p1_db=-20 p2_hz=1000 p2_db=6 p3_hz=24000 p3_db=-180"),
         ("guitar_suite", "comp_bypass=off filter_bypass=off dist_bypass=off dist_amount=50 box_bypass=off"),
         ("hard_limiter", "mode=1 max_amplitude_db=-6 boost_db=10 lookahead_ms=7 release_ms=100"),
         ("single_band_compressor", "threshold_db=-20 ratio=4 attack_ms=1 release_ms=50"),

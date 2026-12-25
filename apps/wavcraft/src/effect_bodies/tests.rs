@@ -19,7 +19,7 @@ fn titles_follow_audition() {
 
 #[test]
 fn short_values_fall_back_to_generic_without_panicking() {
-    const BESPOKE_IDS: [&str; 24] = [
+    const BESPOKE_IDS: [&str; 28] = [
         "amplify",
         "channel_mixer",
         "deesser",
@@ -43,14 +43,18 @@ fn short_values_fall_back_to_generic_without_panicking() {
         "dynamics_processing",
         "stereo_expander",
         "graphic_phase_shifter",
+        "fft_filter",
+        "center_channel",
+        "distortion",
         "scientific_filter",
+        "vocal_enhancer",
     ];
     let ctx = egui::Context::default();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
         for id in BESPOKE_IDS {
             let required = bespoke_min_len(id).expect("every bespoke effect declares a minimum length");
             assert!(required > 0, "{id} requires at least one parameter");
-            let mut state = BodyState { mixer_tab: 1, dynproc_tab: 1 };
+            let mut state = BodyState { mixer_tab: 1, dynproc_tab: 1, distortion_linked: true, center_tab: 1 };
             body(ui, id, &[], &mut [], &mut state, 2);
             let mut short = vec![0.0; required - 1];
             body(ui, id, &[], &mut short, &mut state, 2);

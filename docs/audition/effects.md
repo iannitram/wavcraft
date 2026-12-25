@@ -268,7 +268,21 @@ Presets in WavCraft.
 - Advanced settings: FFT Size from 32 to 32768, and Window: Triangular, Hann, Hamming, Blackman,
   Gaussian, Blackman-Harris, Kaiser (140 dB) or Kaiser (180 dB).
 
-Not in WavCraft with these controls yet.
+Measured in Audition 2025 at 48 kHz by running every preset and window over impulses:
+- It is a linear filter with no delay: a symmetric FIR with FFT Size taps, shaped by the window.
+- Gain is drawn on a warped axis: a level of d dB sits at 10^(d / 85) up to 0 dB and at
+  2 - 10^(-d / 85) above it, with minus infinity at 0.
+- Between points the curve is a straight line over Hz on that axis. The Scale setting changes the
+  drawing only.
+- Spline Curves makes the points control points of a uniform cubic B-spline in the same plane,
+  each end point used three times.
+- The Kaiser windows use the standard shape for 140 and 180 dB sidelobes.
+- Two observed Audition behaviours, intentionally matched in WavCraft: the bins at 0 Hz and at
+  half the sample rate get twice their gain, and the window called Gaussian is a parabola.
+
+WavCraft's version is within 1 % of Audition's impulse response on 22 of the 23 presets (Rap
+Vocals: 4 %). A flat 0 dB curve passes audio through unchanged; Audition's was not checked.
+Presets in WavCraft.
 
 ### Parametric Equalizer
 WavCraft has its own Audition-style dialog (`parametric_eq_ui.rs`).
@@ -310,6 +324,23 @@ Not in WavCraft with these controls yet, apart from Guitar Suite.
 - Curve Smoothing for each graph.
 - Time Smoothing, dB Range and Linear Scale.
 
+Measured in Audition 2025 at 48 kHz with staircases, tones, sweeps and impulses:
+- Each curve maps input level to output level in dB, from dB Range to 0. Curve Smoothing makes it
+  a Bezier curve over all the points, with the Bernstein weights raised to the power 1 / smoothing
+  and scaled to add up to 1. 0 % is straight lines and 100 % is the plain Bezier curve.
+- The curve is read through 4096 steps of linear amplitude. Below the first point the amplitude
+  carries on in a straight line.
+- Time Smoothing follows the positive and the negative half with a one-pole envelope each, of
+  10 ms x (Time Smoothing)^2. The sample is scaled by the sum of the two curves' outputs over the
+  sum of the two envelopes. At 0 % the curves work on every sample directly.
+- The output stops at full scale. There is no delay.
+- In Audition, a Curve Smoothing or Linear Scale value typed into the dialog reaches the audio
+  only the next time the effect is applied. WavCraft applies it at once.
+
+WavCraft is within 2 % of Audition's output (RMS of the difference against the signal) on nine of
+the ten presets. RingMode Bitsmasher matches on staircases and low tones but differs above 5 kHz. Linear
+Scale is within 0.3 %.
+
 ### Doppler Shifter
 A process effect: its dialog opens a preview editor.
 - Path Type: straight line or circle.
@@ -341,6 +372,27 @@ static curve. The fits are in `guitar_suite.rs`. Presets in WavCraft.
 ### Vocal Enhancer
 One choice: Low Tone, High Tone or Music.
 
+Measured in Audition 2025 at 48 kHz with tones, sweeps, steps and impulses:
+
+| Mode | Filters before the compressor | After it | Compressor | Gain |
+|---|---|---|---|---|
+| Low Tone | High-pass 120 Hz (Q 0.84), peak 2771 Hz +2.1 dB (Q 0.91), low-pass 16.1 kHz (Q 0.56) | High-pass 105 Hz (Q 1.35) | about 5:1 over -14.5 dBFS | +4 dB |
+| High Tone | High-pass 219 Hz (Q 0.78), peak 4713 Hz +3 dB (Q 0.91), low-pass 15.3 kHz (Q 0.56) | High-pass 157 Hz (Q 0.91) | about 5:1 over -14.5 dBFS | +4 dB |
+| Music | High-pass 37 Hz (Q 1.21) and 20 Hz (Q 0.29), peaks 2552 Hz -4.2 dB (Q 0.4) and 326 Hz +2.1 dB (Q 1.09) | none | about 3.7:1 over -9.6 dBFS | -1.3 dB |
+
+- The filters are second-order sections with no added delay. In the voice modes they fit
+  Audition's response to 0.03 dB from 25 Hz to 19 kHz, and in Music to 0.001 dB.
+- The compressor looks 1 ms ahead and releases with a 50 ms time constant on linear gain.
+- In the voice modes the gain reduction stops growing at 11.7 dB: the level detector reads no
+  higher than full scale.
+- The voice modes also soften onsets. A level jump starts at the old level and rises
+  over 7 to 40 ms, longer for lower sounds, and the change begins about 3 ms early, which points to block-based
+  spectral processing. Very quiet steps pass unchanged.
+
+WavCraft has the filters and the compressor. Its onset softening is a fit: a fade on the whole
+signal, within 4 to 9 % on most tone starts. On voice-like test sounds the result is within 2 to 16 %.
+Low Tone's gain at 200 Hz is up to 0.9 dB off just under the threshold.
+
 ## Stereo Imagery
 
 ### Stereo Expander
@@ -350,7 +402,6 @@ One choice: Low Tone, High Tone or Music.
 Presets in WavCraft.
 
 ### Center Channel Extractor
-Not in WavCraft yet.
 - Extraction tab:
   - Extract: Center, Left, Right, Surround or Custom (phase angle, pan and delay).
   - Frequency Range: Low Voice, High Voice, Bass, Full Spectrum or Custom start and end.
@@ -358,6 +409,22 @@ Not in WavCraft yet.
   Bandwidth and Spectral Decay Rate.
 - Center and side level faders.
 - Advanced settings: FFT size, overlays and window width.
+
+Measured in Audition 2025 at 48 kHz with panned, phase-shifted and independent noise:
+- Audio is taken in blocks of FFT Size x Window Width samples with a Blackman-Harris window, a
+  new block every 1 / Overlays of that, starting at the beginning of the audio.
+- Each bin gets a center share for both channels. By level it is 1 while the channels are within
+  Amplitude Discrimination of each other, then falls in a straight line to 0 over Amplitude
+  Bandwidth more dB. The bin's gain is the larger of share x center level and
+  (1 - share) x side level. Outside the frequency range everything is side.
+- At Crossover Bleed 0 the phase difference does not matter. More of it narrows the phase
+  differences that count as center.
+
+WavCraft matches panned and centred sound to 1 to 5 % on the presets. The phase rule is a fit: 2
+to 33 % off on independent noise in the two channels, depending on the preset, and further off
+for a channel shifted by a constant 45 degrees or more. Extract modes other than Center, High
+Voice's range and Spectral Decay Rate follow their names and have not been measured. Presets in
+WavCraft.
 
 ### Graphic Phase Shifter
 - A phase-curve editor with points and a Spline Curves check box.
