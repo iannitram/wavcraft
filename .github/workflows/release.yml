@@ -48,7 +48,7 @@ jobs:
   macos:
     name: bundle (macOS)
     # Runs on GitHub-hosted macos-latest (owner ruling 2026-12-18, "Can you change wavcraft back to
-    # github macs?"; R29), as in check.yml.
+    # github macs?"), as in check.yml.
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
