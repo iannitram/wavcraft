@@ -16,7 +16,7 @@ pub(super) fn close_box(app: &mut WaveApp, rect: Rect) {
 }
 
 /// A take a crashed recording left, which the Recover Unsaved Work window offers.
-fn leftover_take(app: &mut WaveApp) {
+pub(super) fn leftover_take(app: &mut WaveApp) {
     let fmt = app.rec.start_format(Some(2));
     let take = wavcraft_core::take_recovery::UnfinishedTake { path: "a.wav".into(), marker: "a.rec".into(), fmt, frames: 48_000, header_ok: true };
     app.recovery.takes.push(take);

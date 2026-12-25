@@ -1,5 +1,5 @@
-//! The close box and Esc do what Cancel does in the Multitrack Editor's dialogs (design audit
-//! dialogs-18).
+//! The Multitrack Editor's dialogs open in the middle (design audit dialogs-17), and their close
+//! box and Esc do what Cancel does (dialogs-18).
 
 use egui::{Context, Event, Id, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use wavcraft_core::multitrack::Multitrack;
@@ -103,8 +103,10 @@ fn the_close_box_and_esc_cancel() {
             open(&mut view);
             settle(&mut view, &ctx);
             assert!(up(&view), "{title} is up");
+            // It opened in the middle (design audit dialogs-17).
+            let rect = ctx.memory(|m| m.area_rect(Id::new(Some(title)))).unwrap_or_else(|| panic!("{title}"));
+            assert!((rect.center() - pos2(640.0, 400.0)).length() < 2.0, "{title}: {rect:?}");
             let events = if by_box {
-                let rect = ctx.memory(|m| m.area_rect(Id::new(Some(title)))).unwrap_or_else(|| panic!("{title}"));
                 let pos = pos2(rect.right() - 16.0, rect.top() + 16.0);
                 let press = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
                 frame(&mut view, &ctx, vec![Event::PointerMoved(pos)]);

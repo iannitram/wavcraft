@@ -1053,13 +1053,14 @@ One row per test file. A test that is ignored is counted in "Tests"; a stub's te
 | `apps/wavcraft/src/app/ux_hud_place_tests.rs` | The HUD stays inside the waveform when the face changes, and "Show only for selections" is saved. | 2 tests | B1, M1 | app/hud_place.rs, settings |
 | `apps/wavcraft/src/app/ux_hud_tests.rs` | HUD placement, order under dialogs, maximised panels and View > Show HUD. | 6 tests | B1 | app/hud_place.rs |
 | `apps/wavcraft/src/app/ux_dialog_tests.rs` | The shortcut editor's own window, Auto Save in seconds, Noise Reduction's labels, the Help table. | 4 tests | I2, I3 | app.rs, app/help_list.rs |
-| `apps/wavcraft/src/app/dialog_tests.rs` | Every dialog opens in the middle of 1280x800; a dragged one stays and reopens in the middle. | 3 tests | I2 | app.rs, dialog/ |
+| `apps/wavcraft/src/app/dialog_tests.rs` | A dragged dialog stays and reopens in the middle; no collapse triangles; the helpers of the dialog tests. | 2 tests | I2 | app.rs, dialog/ |
+| `apps/wavcraft/src/app/dialog_place_tests.rs` | Every `Dialog` of the window opens in the middle of 1280x800 (the Multitrack Editor's menu dialogs are in its `menu/dialog_cancel_tests.rs`). Batch Process, Diagnostics and the rack insert editor are plain windows and are not covered. | 1 test | I2 | app.rs, dialog/ |
 | `apps/wavcraft/src/app/dialog_enter_tests.rs` | The filled button against a real Enter press in effect and generator dialogs. | 4 tests | I2 | app.rs, dialog/ |
 | `apps/wavcraft/src/app/dialog_resize_tests.rs` | A dialog stays in the middle when the window changes size; a dragged one stays where it was put. | 1 test | I2 | app.rs, dialog/place.rs |
 | `apps/wavcraft/src/app/dialog_cancel_tests.rs` | The close box and Esc do what Cancel does in every prompt and dialog of the window; Save As has a Cancel button. | 2 tests | I2 | app.rs, dialog/ |
 | `apps/wavcraft/src/app/dialog_esc_tests.rs` | An open list, a panel's text field and a shortcut being recorded take Esc before a dialog. | 3 tests | I2 | app.rs, dialog/escape.rs |
 | `apps/wavcraft/src/app/dialog_keys_tests.rs` | Esc takes the top dialog only and not the panels behind; which button is filled, and which prompts fill none; the row's place and order. | 7 tests | I2 | app.rs, dialog/ |
-| `apps/wavcraft/src/multitrack_ui/menu/dialog_cancel_tests.rs` | The close box and Esc do what Cancel does in the Multitrack Editor's dialogs. | 1 test | I2 | multitrack_ui/ |
+| `apps/wavcraft/src/multitrack_ui/menu/dialog_cancel_tests.rs` | The Multitrack Editor's dialogs open in the middle; the close box and Esc do what Cancel does. | 1 test | I2 | multitrack_ui/ |
 | `apps/wavcraft/src/multitrack_ui/menu/dialog_enter_tests.rs` | The filled button against a real Enter press: New Multitrack Session, Rename Clip, Clip Gain. | 2 tests | I2 | multitrack_ui/ |
 | `apps/wavcraft/src/app/dialog_text_tests.rs` | Plurals, title case, spelling, label before value, long paths, group widths. | 7 tests | I2, I3 | app.rs, dialog/path.rs |
 | `apps/wavcraft/src/dialog/path_tests.rs` | The middle of a long text left out, start and end kept. | 1 test | I2 | dialog/path.rs |

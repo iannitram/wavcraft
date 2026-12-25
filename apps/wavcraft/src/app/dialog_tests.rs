@@ -30,7 +30,7 @@ pub(super) fn drag(app: &mut WaveApp, from: Pos2, to: Pos2) {
     }
 }
 
-fn centred(rect: Rect) -> bool {
+pub(super) fn centred(rect: Rect) -> bool {
     (rect.center() - pos2(640.0, 400.0)).length() < 2.0
 }
 
@@ -64,54 +64,6 @@ fn a_dialog_stays_where_it_was_dragged_and_opens_in_the_middle_again() {
         let again = app.ctx.memory(|m| m.area_rect(id)).expect("open again");
         assert!(centred(again), "{again:?}");
         show(&mut app, false);
-    }
-}
-
-/// Every dialog the window or the control channel can open, opened in turn.
-#[test]
-fn every_dialog_opens_in_the_middle_of_a_1280_by_800_window() {
-    type Open = Box<dyn Fn(&mut WaveApp)>;
-    let ask = |line: String| -> Open {
-        Box::new(move |app: &mut WaveApp| {
-            let ctx = app.ctx.clone();
-            let answer = app.control_request(&line, &ctx);
-            assert!(answer.starts_with("OK"), "{line}: {answer}");
-        })
-    };
-    let mut all: Vec<(String, Open)> = Vec::new();
-    for page in offered::pref_pages(&PrefPage::ALL, v1::RELEASE) {
-        all.push((page.title().to_string(), Box::new(move |a: &mut WaveApp| a.open_preferences_at(page))));
-    }
-    for e in wavcraft_core::effects::all() {
-        all.push((e.id().to_string(), ask(format!("EFFECT_DIALOG {}", e.id()))));
-    }
-    for g in ["tone", "noise"] {
-        all.push((g.to_string(), ask(format!("GENERATE_DIALOG {g}"))));
-    }
-    for a in ["edit.convertSampleType", "edit.interpretSampleRate", "edit.insertSilence", "view.editTempo", "view.time_display.custom"] {
-        all.push((a.to_string(), ask(format!("ACTION {a}"))));
-    }
-    all.push(("about".into(), ask("ABOUT".into())));
-    all.push(("help".into(), ask("HELP shortcuts".into())));
-    all.push(("editor".into(), Box::new(|a| a.shortcut_dialog = Some(ShortcutDialog::default()))));
-    all.push(("new audio".into(), Box::new(|a| a.new_audio = Some(Default::default()))));
-    all.push(("clear history".into(), Box::new(|a| a.confirm_clear_history = true)));
-    all.push(("reset".into(), Box::new(|a| a.confirm_reset_prefs = true)));
-    all.push(("speech model".into(), Box::new(|a| a.transcript_confirm = Some(true))));
-    all.push(("metadata".into(), Box::new(|a| a.metadata_dialog = true)));
-    all.push(("sample stats".into(), Box::new(|a| a.stats.show = true)));
-    all.push(("loudness stats".into(), Box::new(|a| a.meters.show_stats = true)));
-    for (name, open) in all {
-        let scratch = Scratch::new("dialog-place");
-        let mut app = with_tone(&scratch);
-        settle(&mut app);
-        let before = windows(&app);
-        open(&mut app);
-        settle(&mut app);
-        let (_, rect) = opened(&app, &before);
-        let screen = Rect::from_min_size(Pos2::ZERO, SCREEN);
-        assert!(screen.contains_rect(rect), "{name}: {rect:?}");
-        assert!(centred(rect), "{name}: {rect:?}");
     }
 }
 

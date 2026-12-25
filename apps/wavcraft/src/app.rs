@@ -18079,6 +18079,9 @@ mod dialog_esc_tests;
 #[cfg(test)]
 mod dialog_keys_tests;
 #[cfg(test)]
+#[path = "app/dialog_place_tests.rs"]
+mod dialog_place_tests;
+#[cfg(test)]
 mod dialog_resize_tests;
 #[cfg(test)]
 mod dialog_tests;
