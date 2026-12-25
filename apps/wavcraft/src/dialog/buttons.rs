@@ -1,11 +1,17 @@
 //! The one button row: at the right, the confirming button first and Cancel last. The button that
 //! Enter presses is filled.
 
-use egui::{Align, Button, Layout, RichText, Stroke, Ui, vec2};
+use egui::{Align, Button, Id, Layout, RichText, Stroke, Ui, vec2};
 use wavcraft_core::i18n::tr;
 
 use super::escape::on_top;
 use crate::theme;
+
+/// Whether the widget `id` has the keyboard, as egui asks when Enter comes (`Response::has_focus`
+/// also wants the window in front).
+pub(crate) fn has_keyboard(ui: &Ui, id: Id) -> bool {
+    ui.ctx().memory(|m| m.has_focus(id))
+}
 
 /// Which button of a row was pressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,21 +95,21 @@ impl Buttons {
             // Right to left: the last button goes in first.
             if let Some(text) = self.cancel {
                 let button = ui.add(Button::new(text).min_size(min));
-                taken |= button.has_focus();
+                taken |= has_keyboard(ui, button.id);
                 if button.clicked() {
                     pressed = Some(Press::Cancel);
                 }
             }
             for (i, text) in self.others.into_iter().enumerate().rev() {
                 let button = ui.add(Button::new(text).min_size(min));
-                taken |= button.has_focus();
+                taken |= has_keyboard(ui, button.id);
                 if button.clicked() {
                     pressed = Some(Press::Other(i));
                 }
             }
             if let Some((text, enabled)) = self.confirm {
                 // The id the button is about to get.
-                let focused = ui.ctx().memory(|m| m.has_focus(ui.next_auto_id()));
+                let focused = has_keyboard(ui, ui.next_auto_id());
                 let marked = focused || (free && !taken);
                 let button = if marked && enabled {
                     let v = ui.visuals();

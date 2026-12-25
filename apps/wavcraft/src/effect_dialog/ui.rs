@@ -2,7 +2,7 @@ use egui::Key;
 use wavcraft_core::i18n::tr;
 use wavcraft_core::presets::Presets;
 
-use crate::dialog::{Buttons, Dialog, Press, enter_is_free};
+use crate::dialog::{Buttons, Dialog, Press, enter_is_free, has_keyboard};
 use crate::effect_bodies;
 use crate::effect_frame;
 use crate::parametric_eq_ui::{self, PeqPresetAction};
@@ -60,13 +60,13 @@ impl EffectDialog {
                 }
                 // A Preview button with the keyboard takes Enter for itself.
                 let preview = ui.button(tr("button.preview"));
-                let mut previewing = preview.has_focus();
+                let mut previewing = has_keyboard(ui, preview.id);
                 if preview.clicked() {
                     answer = Some(Answer::Preview);
                 }
                 if self.offers_preview() {
                     let toggle = ui.button(tr(if self.preview_on { "button.stop_preview" } else { "button.preview" }));
-                    previewing |= toggle.has_focus();
+                    previewing |= has_keyboard(ui, toggle.id);
                     if toggle.clicked() {
                         answer = Some(Answer::TogglePreview);
                     }
