@@ -74,7 +74,7 @@ impl Buttons {
 
     /// The dialog's own Enter presses the confirming button now, so it is marked. Never set this
     /// otherwise. A button of the row with the keyboard takes Enter whatever is said here, and the
-    /// mark follows it; while Enter is withheld (`withhold_enter`) nothing is filled.
+    /// mark follows it; while Enter goes elsewhere (`enter_is_elsewhere`) nothing is filled.
     pub fn enter(mut self, presses: bool) -> Self {
         self.enter = presses;
         self

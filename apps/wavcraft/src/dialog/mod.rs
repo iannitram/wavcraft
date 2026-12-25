@@ -8,7 +8,7 @@ mod path;
 mod place;
 
 pub(crate) use buttons::{Buttons, Press, has_keyboard};
-pub(crate) use enter::{enter_is_free, keeps_enter, withhold_enter};
+pub(crate) use enter::{enter_is_elsewhere, enter_is_free, keeps_enter, withhold_enter};
 pub(crate) use escape::{begin_escape, claim_escape, end_escape, escape};
 pub(crate) use path::path_label;
 

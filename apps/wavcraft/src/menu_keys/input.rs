@@ -9,6 +9,10 @@ use super::levels::Level;
 /// keeps Left, Right, Enter and Space.
 pub(super) fn take(ctx: &Context) -> Vec<Key> {
     let typing = ctx.text_edit_focused();
+    if !typing {
+        // Enter is the menu's, so a dialog behind an open list fills no button for it.
+        crate::dialog::enter_is_elsewhere(ctx);
+    }
     let mine = |key: Key| match key {
         Key::ArrowUp | Key::ArrowDown | Key::Escape => true,
         Key::ArrowLeft | Key::ArrowRight | Key::Enter | Key::Space => !typing,

@@ -13,15 +13,20 @@ fn withheld() -> Id {
     Id::new("dialog-enter-withheld")
 }
 
-/// Take every Enter press out of this pass, and note it: no button drawn after this is filled,
+/// Note that no Enter press of this pass reaches a dialog: no button drawn after this is filled,
 /// not even one with the keyboard.
-pub(crate) fn withhold_enter(ctx: &Context) {
+pub(crate) fn enter_is_elsewhere(ctx: &Context) {
     let pass = ctx.cumulative_pass_nr();
     ctx.data_mut(|d| d.insert_temp(withheld(), pass));
+}
+
+/// Take every Enter press out of this pass, and note it.
+pub(crate) fn withhold_enter(ctx: &Context) {
+    enter_is_elsewhere(ctx);
     ctx.input_mut(|i| i.events.retain(|e| !matches!(e, Event::Key { key: Key::Enter, .. })));
 }
 
-/// Whether [`withhold_enter`] was called in this pass.
+/// Whether [`enter_is_elsewhere`] was noted in this pass.
 pub(super) fn enter_withheld(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(withheld())) == Some(ctx.cumulative_pass_nr())
 }
