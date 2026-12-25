@@ -1,4 +1,4 @@
-//! How the File menu is grouped: the audit's menus-25.
+//! The File menu's rows, their order and their groups: the audit's menus-25.
 
 use egui::{Rect, Shape};
 
@@ -14,7 +14,7 @@ fn flat<'a>(shape: &'a Shape, out: &mut Vec<&'a Shape>) {
     }
 }
 
-/// Each separator stands between its own two rows: none missing, doubled or extra.
+/// The rows run in order, and each separator stands between its own two groups: none missing, doubled or extra.
 #[test]
 fn the_file_menu_is_grouped_and_never_doubles_a_separator() {
     let mut win = Win::with_file("ux-file-order");
@@ -51,22 +51,28 @@ fn the_file_menu_is_grouped_and_never_doubles_a_separator() {
         .collect();
     rules.sort_by(f32::total_cmp);
 
-    let mut pairs = vec![(bar::NEW, bar::CLOSE), (bar::CLOSE_ALL, bar::SAVE), (bar::INCLUDE_METADATA, bar::IMPORT)];
-    // The session rows are a group of their own where this build offers them.
-    if bar::NEW_SESSION.offered_in(v1::RELEASE) {
-        pairs.extend([(bar::EXPORT, bar::SAVE_SESSION), (bar::OPEN_SESSION, bar::RUN_SCRIPT)]);
-    } else {
-        pairs.push((bar::EXPORT, bar::RUN_SCRIPT));
-    }
-    let last_script = if bar::BATCH.offered_in(v1::RELEASE) { bar::BATCH } else { bar::RUN_SCRIPT };
-    pairs.extend([
-        (last_script, bar::NEW_RECORDING),
-        (bar::RECORD_NOW, bar::SESSION_FOLDER),
-        (bar::DEFAULT_SESSION_FOLDER, bar::EXPORT_SETTINGS),
-        (bar::RESTORE_DEFAULTS, bar::QUIT),
-    ]);
-    assert_eq!(rules.len(), pairs.len(), "separators at {rules:?}");
-    for (y, (above, below)) in rules.iter().zip(pairs) {
+    // Every row, top to bottom, one list to a group; a build may not offer some of them.
+    let groups: [&[bar::BarEntry]; 9] = [
+        &[bar::OPEN, bar::OPEN_RECENT, bar::OPEN_APPEND, bar::NEW],
+        &[bar::CLOSE, bar::CLOSE_ALL],
+        &[bar::SAVE, bar::SAVE_AS, bar::SAVE_SELECTION, bar::SAVE_ALL, bar::SAMPLE_TYPE, bar::INCLUDE_METADATA],
+        &[bar::IMPORT, bar::EXPORT],
+        &[bar::SAVE_SESSION, bar::SAVE_SESSION_AS, bar::OPEN_SESSION],
+        &[bar::RUN_SCRIPT, bar::BATCH],
+        &[bar::NEW_RECORDING, bar::RECORD_NOW],
+        &[bar::SESSION_FOLDER, bar::DEFAULT_SESSION_FOLDER],
+        &[bar::EXPORT_SETTINGS, bar::IMPORT_SETTINGS, bar::RESTORE_DEFAULTS],
+    ];
+    let offered = |g: &[bar::BarEntry]| -> Vec<bar::BarEntry> { g.iter().copied().filter(|t| t.offered_in(v1::RELEASE)).collect() };
+    let mut groups: Vec<Vec<bar::BarEntry>> = groups.iter().map(|g| offered(g)).collect();
+    groups.retain(|g| !g.is_empty());
+    groups.push(vec![bar::QUIT]);
+
+    let rows: Vec<(String, f32)> = groups.iter().flatten().map(|t| (t.label(), text(t.label()).center().y)).collect();
+    assert!(rows.windows(2).all(|w| w[0].1 < w[1].1), "rows out of order: {rows:?}");
+    assert_eq!(rules.len(), groups.len() - 1, "separators at {rules:?}");
+    for (y, pair) in rules.iter().zip(groups.windows(2)) {
+        let (Some(above), Some(below)) = (pair[0].last(), pair[1].first()) else { continue };
         let (a, b) = (text(above.label()), text(below.label()));
         assert!(a.center().y < *y && *y < b.center().y, "no separator between {} and {}", above.label(), below.label());
     }

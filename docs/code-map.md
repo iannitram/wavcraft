@@ -1057,7 +1057,7 @@ One row per test file. A test that is ignored is counted in "Tests"; a stub's te
 | `apps/wavcraft/src/app/ux_tests/menu_keys.rs` | A menu walked with real key presses: greyed rows, submenus, the bar, Enter and Esc. | 6 tests | I3 | menu_keys |
 | `apps/wavcraft/src/app/ux_tests/menu_keys_more.rs` | The same with a cut-off menu, a resting pointer a right-click menu and the highlight edge. | 4 tests | I3 | menu_keys |
 | `apps/wavcraft/src/app/ux_tests/menu_keys_holds.rs` | A combo box list scrolling to the row, a submenu shutting, a text field keeping its keys, the mouse taking over and the renamed rows. | 5 tests | I3 | menu_keys |
-| `apps/wavcraft/src/app/ux_tests/menu_file.rs` | How the File menu is grouped: each separator between its own two rows, counting only the menu's own lines. | 1 test | I3 | menus/bar.rs, v1/ |
+| `apps/wavcraft/src/app/ux_tests/menu_file.rs` | The File menu's rows, their order and their groups: each separator between its own two groups, counting only the menu's own lines. | 1 test | I3 | menus/bar.rs, v1/ |
 | `apps/wavcraft/src/app/ux_tests/menu_rows.rs` | What the menus and toolbar list: key column, toolbar hover keys, one Play with Record. | 4 tests | I3 | menus/tools.rs, app/offered.rs |
 | `apps/wavcraft/src/app/ux_tests/menu_words.rs` | Title case in every fixed menu row and the right-click menus, and column names in full. | 4 tests | I3 | menus/inventory.rs, files/columns.rs |
 | `apps/wavcraft/src/app/ux_tests/menu_low.rs` | In the smallest window the keys bring every row of every menu and submenu into sight. | 1 test | I3 | app/menu_scroll.rs |
