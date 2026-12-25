@@ -28,7 +28,7 @@ pub(super) fn enter_withheld(ctx: &Context) -> bool {
 
 /// Called for a text field of several lines: Enter is a new line there and presses no button.
 pub(crate) fn keeps_enter(field: &Response) {
-    if field.has_focus() {
+    if field.ctx.memory(|m| m.has_focus(field.id)) {
         field.ctx.data_mut(|d| d.insert_temp(lines(), field.id));
     }
 }

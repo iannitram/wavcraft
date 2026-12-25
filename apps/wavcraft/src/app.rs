@@ -7879,7 +7879,7 @@ impl WaveApp {
             ui.horizontal(|ui| {
                 ui.label("Time signature (e.g. 4/4):");
                 let r = ui.text_edit_singleline(meter);
-                in_meter = r.has_focus();
+                in_meter = crate::dialog::has_keyboard(ui, r.id);
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     choice = Some(true);
                 }

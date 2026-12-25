@@ -9,6 +9,11 @@ use super::*;
 
 /// One frame with the dialogs drawn: whether the last `label` drawn is in a filled button's ink.
 fn frame(view: &mut MtView, ctx: &Context, events: Vec<Event>, label: &str) -> Option<bool> {
+    run(view, ctx, events, true, label)
+}
+
+/// As [`frame`], with the window in front or not.
+fn run(view: &mut MtView, ctx: &Context, events: Vec<Event>, focused: bool, label: &str) -> Option<bool> {
     fn walk(shape: &Shape, label: &str, ink: egui::Color32, found: &mut Option<bool>) {
         match shape {
             Shape::Text(t) if t.galley.text() == label => {
@@ -19,7 +24,7 @@ fn frame(view: &mut MtView, ctx: &Context, events: Vec<Event>, label: &str) -> O
         }
     }
     let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0)));
-    let mut out = ctx.run_ui(egui::RawInput { screen_rect, events, ..Default::default() }, |ui| {
+    let mut out = ctx.run_ui(egui::RawInput { screen_rect, events, focused, ..Default::default() }, |ui| {
         view.dialog_ui(ui.ctx());
         view.menu_dialogs(ui.ctx());
     });
@@ -56,6 +61,18 @@ fn rename(view: &mut MtView) {
 
 /// How to open a dialog with a name field, and whether it is still up.
 type Named = (fn(&mut MtView), fn(&MtView) -> bool);
+
+/// egui's own memory says who has the keyboard, in front or not: the mark does not flicker off.
+#[test]
+fn ok_stays_filled_when_the_window_is_not_in_front() {
+    for open in [session as fn(&mut MtView), rename] {
+        let (ctx, mut view) = (Context::default(), MtView::default());
+        open(&mut view);
+        settle(&mut view, &ctx, "OK");
+        run(&mut view, &ctx, Vec::new(), false, "OK");
+        assert_eq!(run(&mut view, &ctx, Vec::new(), false, "OK"), Some(true));
+    }
+}
 
 #[test]
 fn ok_is_filled_while_the_name_has_the_keyboard_and_not_after() {

@@ -2,7 +2,7 @@
 
 use wavcraft_core::i18n::tr;
 
-use crate::dialog::{Buttons, Dialog, Press};
+use crate::dialog::{Buttons, Dialog, Press, has_keyboard};
 use crate::multitrack_ui::MtView;
 
 impl MtView {
@@ -61,7 +61,7 @@ impl MtView {
             if ed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 commit = true;
             }
-            match Buttons::ok_cancel().enter(ed.has_focus()).answer(ui) {
+            match Buttons::ok_cancel().enter(has_keyboard(ui, ed.id)).answer(ui) {
                 Some(true) => commit = true,
                 Some(false) => cancel = true,
                 None => {}

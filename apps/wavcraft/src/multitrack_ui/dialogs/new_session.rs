@@ -8,7 +8,7 @@ use wavcraft_core::session_file;
 
 use wavcraft_core::i18n::tr;
 
-use crate::dialog::{Buttons, Dialog};
+use crate::dialog::{Buttons, Dialog, has_keyboard};
 use crate::theme;
 
 use super::super::state::{DIALOG_RATES, MtView};
@@ -29,7 +29,7 @@ impl MtView {
             egui::Grid::new("new-session").num_columns(3).spacing([8.0, 8.0]).show(ui, |ui| {
                 label(ui, "Session Name:");
                 let name = ui.add(egui::TextEdit::singleline(&mut d.name).desired_width(field_w));
-                naming = name.has_focus() || d.focus_name;
+                naming = has_keyboard(ui, name.id) || d.focus_name;
                 if d.focus_name {
                     name.request_focus();
                     d.focus_name = false;
