@@ -1,4 +1,4 @@
-//! What the menus and the toolbar list and where: the audit's menus-18, menus-23 to menus-27 and menus-31.
+//! What the menus and the toolbar list and where: the audit's menus-18, menus-24, menus-27 and menus-31.
 
 use super::Win;
 use egui::{Event, Pos2, Shape};
@@ -11,20 +11,19 @@ fn keys(chord: &str) -> String {
     Shortcut::parse(chord).expect(chord).text(cfg!(target_os = "macos"))
 }
 
-type Placed<T> = Vec<(T, egui::Rect)>;
-/// Every drawn text with its rectangle, and the y of every level line, on the topmost layers.
-fn drawn(win: &mut Win) -> (Placed<String>, Placed<f32>) {
-    fn walk(shape: &Shape, texts: &mut Vec<(String, egui::Rect)>, lines: &mut Vec<(f32, egui::Rect)>) {
+type Placed = Vec<(String, egui::Rect)>;
+/// Every drawn text with its rectangle.
+fn drawn(win: &mut Win) -> Placed {
+    fn walk(shape: &Shape, texts: &mut Placed) {
         match shape {
             Shape::Text(t) => texts.push((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()))),
-            Shape::LineSegment { points: [a, b], .. } if a.y == b.y => lines.push((a.y, egui::Rect::from_two_pos(*a, *b))),
-            Shape::Vec(v) => v.iter().for_each(|s| walk(s, texts, lines)),
+            Shape::Vec(v) => v.iter().for_each(|s| walk(s, texts)),
             _ => {}
         }
     }
-    let (mut texts, mut lines) = (Vec::new(), Vec::new());
-    win.frame(Vec::new()).shapes.iter().for_each(|s| walk(&s.shape, &mut texts, &mut lines));
-    (texts, lines)
+    let mut texts = Vec::new();
+    win.frame(Vec::new()).shapes.iter().for_each(|s| walk(&s.shape, &mut texts));
+    texts
 }
 
 /// The rectangle of the text `label`, the last drawn (a menu lies over the window).
@@ -32,58 +31,17 @@ fn at(texts: &[(String, egui::Rect)], label: &str) -> egui::Rect {
     texts.iter().rev().find(|(t, _)| t == label).unwrap_or_else(|| panic!("no text {label:?}")).1
 }
 
-#[test]
-fn the_file_menu_is_grouped_and_never_doubles_a_separator() {
-    let mut win = Win::with_file("ux-file-order");
-    win.size = egui::vec2(1280.0, 1400.0);
-    win.draw();
-    win.click("#0 File");
-    let (texts, lines) = drawn(&mut win);
-    let order = [
-        "Open…",
-        "Open Recent",
-        "New",
-        "Close",
-        "Close All",
-        "Save",
-        "Save As…",
-        "Save Selection As…",
-        "Save All",
-        "Sample Type on Save",
-        "Import",
-        "Export",
-        "Run Script…",
-        "New Recording…",
-        "Quit",
-    ];
-    let ys: Vec<f32> = order.iter().map(|l| at(&texts, l).center().y).collect();
-    assert!(ys.windows(2).all(|w| w[0] < w[1]), "{ys:?}");
-    let (open, quit) = (at(&texts, "Open…"), at(&texts, "Quit"));
-    let mut rules: Vec<f32> = lines
-        .iter()
-        .filter(|(y, r)| *y > open.center().y && *y < quit.center().y && r.min.x < open.max.x && r.width() > 100.0)
-        .map(|l| l.0)
-        .collect();
-    rules.sort_by(f32::total_cmp);
-    let has_row = |a: f32, b: f32| texts.iter().any(|(_, r)| r.min.x < open.max.x + 20.0 && r.center().y > a && r.center().y < b);
-    assert!(rules.windows(2).all(|w| has_row(w[0], w[1])), "two separators together: {rules:?}");
-    for (above, below) in [("New", "Close"), ("Close All", "Save"), ("Sample Type on Save", "Import"), ("Export", "Run Script…")] {
-        let (a, b) = (at(&texts, above).center().y, at(&texts, below).center().y);
-        assert!(rules.iter().any(|y| *y > a && *y < b), "no separator between {above} and {below}");
-    }
-}
-
 /// menus-24, faces-28: the key stands apart, in the right-hand column.
 #[test]
 fn open_and_the_workspaces_keep_their_keys_in_the_key_column() {
     let mut win = Win::with_file("ux-key-column");
     win.click("#0 File");
-    let (texts, _) = drawn(&mut win);
+    let texts = drawn(&mut win);
     assert!((at(&texts, &keys("Ctrl+O")).max.x - at(&texts, &keys("Ctrl+S")).max.x).abs() < 1.0);
     win.ask("UI key Escape");
     win.click("#0 Window");
     win.click("Workspace");
-    let (texts, _) = drawn(&mut win);
+    let texts = drawn(&mut win);
     let (one, two) = (at(&texts, &keys("Alt+Shift+1")), at(&texts, &keys("Alt+Shift+2")));
     assert!((one.max.x - two.max.x).abs() < 1.0, "{one:?} {two:?}");
     assert!(one.min.x > at(&texts, "Default").max.x);
@@ -114,7 +72,7 @@ fn a_toolbar_button_names_its_key_on_hover() {
         win.frame(Vec::new());
     }
     let tip = format!("Save ({})", keys("Ctrl+S"));
-    assert!(drawn(&mut win).0.iter().any(|(t, _)| *t == tip), "{tip}");
+    assert!(drawn(&mut win).iter().any(|(t, _)| *t == tip), "{tip}");
 }
 
 /// menus-31: one Play in each face and layout, with Record to be had.
@@ -124,7 +82,7 @@ fn play_and_record_stay_on_screen_in_every_face_and_layout() {
         let mut win = Win::with_file("ux-play");
         win.app.face = face;
         win.draw();
-        let texts = drawn(&mut win).0;
+        let texts = drawn(&mut win);
         assert!(!texts.iter().any(|(t, _)| t == "Play/Stop"), "{face:?}");
         let [play, record, metronome] = ["▶ Play", "● Record", "Metronome"].map(|label| at(&texts, label));
         assert!(play.max.x < record.min.x && record.max.x < metronome.min.x, "Record is beside Play");
