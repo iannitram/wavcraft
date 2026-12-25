@@ -5925,7 +5925,7 @@ impl WaveApp {
         let mut result: Result<(), String> = Ok(());
         let mut done = false;
         for (i, name) in self.workspaces.names().into_iter().enumerate() {
-            let label = if name == current && modified { format!("{name} (changed)") } else { name.clone() };
+            let label = if name == current && modified { tr_args("menu.workspace_changed", &[&name]) } else { name.clone() };
             // f96: the first nine show their Alt+Shift+n key, in the column the other rows use.
             let keys = u8::try_from(i + 1).ok().filter(|n| *n <= 9).map(|n| self.keymap.menu_text(Command::Workspace(n), cfg!(target_os = "macos")));
             let atoms = (label, egui::Atom::grow(), egui::RichText::new(keys.unwrap_or_default()).weak());
@@ -14111,7 +14111,7 @@ impl WaveApp {
         let menu = ui.interact(bar, ui.id().with("status-menu"), Sense::click());
         let mut changed = false;
         menu.context_menu(|ui| {
-            ui.label("Show in the status bar");
+            ui.label(tr("menu.status_heading"));
             for field in StatusField::ALL {
                 let mut shown = self.settings.status_fields.is_shown(field);
                 if ui.menu_checkbox(&mut shown, field.label()).changed() {
@@ -14679,7 +14679,7 @@ impl WaveApp {
                     let _ = self.run_action(id, ui.ctx());
                 }
                 resp.context_menu(|ui| {
-                    if ui.button("Set from current view").clicked() {
+                    if ui.button(tr("menu.zoom_slot_from_view")).clicked() {
                         let _ = self.set_zoom_slot(slot);
                         ui.close();
                     }

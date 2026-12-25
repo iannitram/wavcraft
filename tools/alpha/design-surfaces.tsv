@@ -91,8 +91,8 @@ context.panel_tab	Right-click menu of a panel tab	context:panel_tab	UI rclick Hi
 context.panel_button	A panel's menu button	menu:≡	UI click ≡	Close Panel	-
 context.history_button	History panel's menu button	-	ACTION effect.reverse ; PANEL close waveform ; PANEL close spectral ; UI click History ; UI click ≡	Close Panel	-
 context.files_row	Right-click menu of a file in the Files panel	context:files_row	UI click Files ; UI rclick test.wav	#1 Open…	-
-context.status	Status bar field menu	context:status	UI rclick_at 1100 1188	Show in the status bar	-
-context.zoom_preset	Right-click menu of a Zoom panel preset	context:zoom_preset	PANEL close rack ; UI click Zoom ; UI rclick 30 s	Set from current view	-
+context.status	Status bar field menu	context:status	UI rclick_at 1100 1188	Show in the Status Bar	-
+context.zoom_preset	Right-click menu of a Zoom panel preset	context:zoom_preset	PANEL close rack ; UI click Zoom ; UI rclick 30 s	Set from Current View	-
 menu.columns.files	Files panel Columns menu	menu:Columns	DIVIDER drag left 250 0 ; UI click Files ; UI click Columns	Title	-
 menu.columns.markers	Markers panel Columns menu	-	UI click Markers ; UI click Columns	Description	-
 menu.rack.load	Effects Rack: Load rack menu	menu:Load rack	PRESET save rack Demo ; UI click Load rack	#0 Demo	-

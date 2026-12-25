@@ -27,7 +27,7 @@ impl AmpScale {
         match self {
             AmpScale::Db => "Decibels",
             AmpScale::Percent => "Percentage",
-            AmpScale::Samples => "Sample values",
+            AmpScale::Samples => "Sample Values",
             AmpScale::Normalized => "Normalized (-1 to 1)",
         }
     }

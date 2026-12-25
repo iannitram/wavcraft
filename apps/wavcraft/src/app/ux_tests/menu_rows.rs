@@ -1,4 +1,4 @@
-//! What the menus and the toolbar list and where: the audit's menus-18 and menus-23 to menus-31.
+//! What the menus and the toolbar list and where: the audit's menus-18, menus-23 to menus-27 and menus-31.
 
 use super::Win;
 use egui::{Event, Pos2, Shape};
@@ -87,31 +87,6 @@ fn open_and_the_workspaces_keep_their_keys_in_the_key_column() {
     let (one, two) = (at(&texts, &keys("Alt+Shift+1")), at(&texts, &keys("Alt+Shift+2")));
     assert!((one.max.x - two.max.x).abs() < 1.0, "{one:?} {two:?}");
     assert!(one.min.x > at(&texts, "Default").max.x);
-}
-
-#[test]
-fn menu_rows_are_in_title_case() {
-    let mut win = Win::with_file("ux-title-case");
-    win.size = egui::vec2(1280.0, 1400.0);
-    win.draw();
-    win.click("#0 View");
-    assert!(win.shows("Frequency Scale") && win.shows("Spectral Display") && win.shows("Metadata Panel"));
-    win.click("Spectral Display");
-    assert!(win.shows("Resolution Up") && win.shows("Blackman-Harris") && !win.shows("hann"));
-    (0..2).for_each(|_| _ = win.ask("UI key Escape"));
-    win.click("Markers");
-    win.click("Columns");
-    assert!(win.shows("Description") && !win.shows("description"));
-}
-
-/// menus-29.
-#[test]
-fn the_files_columns_menu_names_its_columns_in_full() {
-    let mut win = Win::with_file("ux-columns");
-    win.ask("DIVIDER drag left 250 0");
-    win.click("Files");
-    win.click("Columns");
-    assert!(win.shows("Unsaved") && win.shows("Channels"));
 }
 
 /// menus-27: the tab's menu writes Maximize's key as it is bound, in the key column.

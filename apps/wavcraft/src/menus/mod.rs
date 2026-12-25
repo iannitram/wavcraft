@@ -8,7 +8,7 @@ pub mod bar;
 mod commands;
 mod effects;
 #[cfg(test)]
-mod inventory;
+pub(crate) mod inventory;
 #[cfg(test)]
 mod tests;
 mod tools;

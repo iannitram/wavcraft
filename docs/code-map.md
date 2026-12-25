@@ -720,7 +720,7 @@ Paths are from the repo root. "Items" are v1 item ids from the roadmap; "Uses" a
 | `apps/wavcraft/src/multitrack_ui/session/unsaved.rs` | What counts as unsaved session changes and what the prompt is holding back. | `SavedMark`, `Replace`, `mark_saved`, `has_unsaved_changes`, `request_new_session`, `defer_open`, `save_before_replace` | multitrack_ui | present, out of v1 | after 1.0 | app/session_prompt/tests.rs |
 | `apps/wavcraft/src/app/ui_driver.rs` | The `UI` control verbs: find a drawn label and click or hover it or a point, press keys and size the window. | `UiDriver` | egui | present, wired | S6.1 | app/ui_driver/tests.rs |
 | `apps/wavcraft/src/app/ui_verbs.rs` | Routes the `UI` control line: the driver plugin and the two dialogs that need the app. | `control_ui` | ui_driver | present, wired | S6.1 | app/ui_driver/tests.rs |
-| `apps/wavcraft/src/app/menu_scroll.rs` | Tall menus (Edit, View) scroll inside the window with a bar that shows they go on, and an open menu keeps the keys from the file. | `scrolling`, `holds_keys` | egui | present, wired | I3 | app/ux_tests |
+| `apps/wavcraft/src/app/menu_scroll.rs` | Every bar menu, and a submenu taller than the window, scrolls inside it with a bar that shows it goes on, and an open menu keeps the keys from the file. | `scrolling`, `submenu`, `holds_keys` | egui | present, wired | I3 | app/ux_tests |
 | `apps/wavcraft/src/app/view_rows.rs` | The View menu's command rows in groups, with tick boxes and radios for the rows that hold a state. | `view_command_rows` | the action table, keymap | present, wired | I3 | app/ux_tests/menus.rs |
 | `apps/wavcraft/src/app/edit_rows.rs` | The rows of the Edit submenus: clipboards, Zero Crossings, Marker. | `edit_group_rows` | the action table, keymap | present, wired | I3 | app/ux_tests/menus.rs |
 | `apps/wavcraft/src/app/offered.rs` | The Preferences pages and View > Language entries a build lists. | `pref_pages`, `languages` | v1, i18n | present, wired | M5 | app/ux_tests/menus.rs |
@@ -1057,7 +1057,9 @@ One row per test file. A test that is ignored is counted in "Tests"; a stub's te
 | `apps/wavcraft/src/app/ux_tests/menu_keys.rs` | A menu walked with real key presses: greyed rows, submenus, the bar, Enter and Esc. | 6 tests | I3 | menu_keys |
 | `apps/wavcraft/src/app/ux_tests/menu_keys_more.rs` | The same with a cut-off menu, a resting pointer a right-click menu and the highlight edge. | 4 tests | I3 | menu_keys |
 | `apps/wavcraft/src/app/ux_tests/menu_keys_holds.rs` | A combo box list scrolling to the row, a submenu shutting, a text field keeping its keys, the mouse taking over and the renamed rows. | 5 tests | I3 | menu_keys |
-| `apps/wavcraft/src/app/ux_tests/menu_rows.rs` | What the menus and toolbar list: File groups, key column, title case, column names, toolbar hover keys, one Play with Record. | 7 tests | I3 | menus/tools.rs, app/offered.rs |
+| `apps/wavcraft/src/app/ux_tests/menu_rows.rs` | What the menus and toolbar list: File groups, key column, toolbar hover keys, one Play with Record. | 5 tests | I3 | menus/tools.rs, app/offered.rs |
+| `apps/wavcraft/src/app/ux_tests/menu_words.rs` | Title case in every fixed menu row and the right-click menus, and column names in full. | 4 tests | I3 | menus/inventory.rs |
+| `apps/wavcraft/src/app/ux_tests/menu_low.rs` | In the smallest window the keys bring every row of every menu and submenu into sight. | 1 test | I3 | app/menu_scroll.rs |
 | `apps/wavcraft/src/app/ux_tests/keys.rs` | Ctrl+W closes the file, or says why not; an open menu keeps the keys. | 7 tests | I3 | app.rs |
 | `apps/wavcraft/src/app/ux_tests/faces.rs` | The Podcast face, the Episode Map in Studio, the narrow toolbar and the empty window. | 6 tests | M1, M2 | app/step_tools.rs, app/toolbar_fit.rs |
 | `apps/wavcraft/src/app/ux_tests/scroll.rs` | A View menu that is cut off shows a scroll bar. | 1 test | I3 | app/menu_scroll.rs |

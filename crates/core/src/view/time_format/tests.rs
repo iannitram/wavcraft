@@ -90,7 +90,7 @@ fn custom_and_cd_formats_read_snap_and_name_themselves() {
     assert_eq!(TimeFormat::Custom(75).snap_to_frame(300, r, 10_000), 588, "75 fps custom is the CD grid");
     assert_eq!(TimeFormat::from_name("custom"), Some(TimeFormat::Custom(48)));
     assert_eq!(TimeFormat::from_name("cd75"), Some(TimeFormat::Cd75));
-    assert_eq!(TimeFormat::Custom(30).menu_with_rate(), "Custom frame rate (30 fps)…");
+    assert_eq!(TimeFormat::Custom(30).menu_with_rate(), "Custom Frame Rate (30 fps)…");
 }
 
 #[test]

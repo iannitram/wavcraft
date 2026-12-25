@@ -103,11 +103,11 @@ impl TimeFormat {
             TimeFormat::Samples => "Samples",
             TimeFormat::Smpte24 => "SMPTE 24 fps",
             TimeFormat::Smpte25 => "SMPTE 25 fps",
-            TimeFormat::Smpte2997Df => "SMPTE 29.97 fps drop",
-            TimeFormat::Smpte2997Ndf => "SMPTE 29.97 fps non-drop",
+            TimeFormat::Smpte2997Df => "SMPTE 29.97 fps Drop",
+            TimeFormat::Smpte2997Ndf => "SMPTE 29.97 fps Non-Drop",
             TimeFormat::Smpte30 => "SMPTE 30 fps",
             TimeFormat::Smpte5994 => "SMPTE 59.94 fps",
-            TimeFormat::Custom(_) => "Custom frame rate…",
+            TimeFormat::Custom(_) => "Custom Frame Rate…",
             TimeFormat::Cd75 => "Compact Disc (mm:ss:ff, 75 fps)",
             TimeFormat::BarsBeats => "Bars and Beats",
         }
@@ -116,7 +116,7 @@ impl TimeFormat {
     /// The menu text with the rate a custom format is set to.
     pub fn menu_with_rate(self) -> String {
         match self {
-            TimeFormat::Custom(n) => format!("Custom frame rate ({n} fps)…"),
+            TimeFormat::Custom(n) => format!("Custom Frame Rate ({n} fps)…"),
             other => other.menu().to_string(),
         }
     }

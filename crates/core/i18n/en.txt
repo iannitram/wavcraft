@@ -236,11 +236,11 @@ action.view.time_display.samples = Samples
 action.view.gotoTime = Go to Time…
 action.view.time_display.smpte_24 = SMPTE 24 fps
 action.view.time_display.smpte_25 = SMPTE 25 fps
-action.view.time_display.smpte_2997df = SMPTE 29.97 fps drop
-action.view.time_display.smpte_2997ndf = SMPTE 29.97 fps non-drop
+action.view.time_display.smpte_2997df = SMPTE 29.97 fps Drop
+action.view.time_display.smpte_2997ndf = SMPTE 29.97 fps Non-Drop
 action.view.time_display.smpte_30 = SMPTE 30 fps
 action.view.time_display.smpte_5994 = SMPTE 59.94 fps
-action.view.time_display.custom = Custom frame rate…
+action.view.time_display.custom = Custom Frame Rate…
 action.view.time_display.cd75 = Compact Disc (mm:ss:ff, 75 fps)
 action.view.time_display.bars_beats = Bars and Beats
 action.view.editTempo = Edit Tempo…
@@ -312,3 +312,27 @@ menu.panel.move_bottom = Move to Bottom
 menu.panel.move_center = Move to Center
 menu.panel.undock = Undock Panel (Float)
 menu.panel.undock_frame = Undock Frame (Float All Tabs)
+
+# The status bar's right-click menu
+statusbar.field.name = File Name
+statusbar.field.format = File Format
+statusbar.field.sample_rate = Sample Rate
+statusbar.field.bit_depth = Bit Depth
+statusbar.field.channels = Channels
+statusbar.field.file_size = File Size (Uncompressed)
+statusbar.field.duration = Duration
+statusbar.field.free_space = Free Space
+statusbar.field.selection = Cursor / Selection
+statusbar.field.selection_length = Selection Length
+statusbar.field.output = Output Device
+
+# Other menu rows
+menu.sample_stats = Sample Statistics (RMS, Clipping)
+menu.declipper_defaults = DeClipper (Defaults)
+menu.declicker_defaults = DeClicker (Defaults)
+menu.click_remover_defaults = Automatic Click Remover (Defaults)
+menu.recent_none = (None)
+menu.no_workspaces = No Other Saved Workspaces
+menu.workspace_changed = {0} (Changed)
+menu.zoom_slot_from_view = Set from Current View
+menu.status_heading = Show in the Status Bar
