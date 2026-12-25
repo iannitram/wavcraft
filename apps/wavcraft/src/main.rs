@@ -20,6 +20,7 @@ mod confirm_delete;
 mod control;
 mod convert_ui;
 mod diagnostics_panel;
+mod dialog;
 mod display;
 mod doclist;
 mod effect_bodies;

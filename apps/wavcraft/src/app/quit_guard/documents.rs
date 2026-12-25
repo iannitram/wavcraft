@@ -2,10 +2,11 @@
 //! consented work runs, another document is asked about where it is: bringing it up would stop
 //! that work.
 
-use egui::{Context, vec2};
+use egui::Context;
 use wavcraft_core::i18n::{tr, tr_args};
 
 use super::super::{WaveApp, is_unsaved, path_name};
+use crate::dialog::{Buttons, Dialog, Press};
 
 impl WaveApp {
     /// The "save changes?" prompt when the window is closed with unsaved changes. True when it
@@ -41,19 +42,17 @@ impl WaveApp {
         let parked = about.and_then(|d| self.parked_index(d)).and_then(|p| self.docs.parked().get(p));
         let name = path_name(parked.map_or(&self.doc_path, |s| &s.doc_path));
         let mut choice = None;
-        egui::Window::new(tr("dialog.unsaved")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
-            ctx,
-            |ui| {
-                ui.label(tr_args("dialog.unsaved.body", &[&name]));
-                ui.horizontal(|ui| {
-                    for (i, key) in ["button.save", "button.dont_save", "button.cancel"].into_iter().enumerate() {
-                        if ui.button(tr(key)).clicked() {
-                            choice = Some(i);
-                        }
-                    }
-                });
-            },
-        );
+        let cancelled = Dialog::new(tr("dialog.unsaved")).cancelable(ctx, |ui| {
+            ui.label(tr_args("dialog.unsaved.body", &[&name]));
+            choice = Buttons::unsaved().show(ui).map(|p| match p {
+                Press::Confirm => 0,
+                Press::Other(_) => 1,
+                Press::Cancel => 2,
+            });
+        });
+        if cancelled {
+            choice = Some(2);
+        }
         let Some(choice) = choice else { return closing };
         self.confirm_close = false;
         let only_doc = self.closing_doc;

@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use wavcraft_core::doc::edit::{MixMode, MixOptions};
 
+use crate::dialog::Buttons;
+
 use super::Request;
 
 /// The dialog's fields while it is up.
@@ -62,7 +64,6 @@ impl Dialog {
 
     /// Draw the fields; `Some(true)` is OK, `Some(false)` Cancel.
     pub fn ui(&mut self, ui: &mut egui::Ui) -> Option<bool> {
-        let mut choice = None;
         egui::ComboBox::from_label("Paste type")
             .selected_text(match self.mode {
                 MixMode::Insert => "Insert",
@@ -98,14 +99,6 @@ impl Dialog {
             ui.radio_value(&mut self.from_file, true, "File");
             ui.add_enabled(self.from_file, egui::TextEdit::singleline(&mut self.file).hint_text("path of an audio file"));
         });
-        ui.horizontal(|ui| {
-            if ui.button("OK").clicked() {
-                choice = Some(true);
-            }
-            if ui.button("Cancel").clicked() {
-                choice = Some(false);
-            }
-        });
-        choice
+        Buttons::ok_cancel().answer(ui)
     }
 }

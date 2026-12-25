@@ -5,7 +5,7 @@ use wavcraft_core::effects::{CENTRES_10, CENTRES_20, CENTRES_30, GEQ_MASTER, GEQ
 
 use super::BAND_H;
 use super::widgets::{choice_menu, response_graph, toggle};
-use crate::effect_frame::{SLIDER_W, band_slider, group, row_label, tick_slider, tick_text, value_field};
+use crate::effect_frame::{SLIDER_W, band_slider, group, row_label, tick_slider, tick_text, value_field, wide_group};
 use crate::theme;
 
 /// Graphic Equalizer: band labels, one vertical slider per band over the Range, its value below;
@@ -22,7 +22,7 @@ pub(super) fn graphic_eq(ui: &mut Ui, v: &mut [f64]) {
     let span = (v[GEQ_RANGE] / 2.0).clamp(6.0, 60.0);
     let step = if span > 30.0 { 10.0 } else { 5.0 };
     let col = if centres.len() > 10 { 26.0 } else { 44.0 };
-    group(ui, "", |ui| {
+    wide_group(ui, "", |ui| {
         ui.horizontal(|ui| {
             ui.add_space(m.space_s);
             for (k, c) in centres.iter().enumerate() {
@@ -60,7 +60,7 @@ pub(super) fn graphic_eq(ui: &mut Ui, v: &mut [f64]) {
             }
         });
     });
-    group(ui, "", |ui| {
+    wide_group(ui, "", |ui| {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Range:").color(pal.text_dim));
             value_field(ui, &mut v[GEQ_RANGE], 12.0..=120.0, "dB", 0);

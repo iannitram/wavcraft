@@ -35,12 +35,14 @@ pub struct Metrics {
     pub text_large: f32,
     /// Preferences dialog width.
     pub preferences_dialog_width: f32,
-    /// Preferences: the page list's width, the page area's height, the OK button's width and a
-    /// device or choice field's width.
+    /// Preferences: the page list's width, the page area's height and a device or choice field's
+    /// width.
     pub preferences_list_width: f32,
     pub preferences_page_height: f32,
-    pub preferences_ok_width: f32,
     pub preferences_field_width: f32,
+    /// The least width of a dialog's buttons, and the most a folder path takes in a dialog.
+    pub dialog_button_width: f32,
+    pub dialog_path_width: f32,
     /// Floating panel minimum size.
     pub float_min_width: f32,
     pub float_min_height: f32,
@@ -131,8 +133,6 @@ pub struct Metrics {
     /// size, gain-slider inset and band on/off switch size.
     pub eq_preset_name_width: f32,
     pub eq_gain_gap: f32,
-    pub eq_button_width: f32,
-    pub eq_button_height: f32,
     pub eq_gain_slider_inset: f32,
     pub eq_band_switch_width: f32,
     pub eq_band_switch_height: f32,

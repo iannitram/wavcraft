@@ -121,7 +121,7 @@ dialog.convert	Convert Sample Type	window:Convert Sample Type	ACTION edit.conver
 dialog.interpret	Interpret Sample Rate	window:Interpret Sample Rate	ACTION edit.interpretSampleRate	Interpret Sample Rate	-
 dialog.insert_silence	Insert Silence	window:Insert Silence	ACTION edit.insertSilence	Insert Silence	-
 dialog.tempo	Edit Tempo	window:Edit Tempo	ACTION view.editTempo	Edit Tempo	-
-dialog.frame_rate	Custom frame rate	window:Custom frame rate	ACTION view.time_display.custom	Custom frame rate	-
+dialog.frame_rate	Custom Frame Rate	window:Custom Frame Rate	ACTION view.time_display.custom	Custom Frame Rate	-
 dialog.new_audio	New Audio File	window:New Audio File	UI click #0 File ; UI hover New ; UI click Audio File…	New Audio File	-
 dialog.new_recording	New Recording	window:New Recording	UI click #0 File ; UI click New Recording…	New Recording	-
 dialog.mic_check	Mic Check	window:Mic Check	ACTION meter.input.micCheck	Mic Check	-
@@ -129,12 +129,12 @@ dialog.metadata_display	Metadata Display	window:Metadata Display	METADATA open	M
 dialog.restore_defaults	Restore Preference Defaults	window:Restore Preference Defaults	UI click #0 File ; UI click Restore Preference Defaults…	Restore Preference Defaults	-
 dialog.save_as	Save As / Export	window:Save As / Export	UI click #0 File ; UI click Save As…	Save As / Export	-
 dialog.raw_import	Import Raw Data	window:Import Raw Data	UI open rawimport {wav}	Import Raw Data	-
-dialog.unsaved_close	Unsaved changes, on closing	window:Unsaved changes	ACTION effect.reverse ; UI click #0 File ; UI click Close	Unsaved changes	-
-dialog.unsaved_open	Unsaved changes, on opening another file	window:Unsaved changes	ACTION effect.reverse ; OPEN_PICK {second}	Unsaved changes	dialog.unsaved_close
+dialog.unsaved_close	Unsaved Changes, on closing	window:Unsaved Changes	ACTION effect.reverse ; UI click #0 File ; UI click Close	Unsaved Changes	-
+dialog.unsaved_open	Unsaved Changes, on opening another file	window:Unsaved Changes	ACTION effect.reverse ; OPEN_PICK {second}	Unsaved Changes	dialog.unsaved_close
 dialog.quit_working	Quitting while work is running	window:Work is still running	SELECT 0 240000 ; JOB testslow 30000 ; UI click #0 File ; UI click Quit	Work is still running	-
 dialog.clear_history	Clear History	window:Clear History	ACTION effect.reverse ; PANELMENU history run clear_history	Remove every step*	-
 dialog.speech_model	Download Speech Model	window:Download Speech Model	UI open speechmodel	Download Speech Model	-
-dialog.recovery	Recover unsaved work	window:Recover unsaved work	!crash	Recover unsaved work	-
+dialog.recovery	Recover Unsaved Work	window:Recover Unsaved Work	!crash	Recover Unsaved Work	-
 dialog.amplitude_stats	Amplitude/Loudness Statistics	window:Amplitude/Loudness Statistics	UI click #0 Window ; UI click Amplitude/Loudness Statistics	Measure	-
 dialog.sample_stats	Sample Statistics	window:Sample Statistics	ACTION stats.show	Sample Statistics	-
 dialog.effect.gain	Effect: Gain	effect:gain	EFFECT_DIALOG gain	?EFFECT_DIALOG=>open=gain	-

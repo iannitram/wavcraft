@@ -6,6 +6,7 @@ use std::sync::Arc;
 use wavcraft_core::{DocState, format_time};
 
 use super::{Nav, StatsPanel};
+use crate::dialog::Dialog;
 use crate::theme;
 
 impl StatsPanel {
@@ -20,7 +21,7 @@ impl StatsPanel {
         let mut nav = None;
         let mut cancel = false;
         let metrics = theme::metrics();
-        egui::Window::new("Sample Statistics").open(&mut open).default_width(metrics.stats_dialog_width).show(ctx, |ui| {
+        Dialog::new("Sample Statistics").window(ctx).resizable(true).open(&mut open).default_width(metrics.stats_dialog_width).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 let scope = match (&selection, current) {
                     (Some(r), Some(d)) => {

@@ -1,6 +1,7 @@
 //! Amplitude/Loudness statistics window and background measurement worker.
 
 use super::MetersUi;
+use crate::dialog::Dialog;
 use crate::theme;
 
 use std::io;
@@ -25,7 +26,7 @@ impl MetersUi {
     pub fn stats_window(&mut self, ctx: &egui::Context, target: Option<(Arc<DocState>, Range<u64>, String)>) {
         self.poll();
         let mut open = self.show_stats;
-        egui::Window::new("Amplitude/Loudness Statistics").open(&mut open).resizable(false).show(ctx, |ui| {
+        Dialog::new("Amplitude/Loudness Statistics").window(ctx).open(&mut open).show(ctx, |ui| {
             let can = target.is_some() && self.running.is_none();
             if ui.add_enabled(can, egui::Button::new("Measure")).clicked()
                 && let Some((state, range, scope)) = target.clone()

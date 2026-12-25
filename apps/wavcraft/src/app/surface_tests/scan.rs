@@ -72,7 +72,9 @@ pub(super) fn source_keys() -> Vec<String> {
                 assert!(argument == "*group" || passed_on, "{name}: the inventory cannot name the menu {argument}");
             }
         }
-        for argument in arguments(text, "Window::new(") {
+        // `dialog/mod.rs` makes the window of every `Dialog`: the titles are read where those are made.
+        let raw = arguments(text, "Window::new(").filter(|_| name != "dialog/mod.rs");
+        for argument in raw.chain(arguments(text, " Dialog::new(")) {
             match text_of(argument) {
                 Some(title) => keys.extend((title != "Mix Paste").then(|| format!("window:{title}"))),
                 // The effect and generator dialogs: listed from their registries.

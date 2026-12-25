@@ -4,7 +4,7 @@ use egui::Ui;
 
 use super::BAND_H;
 use super::widgets::toggle;
-use crate::effect_frame::{SLIDER_W, band_slider, group, row_label, slider_row, tick_slider, tick_text, value_field};
+use crate::effect_frame::{SLIDER_W, band_slider, group, row_label, slider_row, tick_slider, tick_text, value_field, wide_group};
 use crate::theme;
 
 /// Delay: a Left Channel and a Right Channel box (Delay Time -500 to 500 ms, Mix from Dry to Wet,
@@ -13,7 +13,7 @@ pub(super) fn delay(ui: &mut Ui, v: &mut [f64]) {
     let pal = theme::pal();
     let m = theme::metrics();
     for (title, at) in [("Left Channel", 0), ("Right Channel", 3)] {
-        group(ui, title, |ui| {
+        wide_group(ui, title, |ui| {
             slider_row(ui, "Delay Time:", 80.0, &mut v[at], -500.0..=500.0, &[-400.0, -200.0, 0.0, 200.0, 400.0], "ms", 2);
             slider_row(ui, "Mix:", 80.0, &mut v[at + 1], 0.0..=100.0, &[0.0, 20.0, 40.0, 60.0, 80.0, 100.0], "%", 0);
             ui.horizontal(|ui| {

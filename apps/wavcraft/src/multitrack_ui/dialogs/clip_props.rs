@@ -3,6 +3,9 @@
 use wavcraft_core::multitrack::soundcraft_model::Fade;
 use wavcraft_core::multitrack::{ClipProps, MtError};
 
+use wavcraft_core::i18n::tr;
+
+use crate::dialog::{Buttons, Dialog};
 use crate::theme;
 
 use super::super::menu;
@@ -13,8 +16,8 @@ impl MtView {
     /// them to the clip in the model. "Detect" (read the tempo from the audio) is not built yet.
     pub fn props_ui(&mut self, ctx: &egui::Context) {
         let (Some(mt), Some(f)) = (&mut self.mt, &mut self.props) else { return };
-        let (mut open, mut apply, mut close) = (true, false, false);
-        egui::Window::new("Clip Properties").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+        let (mut apply, mut close) = (false, false);
+        let cancelled = Dialog::new("Clip Properties").cancelable(ctx, |ui| {
             egui::Grid::new("clip-props").num_columns(2).show(ui, |ui| {
                 ui.label("Name");
                 ui.text_edit_singleline(&mut f.name);
@@ -49,11 +52,13 @@ impl MtView {
                 );
                 ui.end_row();
             });
-            ui.horizontal(|ui| {
-                apply = ui.button("Apply").clicked();
-                close = ui.button("Close").clicked();
-            });
+            match Buttons::default().confirm(tr("button.apply")).cancel(tr("button.close")).answer(ui) {
+                Some(true) => apply = true,
+                Some(false) => close = true,
+                None => {}
+            }
         });
+        close |= cancelled;
         let mut failure = None;
         if apply {
             menu::push_undo(&mut self.undo, &mut self.redo, &mut self.undo_gen, self.session_gen, mt);
@@ -92,7 +97,7 @@ impl MtView {
             note(&mut failure, r);
         }
         self.message = failure;
-        if !open || close {
+        if close {
             self.props = None;
         }
         if apply {

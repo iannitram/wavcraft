@@ -3,14 +3,14 @@
 use egui::Ui;
 
 use super::BodyState;
-use crate::effect_frame::{SLIDER_W, group, row_label, slider_row, tick_slider, value_field};
+use crate::effect_frame::{SLIDER_W, row_label, slider_row, tick_slider, value_field, wide_group};
 use crate::theme;
 
 /// Amplify: a Gain box with one slider per channel (-80 to +40 dB) and Link Sliders.
 pub(super) fn amplify(ui: &mut Ui, v: &mut [f64], channels: usize) {
     const LABELS: [f64; 7] = [-80.0, -60.0, -40.0, -20.0, 0.0, 20.0, 40.0];
     let linked = v[2] >= 0.5;
-    group(ui, "Gain", |ui| {
+    wide_group(ui, "Gain", |ui| {
         let rows: &[(usize, &str)] = if channels == 1 { &[(0, "1")] } else { &[(0, "Left"), (1, "Right")] };
         for &(i, label) in rows {
             let before = v[i];
@@ -35,7 +35,7 @@ pub(super) fn amplify(ui: &mut Ui, v: &mut [f64], channels: usize) {
 pub(super) fn channel_mixer(ui: &mut Ui, v: &mut [f64], state: &mut BodyState) {
     let pal = theme::pal();
     let m = theme::metrics();
-    group(ui, "", |ui| {
+    wide_group(ui, "", |ui| {
         ui.horizontal(|ui| {
             for (t, name) in ["L", "R"].into_iter().enumerate() {
                 if ui.selectable_label(state.mixer_tab == t, name).clicked() {
