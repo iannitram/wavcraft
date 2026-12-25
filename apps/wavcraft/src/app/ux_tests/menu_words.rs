@@ -53,6 +53,16 @@ fn right_click_menus_and_a_changed_workspace_are_in_title_case() {
     assert!(win.shows("Default (Changed)"));
 }
 
+/// menus-29.
+#[test]
+fn the_files_columns_menu_names_its_columns_in_full() {
+    let mut win = Win::with_file("ux-columns");
+    win.ask("DIVIDER drag left 250 0");
+    win.click("Files");
+    win.click("Columns");
+    assert!(win.shows("Unsaved") && win.shows("Channels"));
+}
+
 #[test]
 fn menu_rows_are_in_title_case() {
     let mut win = Win::with_file("ux-title-case");
