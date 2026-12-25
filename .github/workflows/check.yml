@@ -13,9 +13,9 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The macOS legs run on GitHub-hosted macos-latest (owner ruling 2026-12-18, "Can you change
-# wavcraft back to github macs?"; potn-dev rule R29: a public repo's CI runs on GitHub-hosted
-# runners only). This reverses the 2026-12-09 MAC_RUNNER ruling that used the self-hosted Mac mini.
+# macOS runs fmt, clippy, test and build as one job, `macos`, on one GitHub-hosted runner (owner ruling
+# 2026-12-24, "Yes, cut to one"). As four jobs, GitHub often had no Mac free for one of them and cancelled
+# it after 15 minutes, so main showed red with nothing failing. Linux and Windows keep one job per check.
 jobs:
   fmt:
     name: fmt (${{ matrix.os }})
@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux system libraries
@@ -77,7 +77,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux system libraries
@@ -112,7 +112,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - name: Install Linux system libraries
@@ -134,6 +134,45 @@ jobs:
         uses: ./.github/actions/ci-failure-comment
         with:
           job-label: build (${{ matrix.os }})
+
+  # Every command of the four jobs above, in order, stopping at the first failure: run-logged.sh keeps only
+  # the last step's log, so a later passing step would replace the failing one in the PR comment. A command
+  # added to a job above goes here too.
+  macos:
+    name: macOS (fmt, clippy, test, build)
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-bin: false
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo fmt --all -- --check" cargo fmt --all -- --check
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo clippy --locked --workspace --all-targets -- -D warnings" cargo clippy --locked --workspace --all-targets -- -D warnings
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo clippy --locked -p wavcraft --all-targets --features whisper -- -D warnings" cargo clippy --locked -p wavcraft --all-targets --features whisper -- -D warnings
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo clippy --locked --workspace --all-targets --features wavcraft/whisper -- -D warnings" cargo clippy --locked --workspace --all-targets --features wavcraft/whisper -- -D warnings
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo test --locked --workspace" cargo test --locked --workspace
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo test --locked -p wavcraft --features whisper" cargo test --locked -p wavcraft --features whisper
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo test --locked -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper" cargo test --locked -p wavcraft-core --features whisper --lib --test transcript_models --test transcript_whisper
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo build --locked -p wavcraft" cargo build --locked -p wavcraft
+      - shell: bash
+        run: bash .github/scripts/run-logged.sh "cargo build --locked -p wavcraft --features whisper" cargo build --locked -p wavcraft --features whisper
+      - name: Post CI failure summary comment
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/ci-failure-comment
+        with:
+          job-label: macOS (fmt, clippy, test, build)
 
   # S5.2 (#1695): the three repo checks the other jobs do not run. On Ubuntu only: python3 is not
   # reliable on the Windows runners, and the 1003 check needs cargo for its panels tests.
