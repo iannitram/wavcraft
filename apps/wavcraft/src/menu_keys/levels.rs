@@ -40,11 +40,8 @@ pub fn after_draw(ctx: &Context) {
         Popup::close_all(ctx);
         ctx.request_repaint();
     }
-    // A closed menu gives the keyboard back.
-    if (ran || levels.is_empty())
-        && let Some(row) = row
-    {
-        ctx.memory_mut(|m| m.surrender_focus(row));
+    // A closed menu has no highlight; egui drops the focus of a row that is no longer drawn.
+    if (ran || levels.is_empty()) && row.is_some() {
         with(ctx, |s| (s.row, s.enter) = (None, None));
     }
     with(ctx, |s| s.levels = if ran { Vec::new() } else { levels });
