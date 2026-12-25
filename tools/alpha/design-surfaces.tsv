@@ -99,7 +99,7 @@ menu.rack.load	Effects Rack: Load rack menu	menu:Load rack	PRESET save rack Demo
 menu.rack.delete	Effects Rack: Delete rack menu	menu:Delete rack	PRESET save rack Demo ; UI click Delete rack	#0 Demo	-
 menu.rack.slot	Effects Rack: a slot's menu	menu:...	RACK set 1 gain ; UI click ...	Save preset	-
 menu.rack.picker	Effects Rack: slot effect picker	-	UI click #0 (empty)	DeEsser	-
-menu.window.delete_workspace	Window > Workspace > Delete Workspace	menu:Delete Workspace	WORKSPACE save Demo ; WORKSPACE switch Default ; UI click #0 Window ; UI hover Workspace ; UI hover Delete Workspace	Demo	-
+menu.window.delete_workspace	Window > Workspace > Delete Workspace	menu:Delete Workspace	WORKSPACE save Demo ; WORKSPACE switch Default ; UI click #0 Window ; UI hover Workspace ; UI hover Delete Workspace	#1 Demo	-
 dialog.delete_saved	Delete a saved rack or workspace, the question	window:Delete	PRESET save rack Demo ; UI click Delete rack ; UI click #0 Demo	Cancel	-
 dialog.preferences.general	Preferences, General page	pref:General|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click General…	Cancel	-
 dialog.preferences.appearance	Preferences, Appearance page	pref:Appearance|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Appearance…	Cancel	-
