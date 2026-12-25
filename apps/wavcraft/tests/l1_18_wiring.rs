@@ -93,17 +93,23 @@ fn has_run(block: &str, needles: &[&str]) -> bool {
 #[test]
 fn ci_builds_lints_and_tests_with_whisper_on_every_os() {
     // Catches: a missing job, a job that drops an OS from its matrix, a whisper step that never
-    // enables the feature, and a clippy step without -D warnings.
-    let oses = ["ubuntu-latest", "windows-latest", "macos-latest"];
-    for job in ["build", "clippy", "test"] {
+    // enables the feature, and a clippy step without -D warnings. Linux and Windows run one job per
+    // check; macOS runs all of them in its one `macos` job (#2169).
+    let macos = job_block(CHECK_WORKFLOW, "macos");
+    assert!(macos.contains("runs-on: macos-latest"), "job macos does not run on macos-latest");
+    let checks: [(&str, &[&str]); 3] = [
+        ("build", &["cargo build", "--features", "whisper"]),
+        ("clippy", &["cargo clippy", "--features", "whisper", "-D warnings"]),
+        ("test", &["cargo test", "--features", "whisper"]),
+    ];
+    for (job, needles) in checks {
         let block = job_block(CHECK_WORKFLOW, job);
-        for os in oses {
+        for os in ["ubuntu-latest", "windows-latest"] {
             assert!(block.contains(os), "job {job} does not run on {os}");
         }
+        assert!(has_run(block, needles), "no whisper {job} step");
+        assert!(has_run(macos, needles), "no whisper {job} step in the macos job");
     }
-    assert!(has_run(job_block(CHECK_WORKFLOW, "build"), &["cargo build", "--features", "whisper"]), "no whisper build step");
-    assert!(has_run(job_block(CHECK_WORKFLOW, "clippy"), &["cargo clippy", "--features", "whisper", "-D warnings"]), "no whisper clippy step");
-    assert!(has_run(job_block(CHECK_WORKFLOW, "test"), &["cargo test", "--features", "whisper"]), "no whisper test step");
 }
 
 #[test]
