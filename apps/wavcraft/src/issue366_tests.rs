@@ -53,8 +53,10 @@ fn the_prompt_only_comes_up_for_unsaved_edits_of_the_current_document() {
 fn the_prompt_offers_save_dont_save_and_cancel_as_close_does() {
     let src = app_src();
     let dialog = body_of(src, "fn open_prompt_dialog(&mut self, ctx: &egui::Context) {");
+    assert!(dialog.contains("Buttons::unsaved()"), "the row the close prompt draws");
+    let row = include_str!("dialog/buttons.rs");
     for label in ["button.save", "button.dont_save", "button.cancel"] {
-        assert!(dialog.contains(label), "the open prompt needs {label}");
+        assert!(row.contains(label), "the unsaved row needs {label}");
     }
     assert!(dialog.contains("tr(\"dialog.unsaved\")"), "same title as the close prompt");
 }

@@ -2,6 +2,7 @@
 
 use wavcraft_core::multitrack::soundcraft_model::ChannelFormat;
 
+use crate::dialog::{Buttons, Dialog};
 use crate::multitrack_ui::MtView;
 
 impl MtView {
@@ -9,8 +10,8 @@ impl MtView {
     pub(super) fn session_props_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut f) = self.session_props.take() else { return };
         let (rate, bits) = self.mt.as_ref().map_or((0, 0), |m| (m.rate(), wavcraft_core::multitrack::bits_of(m.session.bit_depth)));
-        let (mut keep, mut ok, mut cancel) = (true, false, false);
-        egui::Window::new("Session Properties").collapsible(false).resizable(false).open(&mut keep).show(ctx, |ui| {
+        let (mut ok, mut cancel) = (false, false);
+        let cancelled = Dialog::new("Session Properties").cancelable(ctx, |ui| {
             egui::Grid::new("session-props").num_columns(2).show(ui, |ui| {
                 ui.label("Name:");
                 ui.text_edit_singleline(&mut f.name);
@@ -36,11 +37,13 @@ impl MtView {
                 });
                 ui.end_row();
             });
-            ui.horizontal(|ui| {
-                ok = ui.button("OK").clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            match Buttons::ok_cancel().answer(ui) {
+                Some(true) => ok = true,
+                Some(false) => cancel = true,
+                None => {}
+            }
         });
+        cancel |= cancelled;
         if ok {
             self.checkpoint();
             let r = self.mt.as_mut().map(|m| {
@@ -56,7 +59,7 @@ impl MtView {
                 }
                 _ => self.message = None,
             }
-        } else if keep && !cancel && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        } else if !cancel {
             self.session_props = Some(f);
         }
     }
@@ -64,8 +67,8 @@ impl MtView {
     /// Render and apply the Add Tracks modal dialog while open.
     pub(super) fn add_tracks_dialog(&mut self, ctx: &egui::Context) {
         let Some(mut f) = self.add_tracks.take() else { return };
-        let (mut keep, mut ok, mut cancel) = (true, false, false);
-        egui::Window::new("Add Tracks").collapsible(false).resizable(false).open(&mut keep).show(ctx, |ui| {
+        let (mut ok, mut cancel) = (false, false);
+        let cancelled = Dialog::new("Add Tracks").cancelable(ctx, |ui| {
             egui::Grid::new("add-tracks").num_columns(2).show(ui, |ui| {
                 ui.label("Add:");
                 ui.horizontal(|ui| {
@@ -82,11 +85,13 @@ impl MtView {
                 });
                 ui.end_row();
             });
-            ui.horizontal(|ui| {
-                ok = ui.button("OK").clicked();
-                cancel = ui.button("Cancel").clicked();
-            });
+            match Buttons::ok_cancel().answer(ui) {
+                Some(true) => ok = true,
+                Some(false) => cancel = true,
+                None => {}
+            }
         });
+        cancel |= cancelled;
         if ok {
             self.checkpoint();
             let mut failure = None;
@@ -101,7 +106,7 @@ impl MtView {
             }
             self.drop_checkpoint_if_unchanged();
             self.message = failure;
-        } else if keep && !cancel && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        } else if !cancel {
             self.add_tracks = Some(f);
         }
     }

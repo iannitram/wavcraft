@@ -3,9 +3,10 @@
 
 use std::path::PathBuf;
 
-use egui::{Context, ViewportCommand, vec2};
+use egui::{Context, ViewportCommand};
 
 use super::WaveApp;
+use crate::dialog::{Buttons, Dialog, Press};
 use crate::multitrack_ui::Replace;
 use wavcraft_core::i18n::{tr, tr_args};
 
@@ -49,21 +50,17 @@ impl WaveApp {
         }
         let name = self.mtv.session_name();
         let mut answer = None;
-        egui::Window::new(tr("dialog.unsaved"))
-            .id(egui::Id::new("unsaved-session"))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                ui.label(tr_args("dialog.unsaved.body", &[&name]));
-                ui.horizontal(|ui| {
-                    for (key, a) in [("button.save", Answer::Save), ("button.dont_save", Answer::Discard), ("button.cancel", Answer::Cancel)] {
-                        if ui.button(tr(key)).clicked() {
-                            answer = Some(a);
-                        }
-                    }
-                });
+        let cancelled = Dialog::new(tr("dialog.unsaved")).id(egui::Id::new("unsaved-session")).cancelable(ctx, |ui| {
+            ui.label(tr_args("dialog.unsaved.body", &[&name]));
+            answer = Buttons::unsaved().show(ui).map(|p| match p {
+                Press::Confirm => Answer::Save,
+                Press::Other(_) => Answer::Discard,
+                Press::Cancel => Answer::Cancel,
             });
+        });
+        if cancelled {
+            answer = Some(Answer::Cancel);
+        }
         if let Some(a) = answer {
             self.answer_session_prompt(a, ctx);
         }

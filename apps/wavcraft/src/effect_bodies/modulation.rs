@@ -3,7 +3,7 @@
 use egui::Ui;
 
 use super::widgets::{count_menu, toggle};
-use crate::effect_frame::{SLIDER_W, group, row_label, slider_row, tick_slider, value_field};
+use crate::effect_frame::{SLIDER_W, group, row_label, slider_row, tick_slider, value_field, wide_group};
 use crate::theme;
 
 /// Chorus: Characteristics (Voices, Delay Time, Delay Rate, Feedback, Spread, Modulation Depth
@@ -49,7 +49,7 @@ pub(super) fn flanger(ui: &mut Ui, v: &mut [f64]) {
     use wavcraft_core::effects::modulation::flanger::*;
     let pal = theme::pal();
     const W: f32 = 120.0;
-    group(ui, "Characteristics", |ui| {
+    wide_group(ui, "Characteristics", |ui| {
         slider_row(ui, "Initial Delay Time:", W, &mut v[INITIAL], 0.0..=20.0, &[0.0, 5.0, 10.0, 15.0, 20.0], "ms", 2);
         slider_row(ui, "Final Delay Time:", W, &mut v[FINAL], 0.0..=20.0, &[0.0, 5.0, 10.0, 15.0, 20.0], "ms", 2);
         slider_row(ui, "Stereo Phasing:", W, &mut v[PHASING], 0.0..=360.0, &[0.0, 100.0, 200.0, 300.0], "°", 0);
@@ -60,7 +60,7 @@ pub(super) fn flanger(ui: &mut Ui, v: &mut [f64]) {
             ui.label(egui::RichText::new(format!("{:.3} beats", 2.0 / v[RATE].max(0.01))).color(pal.timecode));
         });
     });
-    group(ui, "Mode", |ui| {
+    wide_group(ui, "Mode", |ui| {
         toggle(ui, &mut v[INVERTED], "Inverted");
         toggle(ui, &mut v[SPECIAL], "Special Effects");
         toggle(ui, &mut v[SINE], "Sinusoidal");

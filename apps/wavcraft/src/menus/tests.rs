@@ -143,3 +143,16 @@ fn effects_menu_has_episode_check() {
     assert_eq!(item.label, "Run Episode Check");
     assert_eq!(item.cmd, Cmd::Action(ActionId::EpisodeCheck));
 }
+
+/// menus-31: no Play button under the menu bar's, and no separator leads, trails or doubles.
+#[test]
+fn the_drawn_toolbar_has_no_play_and_no_stray_separator() {
+    for podcast in [false, true] {
+        let buttons = toolbar_buttons(podcast);
+        assert!(!names(&buttons).contains(&"transport.playStop"));
+        assert!(names(&buttons).contains(&"view.snap.toggle"));
+        assert_eq!(names(&buttons).contains(&"view.spectral.toggle"), !podcast);
+        assert!(buttons.first() != Some(&Entry::Sep) && buttons.last() != Some(&Entry::Sep));
+        assert!(!buttons.windows(2).any(|w| w[0] == Entry::Sep && w[1] == Entry::Sep));
+    }
+}

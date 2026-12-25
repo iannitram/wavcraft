@@ -34,12 +34,12 @@ impl Editor {
         true
     }
 
-    /// Give marker `id` colour `color` (0 clears; one history step, "Marker Colour", f58).
+    /// Give marker `id` colour `color` (0 clears; one history step, "Marker Color", f58).
     pub fn set_marker_color(&mut self, id: u64, color: u8) -> bool {
         let Some(markers) = self.history.current().markers().with_color(id, color) else {
             return false;
         };
-        self.history.push_markers("Marker Colour", Arc::new(markers));
+        self.history.push_markers("Marker Color", Arc::new(markers));
         true
     }
 

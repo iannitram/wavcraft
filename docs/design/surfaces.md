@@ -42,7 +42,7 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `panel.findings` | Episode Check panel, docked (W) |
 | `panel.transcript` | Transcript panel, docked (W) |
 | `panel.levels.hidden` | Levels strip hidden |
-| `panel.metadata` | Metadata panel |
+| `panel.metadata` | Metadata Panel |
 | `panel.maximized` | A maximized panel |
 
 ## Floating panels
@@ -125,8 +125,8 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `menu.effects.reverb` | Effects > Reverb |
 | `menu.effects.special` | Effects > Special |
 | `menu.effects.time_and_pitch` | Effects > Time and Pitch |
-| `menu.view.frequency_scale` | View > Frequency scale |
-| `menu.view.spectral_display` | View > Spectral display |
+| `menu.view.frequency_scale` | View > Frequency Scale |
+| `menu.view.spectral_display` | View > Spectral Display |
 | `menu.view.playback_resampling` | View > Playback Resampling |
 | `menu.view.zoom_to_time` | View > Zoom to Time |
 | `menu.view.snapping` | View > Snapping |
@@ -180,7 +180,7 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `dialog.interpret` | Interpret Sample Rate |
 | `dialog.insert_silence` | Insert Silence |
 | `dialog.tempo` | Edit Tempo |
-| `dialog.frame_rate` | Custom frame rate |
+| `dialog.frame_rate` | Custom Frame Rate |
 | `dialog.new_audio` | New Audio File |
 | `dialog.new_recording` | New Recording |
 | `dialog.mic_check` | Mic Check |
@@ -188,12 +188,12 @@ hint (it needs a file carried by the desktop) and the drop-down lists of dialog 
 | `dialog.restore_defaults` | Restore Preference Defaults |
 | `dialog.save_as` | Save As / Export |
 | `dialog.raw_import` | Import Raw Data |
-| `dialog.unsaved_close` | Unsaved changes, on closing |
-| `dialog.unsaved_open` | Unsaved changes, on opening another file |
+| `dialog.unsaved_close` | Unsaved Changes, on closing |
+| `dialog.unsaved_open` | Unsaved Changes, on opening another file |
 | `dialog.quit_working` | Quitting while work is running |
 | `dialog.clear_history` | Clear History |
 | `dialog.speech_model` | Download Speech Model (W) |
-| `dialog.recovery` | Recover unsaved work (W) |
+| `dialog.recovery` | Recover Unsaved Work (W) |
 | `dialog.amplitude_stats` | Amplitude/Loudness Statistics |
 | `dialog.sample_stats` | Sample Statistics |
 | `dialog.effect.gain` | Effect: Gain |

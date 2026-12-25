@@ -2,6 +2,7 @@
 
 use crate::check_panel::CheckRun;
 use crate::confirm_delete::{Doomed, confirm_delete};
+use crate::dialog::{Buttons, Dialog, Press, begin_escape, claim_escape, end_escape, escape, path_label};
 use crate::empty_run::empty_run;
 use crate::float_size::float_size;
 use crate::menu_edges::{Edged, EdgedUi};
@@ -68,7 +69,7 @@ mod check_fix;
 mod edit_rows;
 mod help_list;
 mod hud_place;
-mod menu_scroll;
+pub(crate) mod menu_scroll;
 mod offered;
 mod open_guard;
 mod panel_choice;
@@ -955,7 +956,7 @@ pub struct WaveApp {
     meta_filter: String,
     meta_sets: wavcraft_core::meta_view::DisplaySets,
     meta_set_name: String,
-    /// Video › Attach video file…: the picture of a video file at the playhead (f122).
+    /// Video › Attach Video File…: the picture of a video file at the playhead (f122).
     video: Option<VideoPanel>,
     show_video: bool,
     /// Control-channel `VIDEO frame` requests waiting for their picture.
@@ -2044,7 +2045,7 @@ impl WaveApp {
         let mut open = true;
         let mut start = false;
         let listening = self.mic.as_ref().map(|m| (m.started.elapsed().as_secs_f32(), m.secs));
-        egui::Window::new("Mic Check").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+        Dialog::new("Mic Check").window(ctx).open(&mut open).show(ctx, |ui| {
             ui.label("Speak or play at your normal level. Nothing is recorded.");
             ui.horizontal(|ui| {
                 ui.label("Listen for");
@@ -2151,41 +2152,30 @@ impl WaveApp {
         let mut open = true;
         let mut action: Option<PrefAction> = None;
         let mut keep: Option<bool> = None; // Some(true): OK, Some(false): Cancel
-        egui::Window::new("Preferences")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .default_width(theme::metrics().preferences_dialog_width)
-            .show(ctx, |ui| {
-                ui.horizontal_top(|ui| {
-                    // The page list, framed, as Audition's.
-                    egui::Frame::group(ui.style()).show(ui, |ui| {
-                        ui.vertical(|ui| {
-                            ui.set_width(theme::metrics().preferences_list_width);
-                            for p in offered::pref_pages(&PrefPage::ALL, v1::RELEASE) {
-                                ui.selectable_value(&mut page, p, p.title());
-                            }
-                        });
-                    });
+        let dialog = Dialog::new("Preferences");
+        dialog.window(ctx).open(&mut open).resizable(true).default_width(theme::metrics().preferences_dialog_width).show(ctx, |ui| {
+            ui.horizontal_top(|ui| {
+                // The page list, framed, as Audition's.
+                egui::Frame::group(ui.style()).show(ui, |ui| {
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new(page.heading()).strong());
-                        ui.separator();
-                        egui::ScrollArea::vertical().max_height(theme::metrics().preferences_page_height).auto_shrink([false, true]).show(ui, |ui| {
-                            self.preferences_page(ui, page, &mut action);
-                        });
+                        ui.set_width(theme::metrics().preferences_list_width);
+                        for p in offered::pref_pages(&PrefPage::ALL, v1::RELEASE) {
+                            ui.selectable_value(&mut page, p, p.title());
+                        }
                     });
                 });
-                ui.separator();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Cancel").clicked() {
-                        keep = Some(false);
-                    }
-                    if ui.add(egui::Button::new("OK").min_size(vec2(theme::metrics().preferences_ok_width, 0.0))).clicked() {
-                        keep = Some(true);
-                    }
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new(page.heading()).strong());
+                    ui.separator();
+                    egui::ScrollArea::vertical().max_height(theme::metrics().preferences_page_height).auto_shrink([false, true]).show(ui, |ui| {
+                        self.preferences_page(ui, page, &mut action);
+                    });
                 });
             });
-        if ctx.input(|i| i.key_pressed(Key::Escape)) && !ctx.text_edit_focused() {
+            ui.separator();
+            keep = Buttons::ok_cancel().answer(ui);
+        });
+        if escape(ctx, dialog.layer()) {
             keep = Some(false);
         }
         self.prefs = Some(page);
@@ -2359,7 +2349,7 @@ impl WaveApp {
                     pref_group(ui, "Brightness", |ui| {
                         pref_number(
                             ui,
-                            "Darker … Lighter",
+                            "Darker … Lighter:",
                             "ui_brightness",
                             self.settings.ui_brightness,
                             settings::MIN_BRIGHTNESS..=settings::MAX_BRIGHTNESS,
@@ -2401,7 +2391,7 @@ impl WaveApp {
                         );
                         pref_number(
                             ui,
-                            "Contrast",
+                            "Contrast:",
                             "ui_contrast",
                             self.settings.ui_contrast,
                             settings::MIN_CONTRAST..=settings::MAX_CONTRAST,
@@ -2469,7 +2459,7 @@ impl WaveApp {
                     pref_group(ui, "Colors", |ui| {
                         pref_choice(
                             ui,
-                            "Waveform colour set:",
+                            "Waveform color set:",
                             "waveform_colour",
                             self.settings.waveform_colour.name(),
                             settings::WaveColour::ALL.iter().map(|c| c.name()),
@@ -2697,7 +2687,7 @@ impl WaveApp {
                 pref_group(ui, "WavCraft Audio Disk Cache", |ui| {
                     ui.horizontal(|ui| {
                         ui.label("Primary Temp:");
-                        ui.monospace(self.sessions.path.display().to_string());
+                        path_label(ui, &self.sessions.path);
                     });
                     ui.weak(format!("({})", self.sessions.source.describe()));
                     ui.horizontal(|ui| {
@@ -2711,9 +2701,10 @@ impl WaveApp {
                 });
                 if let Some(u) = &self.prefs_usage {
                     pref_group(ui, "Cached Sessions", |ui| {
+                        let n = u.sessions.to_string();
                         ui.label(format!(
-                            "{} sessions using {}. {} can be recovered (never removed here); {} old enough to clean up ({}).",
-                            u.sessions,
+                            "{} using {}. {} can be recovered (never removed here); {} old enough to clean up ({}).",
+                            tr_args(if u.sessions == 1 { "cache.sessions_one" } else { "cache.sessions" }, &[&n]),
                             wavcraft_core::space::format_bytes(u.bytes),
                             u.recoverable,
                             u.removable,
@@ -2851,7 +2842,7 @@ impl WaveApp {
                 });
                 pref_group(ui, "Recordings Folder", |ui| {
                     match crate::recording::record_dir(self.settings.recordings_folder.as_deref()) {
-                        Ok(dir) => ui.monospace(dir.display().to_string()),
+                        Ok(dir) => path_label(ui, &dir),
                         Err(why) => ui.monospace(why),
                     };
                     ui.horizontal(|ui| {
@@ -2918,7 +2909,7 @@ impl WaveApp {
             PrefPage::Loudness => {
                 pref_number(
                     ui,
-                    "Default loudness target",
+                    "Default loudness target:",
                     "loudness_target_lufs",
                     self.settings.loudness_target_lufs,
                     settings::MIN_LOUDNESS_TARGET_LUFS..=settings::MAX_LOUDNESS_TARGET_LUFS,
@@ -2927,7 +2918,7 @@ impl WaveApp {
                 );
                 pref_number(
                     ui,
-                    "Default true-peak ceiling",
+                    "Default true-peak ceiling:",
                     "true_peak_ceiling_dbtp",
                     self.settings.true_peak_ceiling_dbtp,
                     settings::MIN_TRUE_PEAK_DBTP..=settings::MAX_TRUE_PEAK_DBTP,
@@ -3390,21 +3381,17 @@ impl WaveApp {
         let name = path_name(&self.doc_path);
         let mut choice = None;
         // Its own id: a click that answered the quit prompt, in this same place, must not press its buttons.
-        let window = egui::Window::new(tr("dialog.unsaved")).id(egui::Id::new("unsaved-open"));
-        window.collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        let cancelled = Dialog::new(tr("dialog.unsaved")).id(egui::Id::new("unsaved-open")).cancelable(ctx, |ui| {
             ui.label(tr_args("dialog.unsaved.body", &[&name]));
-            ui.horizontal(|ui| {
-                if ui.button(tr("button.save")).clicked() {
-                    choice = Some("save");
-                }
-                if ui.button(tr("button.dont_save")).clicked() {
-                    choice = Some("discard");
-                }
-                if ui.button(tr("button.cancel")).clicked() {
-                    choice = Some("cancel");
-                }
+            choice = Buttons::unsaved().show(ui).map(|p| match p {
+                Press::Confirm => "save",
+                Press::Other(_) => "discard",
+                Press::Cancel => "cancel",
             });
         });
+        if cancelled {
+            choice = Some("cancel");
+        }
         if let Some(answer) = choice
             && let Err(e) = self.answer_open_prompt(answer, ctx)
         {
@@ -3978,7 +3965,7 @@ impl WaveApp {
     fn new_audio_dialog(&mut self, ctx: &egui::Context) {
         let Some(d) = self.new_audio.as_mut() else { return };
         let mut choice = None;
-        egui::Window::new("New Audio File").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        let cancelled = Dialog::new("New Audio File").cancelable(ctx, |ui| {
             egui::Grid::new("new_audio").num_columns(2).show(ui, |ui| {
                 ui.label("Sample rate:");
                 egui::ComboBox::from_id_salt("rate").selected_text(format!("{} Hz", d.rate)).show_ui(ui, |ui| {
@@ -4011,15 +3998,11 @@ impl WaveApp {
                     });
                 ui.end_row();
             });
-            ui.horizontal(|ui| {
-                if ui.button("OK").clicked() {
-                    choice = Some(true);
-                }
-                if ui.button("Cancel").clicked() {
-                    choice = Some(false);
-                }
-            });
+            choice = Buttons::ok_cancel().answer(ui).or(choice);
         });
+        if cancelled {
+            choice = Some(false);
+        }
         match choice {
             Some(true) => {
                 if let Some(d) = self.new_audio.take()
@@ -4358,7 +4341,7 @@ impl WaveApp {
                         }
                         if r.imported {
                             resp.context_menu(|ui| {
-                                if ui.button("Open this file").clicked() {
+                                if ui.button(tr("menu.files.open_this")).clicked() {
                                     go = Some(r.doc);
                                     ui.close();
                                 }
@@ -4366,7 +4349,7 @@ impl WaveApp {
                                     insert_mt = Some(PathBuf::from(&r.path));
                                     ui.close();
                                 }
-                                if ui.button("Remove from the list").clicked() {
+                                if ui.button(tr("menu.files.remove")).clicked() {
                                     unlist = Some(r.doc);
                                     ui.close();
                                 }
@@ -4417,7 +4400,7 @@ impl WaveApp {
                 for c in files::Col::ALL {
                     let mut on = cols.contains(&c);
                     // At least one column stays.
-                    if ui.add_enabled(!on || cols.len() > 1, Edged(egui::Checkbox::new(&mut on, c.title()))).changed() {
+                    if ui.add_enabled(!on || cols.len() > 1, Edged(egui::Checkbox::new(&mut on, c.menu_title()))).changed() {
                         if on {
                             cols.push(c);
                         } else {
@@ -4706,7 +4689,7 @@ impl WaveApp {
         self.show_video = true;
     }
 
-    /// Associate a video file with the open document (Video › Attach video file…).
+    /// Associate a video file with the open document (Video › Attach Video File…).
     fn attach_video(&mut self, path: PathBuf, ctx: &egui::Context) -> Result<(), String> {
         if self.editor.is_none() {
             return Err("open a file first: the video goes with the open document".to_string());
@@ -5925,15 +5908,11 @@ impl WaveApp {
         let mut result: Result<(), String> = Ok(());
         let mut done = false;
         for (i, name) in self.workspaces.names().into_iter().enumerate() {
-            let mut label = if name == current && modified { format!("{name} (changed)") } else { name.clone() };
-            // f96: the first nine show their Alt+Shift+n key.
-            if i < 9 {
-                let keys = self.keymap.menu_text(Command::Workspace(i as u8 + 1), cfg!(target_os = "macos"));
-                if !keys.is_empty() {
-                    label = format!("{label}    {keys}");
-                }
-            }
-            if ui.menu_radio(name == current, label).clicked() && name != current {
+            let label = if name == current && modified { tr_args("menu.workspace_changed", &[&name]) } else { name.clone() };
+            // f96: the first nine show their Alt+Shift+n key, in the column the other rows use.
+            let keys = u8::try_from(i + 1).ok().filter(|n| *n <= 9).map(|n| self.keymap.menu_text(Command::Workspace(n), cfg!(target_os = "macos")));
+            let atoms = (label, egui::Atom::grow(), egui::RichText::new(keys.unwrap_or_default()).weak());
+            if ui.menu_radio(name == current, atoms).clicked() && name != current {
                 result = self.workspace_command(&format!("switch {name}"));
                 done = true;
             }
@@ -5958,7 +5937,7 @@ impl WaveApp {
             result = self.workspace_command(&format!("reset {current}"));
             done = true;
         }
-        ui.menu_button(menus::bar::DELETE_WORKSPACE.label(), |ui| {
+        menu_scroll::submenu(ui, menus::bar::DELETE_WORKSPACE.label(), |ui| {
             let others: Vec<String> = self.workspaces.names().into_iter().filter(|n| *n != current && !workspaces::is_builtin(n)).collect();
             if others.is_empty() {
                 ui.add_enabled(false, egui::Label::new(menus::bar::NO_WORKSPACES.label()));
@@ -6030,7 +6009,7 @@ impl WaveApp {
     fn panel_menu(&mut self, ui: &mut egui::Ui, id: &str) {
         let here = self.layout.zone_of(id);
         for zone in panels::ZONES {
-            if Some(zone) != here && ui.button(format!("Move to {}", zone.name())).clicked() {
+            if Some(zone) != here && ui.button(tr(&format!("menu.panel.move_{}", zone.name()))).clicked() {
                 self.layout.move_to(id, zone, None).ok();
                 self.save_panels();
                 ui.close();
@@ -6043,16 +6022,20 @@ impl WaveApp {
                 ui.close();
             }
         } else {
-            if ui.button("Undock Panel (float)").clicked() {
+            if ui.button(tr("menu.panel.undock")).clicked() {
                 self.float_panel(ui.ctx(), id, false);
                 ui.close();
             }
-            if ui.button("Undock Frame (float all tabs)").clicked() {
+            if ui.button(tr("menu.panel.undock_frame")).clicked() {
                 self.float_panel(ui.ctx(), id, true);
                 ui.close();
             }
         }
-        if ui.button("Maximize (`)").clicked() {
+        // The same words as the panel's own menu: Restore while this panel fills the window.
+        let maximized = self.layout.maximized(&self.panels) == Some(id);
+        let label = panels::menu(id, maximized).into_iter().find(|i| i.id == "maximize").map_or("Maximize", |i| i.label);
+        let keys = self.keymap.menu_text(Command::Action(ActionId::WindowMaximizePanel), cfg!(target_os = "macos"));
+        if ui.add(egui::Button::new(label).shortcut_text(keys)).clicked() {
             self.layout.toggle_maximize(id);
             ui.close();
         }
@@ -6272,18 +6255,16 @@ impl WaveApp {
         }
         let mut changes = Vec::new();
         let mut done = false;
-        egui::Window::new("Metadata Display").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
-            ctx,
-            |ui| {
-                for &f in MetadataField::ALL {
-                    let mut on = self.metadata.shows(f);
-                    if ui.checkbox(&mut on, f.label()).changed() {
-                        changes.push((f, on));
-                    }
+        let cancelled = Dialog::new("Metadata Display").cancelable(ctx, |ui| {
+            for &f in MetadataField::ALL {
+                let mut on = self.metadata.shows(f);
+                if ui.checkbox(&mut on, f.label()).changed() {
+                    changes.push((f, on));
                 }
-                done = ui.button("Close").clicked();
-            },
-        );
+            }
+            done = Buttons::default().cancel(tr("button.close")).show(ui).is_some();
+        });
+        done |= cancelled;
         for (f, on) in changes {
             self.set_metadata_field(f, on);
         }
@@ -6675,23 +6656,16 @@ impl WaveApp {
             return;
         }
         let mut choice = None;
-        egui::Window::new("Restore Preference Defaults")
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .show(ctx, |ui| {
+        let cancelled = Dialog::new("Restore Preference Defaults").cancelable(
+            ctx, |ui| {
                 ui.label(
                     "Put your settings back to the defaults? Your custom keyboard shortcuts are kept. The old settings file is kept beside the new one as settings.txt.reset-N.",
                 );
-                ui.horizontal(|ui| {
-                    if ui.button("Restore Defaults").clicked() {
-                        choice = Some(true);
-                    }
-                    if ui.button("Cancel").clicked() {
-                        choice = Some(false);
-                    }
-                });
+                choice = Buttons::default().confirm(tr("button.restore_defaults")).cancel(tr("button.cancel")).answer(ui);
             });
+        if cancelled {
+            choice = Some(false);
+        }
         if let Some(yes) = choice {
             self.confirm_reset_prefs = false;
             if yes && let Err(e) = self.reset_preferences() {
@@ -6702,7 +6676,9 @@ impl WaveApp {
 
     fn about_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_about;
-        egui::Window::new("About WavCraft")
+        Dialog::new("About WavCraft")
+            .window(ctx)
+            .resizable(true)
             .open(&mut open)
             .default_size(vec2(theme::metrics().about_dialog_width, theme::metrics().about_dialog_height))
             .show(ctx, |ui| {
@@ -6723,9 +6699,10 @@ impl WaveApp {
 
     fn shortcut_help_window(&mut self, ctx: &egui::Context) {
         let mut open = self.show_shortcuts;
-        egui::Window::new("Keyboard Shortcuts")
+        Dialog::new("Keyboard Shortcuts")
+            .window(ctx)
+            .resizable(true)
             .open(&mut open)
-            .collapsible(false)
             .default_size(vec2(theme::metrics().shortcuts_dialog_width, theme::metrics().shortcuts_dialog_height))
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| shortcut_help_content(ui, cfg!(target_os = "macos")));
@@ -7802,44 +7779,37 @@ impl WaveApp {
     fn raw_import_dialog(&mut self, ctx: &egui::Context) {
         let Some(d) = self.raw_import.as_mut() else { return };
         let mut choice = None;
-        egui::Window::new("Import Raw Data").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
-            ctx,
-            |ui| {
-                ui.label(d.path.display().to_string());
-                egui::Grid::new("raw_import").num_columns(2).show(ui, |ui| {
-                    ui.label("Sample rate (Hz):");
-                    ui.text_edit_singleline(&mut d.rate);
-                    ui.end_row();
-                    ui.label("Channels (1-32):");
-                    ui.text_edit_singleline(&mut d.channels);
-                    ui.end_row();
-                    ui.label("Sample format:");
-                    egui::ComboBox::from_id_salt("raw_enc").selected_text(RAW_CHOICES[d.encoding].0).show_ui(ui, |ui| {
-                        for (i, (name, _)) in RAW_CHOICES.iter().enumerate() {
-                            ui.selectable_value(&mut d.encoding, i, *name);
-                        }
-                    });
-                    ui.end_row();
-                    ui.label("Byte order:");
-                    ui.horizontal(|ui| {
-                        ui.radio_value(&mut d.big_endian, false, "Little-endian");
-                        ui.radio_value(&mut d.big_endian, true, "Big-endian");
-                    });
-                    ui.end_row();
-                    ui.label("Start offset (bytes):");
-                    ui.text_edit_singleline(&mut d.offset);
-                    ui.end_row();
+        let cancelled = Dialog::new("Import Raw Data").cancelable(ctx, |ui| {
+            ui.label(d.path.display().to_string());
+            egui::Grid::new("raw_import").num_columns(2).show(ui, |ui| {
+                ui.label("Sample rate (Hz):");
+                ui.text_edit_singleline(&mut d.rate);
+                ui.end_row();
+                ui.label("Channels (1-32):");
+                ui.text_edit_singleline(&mut d.channels);
+                ui.end_row();
+                ui.label("Sample format:");
+                egui::ComboBox::from_id_salt("raw_enc").selected_text(RAW_CHOICES[d.encoding].0).show_ui(ui, |ui| {
+                    for (i, (name, _)) in RAW_CHOICES.iter().enumerate() {
+                        ui.selectable_value(&mut d.encoding, i, *name);
+                    }
                 });
+                ui.end_row();
+                ui.label("Byte order:");
                 ui.horizontal(|ui| {
-                    if ui.button("OK").clicked() {
-                        choice = Some(true);
-                    }
-                    if ui.button("Cancel").clicked() {
-                        choice = Some(false);
-                    }
+                    ui.radio_value(&mut d.big_endian, false, "Little-endian");
+                    ui.radio_value(&mut d.big_endian, true, "Big-endian");
                 });
-            },
-        );
+                ui.end_row();
+                ui.label("Start offset (bytes):");
+                ui.text_edit_singleline(&mut d.offset);
+                ui.end_row();
+            });
+            choice = Buttons::ok_cancel().answer(ui).or(choice);
+        });
+        if cancelled {
+            choice = Some(false);
+        }
         match choice {
             Some(true) => match d.spec() {
                 Ok(spec) => {
@@ -7876,9 +7846,12 @@ impl WaveApp {
     fn mix_paste_dialog(&mut self, ctx: &egui::Context) {
         let Some(dialog) = self.mix_paste.as_mut() else { return };
         let mut choice = None;
-        egui::Window::new("Mix Paste").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        let cancelled = Dialog::new("Mix Paste").cancelable(ctx, |ui| {
             choice = dialog.ui(ui);
         });
+        if cancelled {
+            choice = Some(false);
+        }
         match choice {
             Some(true) => match dialog.request() {
                 Ok(req) => {
@@ -7897,8 +7870,8 @@ impl WaveApp {
     /// View › Edit Tempo…: the tempo and time signature Bars and Beats counts by, kept for this file.
     fn tempo_dialog(&mut self, ctx: &egui::Context) {
         let Some((bpm, meter)) = self.tempo_dialog.as_mut() else { return };
-        let mut choice = None;
-        egui::Window::new("Edit Tempo").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+        let (mut choice, mut in_meter) = (None, false);
+        let cancelled = Dialog::new("Edit Tempo").cancelable(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.label("Tempo (beats a minute):");
                 ui.text_edit_singleline(bpm);
@@ -7906,19 +7879,16 @@ impl WaveApp {
             ui.horizontal(|ui| {
                 ui.label("Time signature (e.g. 4/4):");
                 let r = ui.text_edit_singleline(meter);
+                in_meter = crate::dialog::has_keyboard(ui, r.id);
                 if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                     choice = Some(true);
                 }
             });
-            ui.horizontal(|ui| {
-                if ui.button("OK").clicked() {
-                    choice = Some(true);
-                }
-                if ui.button("Cancel").clicked() {
-                    choice = Some(false);
-                }
-            });
+            choice = Buttons::ok_cancel().enter(in_meter).answer(ui).or(choice);
         });
+        if cancelled {
+            choice = Some(false);
+        }
         match choice {
             Some(true) => {
                 let Some((bpm, meter)) = self.tempo_dialog.take() else { return };
@@ -7938,27 +7908,20 @@ impl WaveApp {
         let time_format = self.time_format;
         let Some(text) = self.insert_silence.as_mut() else { return };
         let mut choice = None;
-        egui::Window::new(tr("dialog.insert_silence")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
-            ctx,
-            |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(format!("Duration ({}):", time_format.menu()));
-                    let r = ui.text_edit_singleline(text);
-                    if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                        choice = Some(true);
-                    }
-                    r.request_focus();
-                });
-                ui.horizontal(|ui| {
-                    if ui.button(tr("button.ok")).clicked() {
-                        choice = Some(true);
-                    }
-                    if ui.button(tr("button.cancel")).clicked() {
-                        choice = Some(false);
-                    }
-                });
-            },
-        );
+        let cancelled = Dialog::new(tr("dialog.insert_silence")).cancelable(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!("Duration ({}):", time_format.menu()));
+                let r = ui.text_edit_singleline(text);
+                if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    choice = Some(true);
+                }
+                r.request_focus();
+            });
+            choice = Buttons::ok_cancel().enter(true).answer(ui).or(choice);
+        });
+        if cancelled {
+            choice = Some(false);
+        }
         match choice {
             Some(true) => {
                 let rate = self.editor.as_ref().map_or(0, |e| e.history.current().sample_rate());
@@ -7978,27 +7941,20 @@ impl WaveApp {
     fn custom_fps_dialog(&mut self, ctx: &egui::Context) {
         let Some(text) = self.custom_fps_dialog.as_mut() else { return };
         let mut choice = None;
-        egui::Window::new("Custom frame rate").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
-            ctx,
-            |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Frames per second (2 to 1000):");
-                    let r = ui.text_edit_singleline(text);
-                    if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                        choice = Some(true);
-                    }
-                    r.request_focus();
-                });
-                ui.horizontal(|ui| {
-                    if ui.button("OK").clicked() {
-                        choice = Some(true);
-                    }
-                    if ui.button("Cancel").clicked() {
-                        choice = Some(false);
-                    }
-                });
-            },
-        );
+        let cancelled = Dialog::new(tr("dialog.frame_rate")).cancelable(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Frames per second (2 to 1000):");
+                let r = ui.text_edit_singleline(text);
+                if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    choice = Some(true);
+                }
+                r.request_focus();
+            });
+            choice = Buttons::ok_cancel().enter(true).answer(ui).or(choice);
+        });
+        if cancelled {
+            choice = Some(false);
+        }
         match choice {
             Some(true) => {
                 let typed = self.custom_fps_dialog.take().unwrap_or_default();
@@ -8319,18 +8275,18 @@ impl WaveApp {
         let mut chosen = None;
         self.toolbar_rows(ui, |app, ui| {
             let shown = app.editor.is_some() && app.panels.is_shown("spectral");
-            for e in menus::toolbar() {
+            let mac = cfg!(target_os = "macos");
+            for e in menus::toolbar_buttons(app.face == settings::Face::Podcast) {
                 match e {
                     Entry::Sep => {
                         ui.separator();
                     }
-                    Entry::Item(item) if matches!(item.cmd, Cmd::Tool(_)) => {}
-                    // The Podcast face has no spectral display to toggle.
-                    Entry::Item(item) if app.face == settings::Face::Podcast && item.name == "view.spectral.toggle" => {}
                     Entry::Item(item) => {
                         let on = Self::toolbar_item_on(&item, app.player.is_playing(), app.settings.snap.enabled, shown);
                         let b = egui::Button::new(menus::glyph(&item)).selected(on);
-                        if ui.add_enabled(app.item_enabled(&item), b).on_hover_text(item.label).clicked() {
+                        // The hover text names the key too, as the menus do.
+                        let tip = item.command().map_or_else(|| item.label.to_string(), |c| app.keymap.tooltip(c, item.label, mac));
+                        if ui.add_enabled(app.item_enabled(&item), b).on_hover_text(tip).clicked() {
                             chosen = Some(item);
                         }
                     }
@@ -8889,7 +8845,7 @@ impl WaveApp {
                 }
                 ui.label(meta_labels::label(&rows, field));
                 if *field == "coding_history" {
-                    ui.add(egui::TextEdit::multiline(text).desired_rows(3).desired_width(f32::INFINITY));
+                    crate::dialog::keeps_enter(&ui.add(egui::TextEdit::multiline(text).desired_rows(3).desired_width(f32::INFINITY)));
                 } else {
                     ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
                 }
@@ -9461,20 +9417,13 @@ impl WaveApp {
             return;
         }
         let mut choice = None;
-        egui::Window::new(tr("dialog.clear_history")).collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
-            ctx,
-            |ui| {
-                ui.label(tr("dialog.clear_history.body"));
-                ui.horizontal(|ui| {
-                    if ui.button(tr("button.clear")).clicked() {
-                        choice = Some(true);
-                    }
-                    if ui.button(tr("button.cancel")).clicked() {
-                        choice = Some(false);
-                    }
-                });
-            },
-        );
+        let cancelled = Dialog::new(tr("dialog.clear_history")).cancelable(ctx, |ui| {
+            ui.label(tr("dialog.clear_history.body"));
+            choice = Buttons::default().confirm(tr("button.clear")).cancel(tr("button.cancel")).answer(ui);
+        });
+        if cancelled {
+            choice = Some(false);
+        }
         match choice {
             Some(true) => {
                 let idle = self.running.is_none();
@@ -10301,103 +10250,101 @@ impl WaveApp {
         let mut save_preset = false;
         let mut delete = None;
         let mut load = None;
-        egui::Window::new("Save As / Export")
-            .collapsible(false)
-            .resizable(false)
-            .open(&mut open)
-            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Format:");
-                    for f in [SaveFormat::Wav, SaveFormat::Aiff, SaveFormat::Flac, SaveFormat::Mp3] {
-                        ui.radio_value(&mut choice.format, f, f.name());
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Sample type:");
-                    for ty in [SampleType::Int16, SampleType::Int24, SampleType::Int32, SampleType::Float32] {
-                        ui.add_enabled_ui(choice.format != SaveFormat::Mp3 && choice.format.accepts(ty), |ui| {
-                            ui.radio_value(&mut choice.ty, ty, ty.describe())
-                        });
-                    }
-                });
-                ui.add_enabled_ui(
-                    choice.format != SaveFormat::Mp3 && matches!(choice.ty, SampleType::Int16 | SampleType::Int24 | SampleType::Int32),
-                    |ui| {
-                        ui.horizontal(|ui| {
-                            ui.checkbox(&mut dithering, "Dithering");
-                            ui.add_enabled_ui(dithering, |ui| {
-                                ui.label("Dither Type:");
-                                egui::ComboBox::from_id_salt("export-dither-type").selected_text(dither_type.name()).show_ui(ui, |ui| {
-                                    for d in [DitherType::Triangular, DitherType::Rectangular] {
-                                        ui.selectable_value(&mut dither_type, d, d.name());
-                                    }
-                                });
-                            });
-                            ui.label("Noise shaping:");
-                            egui::ComboBox::from_id_salt("export-shaping").selected_text(shaping.name()).show_ui(ui, |ui| {
-                                for sh in Shaping::ALL {
-                                    ui.selectable_value(&mut shaping, sh, sh.name());
+        let cancelled = Dialog::new("Save As / Export").cancelable(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Format:");
+                for f in [SaveFormat::Wav, SaveFormat::Aiff, SaveFormat::Flac, SaveFormat::Mp3] {
+                    ui.radio_value(&mut choice.format, f, f.name());
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("Sample type:");
+                for ty in [SampleType::Int16, SampleType::Int24, SampleType::Int32, SampleType::Float32] {
+                    ui.add_enabled_ui(choice.format != SaveFormat::Mp3 && choice.format.accepts(ty), |ui| {
+                        ui.radio_value(&mut choice.ty, ty, ty.describe())
+                    });
+                }
+            });
+            ui.add_enabled_ui(
+                choice.format != SaveFormat::Mp3 && matches!(choice.ty, SampleType::Int16 | SampleType::Int24 | SampleType::Int32),
+                |ui| {
+                    ui.horizontal(|ui| {
+                        ui.checkbox(&mut dithering, "Dithering");
+                        ui.add_enabled_ui(dithering, |ui| {
+                            ui.label("Dither Type:");
+                            egui::ComboBox::from_id_salt("export-dither-type").selected_text(dither_type.name()).show_ui(ui, |ui| {
+                                for d in [DitherType::Triangular, DitherType::Rectangular] {
+                                    ui.selectable_value(&mut dither_type, d, d.name());
                                 }
                             });
                         });
-                    },
-                );
-                ui.weak("Used when the saved depth is lower than the file's depth. Dither is off unless you choose it.");
-                if choice.format == SaveFormat::Aiff {
-                    ui.horizontal(|ui| {
-                        ui.label("AIFF:");
-                        for k in AiffKind::ALL {
-                            ui.radio_value(&mut choice.aiff, k, k.describe());
-                        }
-                    });
-                    if choice.ty == SampleType::Float32 {
-                        ui.weak("32-bit float is always AIFF-C fl32, big-endian.");
-                    }
-                }
-                if choice.format == SaveFormat::Mp3 {
-                    ui.horizontal(|ui| {
-                        ui.label("Bit rate:");
-                        egui::ComboBox::from_id_salt("export-mp3-bitrate").selected_text(format!("{mp3_bitrate} kbps")).show_ui(ui, |ui| {
-                            for b in MP3_BITRATES {
-                                ui.selectable_value(&mut mp3_bitrate, b, format!("{b} kbps"));
+                        ui.label("Noise shaping:");
+                        egui::ComboBox::from_id_salt("export-shaping").selected_text(shaping.name()).show_ui(ui, |ui| {
+                            for sh in Shaping::ALL {
+                                ui.selectable_value(&mut shaping, sh, sh.name());
                             }
                         });
-                        ui.add_enabled(!mono_file, egui::Checkbox::new(&mut mp3_mono, "Mono"));
                     });
-                }
-                match &est {
-                    Some(Ok(e)) => ui.label(format_size_label(e, self.export_choice.format)),
-                    Some(Err(why)) => ui.colored_label(theme::pal().alert, why),
-                    None => ui.label(""),
-                };
-                ui.separator();
+                },
+            );
+            ui.weak("Used when the saved depth is lower than the file's depth. Dither is off unless you choose it.");
+            if choice.format == SaveFormat::Aiff {
                 ui.horizontal(|ui| {
-                    ui.label("Preset:");
-                    egui::ComboBox::from_id_salt("export_preset").selected_text("Choose…").show_ui(ui, |ui| {
-                        for p in &self.export_presets.presets {
-                            if ui.selectable_label(false, &p.name).clicked() {
-                                load = Some(p.name.clone());
-                            }
-                        }
-                    });
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.export_preset_name)
-                            .hint_text("name")
-                            .desired_width(theme::metrics().text_field_standard_width),
-                    );
-                    if ui.button("Save preset").clicked() {
-                        save_preset = true;
-                    }
-                    if ui.button("Delete").clicked() {
-                        delete = Some(self.export_preset_name.clone());
+                    ui.label("AIFF:");
+                    for k in AiffKind::ALL {
+                        ui.radio_value(&mut choice.aiff, k, k.describe());
                     }
                 });
-                ui.separator();
-                if ui.button("Save As…").clicked() {
-                    go = true;
+                if choice.ty == SampleType::Float32 {
+                    ui.weak("32-bit float is always AIFF-C fl32, big-endian.");
+                }
+            }
+            if choice.format == SaveFormat::Mp3 {
+                ui.horizontal(|ui| {
+                    ui.label("Bit rate:");
+                    egui::ComboBox::from_id_salt("export-mp3-bitrate").selected_text(format!("{mp3_bitrate} kbps")).show_ui(ui, |ui| {
+                        for b in MP3_BITRATES {
+                            ui.selectable_value(&mut mp3_bitrate, b, format!("{b} kbps"));
+                        }
+                    });
+                    ui.add_enabled(!mono_file, egui::Checkbox::new(&mut mp3_mono, "Mono"));
+                });
+            }
+            match &est {
+                Some(Ok(e)) => ui.label(format_size_label(e, self.export_choice.format)),
+                Some(Err(why)) => ui.colored_label(theme::pal().alert, why),
+                None => ui.label(""),
+            };
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label("Preset:");
+                egui::ComboBox::from_id_salt("export_preset").selected_text("Choose…").show_ui(ui, |ui| {
+                    for p in &self.export_presets.presets {
+                        if ui.selectable_label(false, &p.name).clicked() {
+                            load = Some(p.name.clone());
+                        }
+                    }
+                });
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.export_preset_name)
+                        .hint_text("name")
+                        .desired_width(theme::metrics().text_field_standard_width),
+                );
+                if ui.button("Save preset").clicked() {
+                    save_preset = true;
+                }
+                if ui.button("Delete").clicked() {
+                    delete = Some(self.export_preset_name.clone());
                 }
             });
+            ui.separator();
+            match Buttons::default().confirm(tr("button.save_as")).cancel(tr("button.cancel")).show(ui) {
+                Some(Press::Confirm) => go = true,
+                Some(_) => open = false,
+                None => {}
+            }
+        });
+        open &= !cancelled;
         self.export_choice = choice.fitted();
         self.export_dithering = dithering;
         self.mp3_bitrate = mp3_bitrate;
@@ -10531,20 +10478,13 @@ impl WaveApp {
             return;
         }
         let mut choice = None;
-        egui::Window::new("Download Speech Model").collapsible(false).resizable(false).anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(
-            ctx,
-            |ui| {
-                ui.label("Transcription needs the Whisper base speech model (~140 MB), downloaded once from Hugging Face.");
-                ui.horizontal(|ui| {
-                    if ui.button("Download and Transcribe").clicked() {
-                        choice = Some(true);
-                    }
-                    if ui.button(tr("button.cancel")).clicked() {
-                        choice = Some(false);
-                    }
-                });
-            },
-        );
+        let cancelled = Dialog::new("Download Speech Model").cancelable(ctx, |ui| {
+            ui.label("Transcription needs the Whisper base speech model (~140 MB), downloaded once from Hugging Face.");
+            choice = Buttons::default().confirm(tr("button.download_transcribe")).cancel(tr("button.cancel")).answer(ui);
+        });
+        if cancelled {
+            choice = Some(false);
+        }
         match choice {
             Some(true) => {
                 self.transcript_confirm = Some(false);
@@ -13165,7 +13105,7 @@ impl WaveApp {
         }
         // Edit › Preferences: a submenu of the pages, as in Audition; each opens the dialog there.
         let mut chosen = None;
-        ui.menu_button(menus::bar::PREFERENCES.label().trim_end_matches('…'), |ui| {
+        menu_scroll::submenu(ui, menus::bar::PREFERENCES.label().trim_end_matches('…'), |ui| {
             for (i, p) in offered::pref_pages(&PrefPage::MENU, v1::RELEASE).into_iter().enumerate() {
                 let mut item = egui::Button::new(format!("{}…", p.title()));
                 if p == PrefPage::General {
@@ -13407,7 +13347,7 @@ impl WaveApp {
             if members.is_empty() && !extra {
                 continue;
             }
-            ui.menu_button(*group, |ui| match *group {
+            menu_scroll::submenu(ui, *group, |ui| match *group {
                 "Noise Reduction / Restoration" => {
                     let keys = keymap.menu_text(Command::Action(ActionId::CaptureNoisePrint), mac);
                     if ui.add_enabled(can(ActionId::CaptureNoisePrint), egui::Button::new("Capture Noise Print").shortcut_text(keys)).clicked() {
@@ -13621,9 +13561,13 @@ impl WaveApp {
 
     fn menu(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
-            ui.menu_button(menus::bar::FILE.label(), |ui| {
-                let open = format!("{}  {}", menus::bar::OPEN.label(), self.keymap.menu_text(Command::Open, cfg!(target_os = "macos")));
-                if ui.button(open).clicked() {
+            crate::menu_keys::start_bar(ui.ctx());
+            crate::menu_keys::bar_menu(ui, menus::bar::FILE.label(), |ui| {
+                let mac = cfg!(target_os = "macos");
+                let has_doc = self.editor.is_some() && self.saving.is_none();
+                let busy = self.saving.is_some() || self.making.is_some() || self.save_all.is_some();
+                let open = egui::Button::new(menus::bar::OPEN.label()).shortcut_text(self.keymap.menu_text(Command::Open, mac));
+                if ui.add(open).clicked() {
                     self.pick_file(ui.ctx());
                 }
                 ui.menu_button(menus::bar::OPEN_RECENT.label(), |ui| self.recent_menu(ui));
@@ -13648,8 +13592,22 @@ impl WaveApp {
                         ui.close();
                     }
                 });
-                let mac = cfg!(target_os = "macos");
-                let has_doc = self.editor.is_some() && self.saving.is_none();
+                ui.separator();
+                if ui
+                    .add_enabled(has_doc, egui::Button::new(menus::bar::CLOSE.label()).shortcut_text(self.keymap.menu_text(Command::Close, mac)))
+                    .clicked()
+                {
+                    ui.close();
+                    if let Err(e) = self.close_doc() {
+                        self.error = Some(e);
+                    }
+                }
+                if ui.add_enabled(self.editor.is_some() && !busy, egui::Button::new(menus::bar::CLOSE_ALL.label())).clicked()
+                    && let Err(e) = self.close_all_docs(true)
+                {
+                    self.error = Some(e);
+                }
+                ui.separator();
                 let (save, save_as) = (self.keymap.menu_text(Command::Save, mac), self.keymap.menu_text(Command::SaveAs, mac));
                 if ui.add_enabled(has_doc, egui::Button::new(menus::bar::SAVE.label()).shortcut_text(save)).clicked()
                     && let Err(e) = self.save(ui.ctx(), false, None, false)
@@ -13660,14 +13618,16 @@ impl WaveApp {
                     self.open_export_dialog();
                     ui.close();
                 }
-                if ui
-                    .add_enabled(has_doc, egui::Button::new(menus::bar::CLOSE.label()).shortcut_text(self.keymap.menu_text(Command::Close, mac)))
-                    .clicked()
+                let has_sel = has_doc && self.selection.start() < self.selection.end();
+                if ui.add_enabled(has_sel, egui::Button::new(menus::bar::SAVE_SELECTION.label())).clicked()
+                    && let Err(e) = self.save_copy(ui.ctx(), true, None)
                 {
-                    ui.close();
-                    if let Err(e) = self.close_doc() {
-                        self.error = Some(e);
-                    }
+                    self.error = Some(e);
+                }
+                if ui.add_enabled(self.editor.is_some() && !busy, egui::Button::new(menus::bar::SAVE_ALL.label())).clicked()
+                    && let Err(e) = self.save_all_docs(true)
+                {
+                    self.error = Some(e);
                 }
                 ui.menu_button(menus::bar::SAMPLE_TYPE.label(), |ui| {
                     ui.menu_radio_value(&mut self.save_type, None, menus::bar::KEEP_SAMPLE_TYPE.label());
@@ -13684,12 +13644,7 @@ impl WaveApp {
                 {
                     self.set_include_meta(meta);
                 }
-                let has_sel = has_doc && self.selection.start() < self.selection.end();
-                if ui.add_enabled(has_sel, egui::Button::new(menus::bar::SAVE_SELECTION.label())).clicked()
-                    && let Err(e) = self.save_copy(ui.ctx(), true, None)
-                {
-                    self.error = Some(e);
-                }
+                ui.separator();
                 ui.menu_button(menus::bar::IMPORT.label(), |ui| {
                     if ui.button(menus::bar::IMPORT_FILE.label()).on_hover_text("Add files to the Files panel without opening them").clicked() {
                         self.pick_import();
@@ -13714,6 +13669,7 @@ impl WaveApp {
                     }
                 });
                 if menus::bar::NEW_SESSION.offered_in(v1::RELEASE) {
+                    ui.separator();
                     let has_session = self.mtv.mt.is_some();
                     if ui.add_enabled(has_session, egui::Button::new(menus::bar::SAVE_SESSION.label())).clicked() {
                         self.mtv.save_session_dialog(false);
@@ -13730,22 +13686,11 @@ impl WaveApp {
                         ui.close();
                     }
                 }
-                let busy = self.saving.is_some() || self.making.is_some() || self.save_all.is_some();
-                if ui.add_enabled(self.editor.is_some() && !busy, egui::Button::new(menus::bar::SAVE_ALL.label())).clicked()
-                    && let Err(e) = self.save_all_docs(true)
-                {
-                    self.error = Some(e);
-                }
-                if ui.add_enabled(self.editor.is_some() && !busy, egui::Button::new(menus::bar::CLOSE_ALL.label())).clicked()
-                    && let Err(e) = self.close_all_docs(true)
-                {
-                    self.error = Some(e);
-                }
+                ui.separator();
                 if ui.add_enabled(self.editor.is_some() && !busy, egui::Button::new(menus::bar::RUN_SCRIPT.label())).clicked() {
                     ui.close();
                     self.pick_run_script(ui.ctx());
                 }
-                ui.separator();
                 if menus::bar::BATCH.offered_in(v1::RELEASE) && ui.button(menus::bar::BATCH.label()).clicked() {
                     self.batch.open = true;
                 }
@@ -13785,9 +13730,9 @@ impl WaveApp {
                     ui.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             });
-            ui.menu_button(menus::bar::EDIT.label(), |ui| menu_scroll::scrolling(ui, |ui| self.edit_menu(ui)));
+            crate::menu_keys::bar_menu(ui, menus::bar::EDIT.label(), |ui| self.edit_menu(ui));
             if menus::bar::MULTITRACK.offered_in(v1::RELEASE) {
-                ui.menu_button(menus::bar::MULTITRACK.label(), |ui| {
+                crate::menu_keys::bar_menu(ui, menus::bar::MULTITRACK.label(), |ui| {
                     let has = self.mtv.mt.as_ref().is_some_and(|m| m.clip_count() > 0);
                     let norm = self.mtv.mix_normalize.then_some(-1.0);
                     ui.menu_checkbox(&mut self.mtv.mix_normalize, menus::bar::NORMALIZE_MIXDOWN.label());
@@ -13812,7 +13757,7 @@ impl WaveApp {
             }
             if v1::offered(Feature::Multitrack) && self.mtv.show {
                 let has_sel = self.mtv.has_selected_clips();
-                ui.menu_button("Clip", |ui| {
+                crate::menu_keys::bar_menu(ui, "Clip", |ui| {
                     if ui.add_enabled(has_sel, egui::Button::new("Nudge Left").shortcut_text("Alt+Left")).clicked() {
                         self.mtv.nudge_selected(false);
                         ui.close();
@@ -13824,146 +13769,146 @@ impl WaveApp {
                 });
             }
             // Audition's order: File, Edit, Multitrack, Clip, Effects, Favorites, View, Window, Help.
-            ui.menu_button(menus::bar::EFFECTS.label(), |ui| self.effects_menu(ui));
-            ui.menu_button(menus::bar::FAVORITES.label(), |ui| self.favorites_menu(ui));
-            ui.menu_button(menus::bar::VIEW.label(), |ui| {
-                menu_scroll::scrolling(ui, |ui| {
-                    // The interface's face (M1.4): Studio or Podcast, a radio choice like the toolbar's switch.
-                    let mut face_choice = None;
-                    for (face, label) in faces::FACE_SWITCH {
-                        if ui.menu_radio(self.face == face, label).clicked() {
-                            face_choice = Some(face);
+            crate::menu_keys::bar_menu(ui, menus::bar::EFFECTS.label(), |ui| self.effects_menu(ui));
+            crate::menu_keys::bar_menu(ui, menus::bar::FAVORITES.label(), |ui| self.favorites_menu(ui));
+            crate::menu_keys::bar_menu(ui, menus::bar::VIEW.label(), |ui| {
+                // The interface's face (M1.4): Studio or Podcast, a radio choice like the toolbar's switch.
+                let mut face_choice = None;
+                for (face, label) in faces::FACE_SWITCH {
+                    if ui.menu_radio(self.face == face, label).clicked() {
+                        face_choice = Some(face);
+                    }
+                }
+                if let Some(face) = face_choice {
+                    let r = self.set_face(face);
+                    self.report(r);
+                }
+                ui.separator();
+                // With no other editor to choose, the lone radio is left out.
+                let choice = offered::editor_choice(v1::RELEASE);
+                let mut switched = choice && ui.menu_radio_value(&mut self.mtv.show, false, menus::bar::WAVEFORM_EDITOR.label()).clicked();
+                if menus::bar::MULTITRACK_EDITOR.offered_in(v1::RELEASE) {
+                    switched |= ui.menu_radio_value(&mut self.mtv.show, true, menus::bar::MULTITRACK_EDITOR.label()).clicked();
+                }
+                if switched {
+                    self.cdv.show = false;
+                }
+                if menus::bar::CD_LAYOUT.offered_in(v1::RELEASE) {
+                    ui.menu_radio_value(&mut self.cdv.show, true, menus::bar::CD_LAYOUT.label());
+                }
+                if self.clip_edit.is_some() && ui.button(menus::bar::RETURN_TO_SESSION.label()).clicked() {
+                    let r = self.return_to_session(ui.ctx()).map(|_| ());
+                    self.report(r);
+                }
+                // Up here, so that the way back from the HUD's Hide is in sight in a small window.
+                let mut hud = self.settings.show_hud;
+                if ui.menu_checkbox(&mut hud, menus::bar::SHOW_HUD.label()).changed() {
+                    self.set_show_hud(hud);
+                }
+                ui.separator();
+                self.frequency_scale_menu(ui);
+                self.spectral_menu(ui);
+                ui.separator();
+                ui.menu_button(menus::bar::PLAYBACK_RESAMPLING.label(), |ui| {
+                    for q in [Quality::High, Quality::Fast] {
+                        let label = if q == Quality::High { menus::bar::HIGH_QUALITY.label() } else { menus::bar::FAST.label() };
+                        if ui
+                            .menu_radio(self.settings.playback_quality == q, label)
+                            .on_hover_text("Used when the file's sample rate differs from the output device's")
+                            .clicked()
+                        {
+                            let r = self.pref_set("playback_quality", q.as_str());
+                            self.report(r);
                         }
                     }
-                    if let Some(face) = face_choice {
-                        let r = self.set_face(face);
-                        self.report(r);
+                });
+                ui.separator();
+                let mut chosen = self.view_command_rows(ui);
+                // Zoom to Time (f69): recall a slot, or store the view's time in one.
+                let (open, mut set_slot) = (self.doc.is_some(), None);
+                ui.menu_button(menus::bar::ZOOM_TO_TIME.label(), |ui| {
+                    for (slot, id) in actions::ZOOM_PRESET_ACTIONS.into_iter().enumerate() {
+                        let secs = self.settings.zoom_presets.0[slot];
+                        if ui.add_enabled(open, egui::Button::new(format!("Slot {}: {}", slot + 1, slot_text(secs)))).clicked() {
+                            chosen = Some(id);
+                        }
                     }
                     ui.separator();
-                    let mut switched = ui.menu_radio_value(&mut self.mtv.show, false, menus::bar::WAVEFORM_EDITOR.label()).clicked();
-                    if menus::bar::MULTITRACK_EDITOR.offered_in(v1::RELEASE) {
-                        switched |= ui.menu_radio_value(&mut self.mtv.show, true, menus::bar::MULTITRACK_EDITOR.label()).clicked();
+                    for slot in 0..wavcraft_core::view::ZOOM_SLOTS {
+                        if ui.add_enabled(open, egui::Button::new(format!("Set Slot {} from View", slot + 1))).clicked() {
+                            set_slot = Some(slot);
+                        }
                     }
-                    if switched {
-                        self.cdv.show = false;
-                    }
-                    if menus::bar::CD_LAYOUT.offered_in(v1::RELEASE) {
-                        ui.menu_radio_value(&mut self.cdv.show, true, menus::bar::CD_LAYOUT.label());
-                    }
-                    if self.clip_edit.is_some() && ui.button(menus::bar::RETURN_TO_SESSION.label()).clicked() {
-                        let r = self.return_to_session(ui.ctx()).map(|_| ());
-                        self.report(r);
-                    }
-                    // Up here, so that the way back from the HUD's Hide is in sight in a small window.
-                    let mut hud = self.settings.show_hud;
-                    if ui.menu_checkbox(&mut hud, menus::bar::SHOW_HUD.label()).changed() {
-                        self.set_show_hud(hud);
-                    }
-                    ui.separator();
-                    self.frequency_scale_menu(ui);
-                    self.spectral_menu(ui);
-                    ui.separator();
-                    ui.menu_button(menus::bar::PLAYBACK_RESAMPLING.label(), |ui| {
-                        for q in [Quality::High, Quality::Fast] {
-                            let label = if q == Quality::High { menus::bar::HIGH_QUALITY.label() } else { menus::bar::FAST.label() };
-                            if ui
-                                .menu_radio(self.settings.playback_quality == q, label)
-                                .on_hover_text("Used when the file's sample rate differs from the output device's")
-                                .clicked()
-                            {
-                                let r = self.pref_set("playback_quality", q.as_str());
-                                self.report(r);
+                });
+                if let Some(slot) = set_slot {
+                    let _ = self.set_zoom_slot(slot);
+                }
+                if let Some(id) = chosen {
+                    let _ = self.run_action(id, ui.ctx());
+                }
+                // Snapping (f09, f49): one switch per target, shared with the ruler's menu.
+                let mut snap_chosen = None;
+                ui.menu_button(menus::bar::SNAPPING.label(), |ui| snap_chosen = snap_items(ui, &self.settings.snap, &self.keymap));
+                if let Some(id) = snap_chosen {
+                    self.toggle_snap_menu(id);
+                }
+                ui.separator();
+                let mut picked = None;
+                let mut open_custom = false;
+                ui.menu_button(menus::bar::TIME_DISPLAY.label(), |ui| {
+                    for f in TimeFormat::ALL {
+                        let shown = if matches!(f, TimeFormat::Custom(_)) { TimeFormat::Custom(self.settings.custom_fps) } else { f };
+                        if ui.menu_radio(self.time_format.name() == f.name(), shown.menu_with_rate()).clicked() {
+                            if matches!(f, TimeFormat::Custom(_)) {
+                                open_custom = true;
+                            } else {
+                                picked = Some(f);
                             }
+                            ui.close();
                         }
-                    });
-                    ui.separator();
-                    let mut chosen = self.view_command_rows(ui);
-                    // Zoom to Time (f69): recall a slot, or store the view's time in one.
-                    let (open, mut set_slot) = (self.doc.is_some(), None);
-                    ui.menu_button(menus::bar::ZOOM_TO_TIME.label(), |ui| {
-                        for (slot, id) in actions::ZOOM_PRESET_ACTIONS.into_iter().enumerate() {
-                            let secs = self.settings.zoom_presets.0[slot];
-                            if ui.add_enabled(open, egui::Button::new(format!("Slot {}: {}", slot + 1, slot_text(secs)))).clicked() {
-                                chosen = Some(id);
-                            }
-                        }
-                        ui.separator();
-                        for slot in 0..wavcraft_core::view::ZOOM_SLOTS {
-                            if ui.add_enabled(open, egui::Button::new(format!("Set Slot {} from View", slot + 1))).clicked() {
-                                set_slot = Some(slot);
-                            }
-                        }
-                    });
-                    if let Some(slot) = set_slot {
-                        let _ = self.set_zoom_slot(slot);
                     }
-                    if let Some(id) = chosen {
-                        let _ = self.run_action(id, ui.ctx());
+                });
+                if let Some(f) = picked {
+                    self.set_time_format(f);
+                }
+                if open_custom {
+                    let _ = self.run_action(ActionId::TimeCustom, ui.ctx());
+                }
+                ui.menu_checkbox(&mut self.show_metadata, menus::bar::METADATA_PANEL.label());
+                ui.separator();
+                for (id, label) in [
+                    (ActionId::ViewSyncSelection, menus::bar::SYNC_SELECTION.label()),
+                    (ActionId::ViewSyncZoom, menus::bar::SYNC_ZOOM.label()),
+                    (ActionId::ViewSyncPlayhead, menus::bar::SYNC_PLAYHEAD.label()),
+                ] {
+                    let s = self.settings.sync;
+                    let mut on = match id {
+                        ActionId::ViewSyncSelection => s.selection,
+                        ActionId::ViewSyncZoom => s.zoom,
+                        _ => s.playhead,
+                    };
+                    if ui.menu_checkbox(&mut on, label).changed() {
+                        self.toggle_sync(id);
                     }
-                    // Snapping (f09, f49): one switch per target, shared with the ruler's menu.
-                    let mut snap_chosen = None;
-                    ui.menu_button(menus::bar::SNAPPING.label(), |ui| snap_chosen = snap_items(ui, &self.settings.snap, &self.keymap));
-                    if let Some(id) = snap_chosen {
-                        self.toggle_snap_menu(id);
-                    }
-                    ui.separator();
-                    let mut picked = None;
-                    let mut open_custom = false;
-                    ui.menu_button(menus::bar::TIME_DISPLAY.label(), |ui| {
-                        for f in TimeFormat::ALL {
-                            let shown = if matches!(f, TimeFormat::Custom(_)) { TimeFormat::Custom(self.settings.custom_fps) } else { f };
-                            if ui.menu_radio(self.time_format.name() == f.name(), shown.menu_with_rate()).clicked() {
-                                if matches!(f, TimeFormat::Custom(_)) {
-                                    open_custom = true;
-                                } else {
-                                    picked = Some(f);
-                                }
+                }
+                ui.separator();
+                let mut chosen_language = None;
+                let languages = offered::languages(v1::RELEASE);
+                if languages.len() > 1 {
+                    ui.menu_button(menus::bar::LANGUAGE.label(), |ui| {
+                        for code in languages {
+                            if ui.selectable_label(i18n::language() == code, tr(&format!("language.{code}"))).clicked() {
+                                chosen_language = Some(code);
                                 ui.close();
                             }
                         }
                     });
-                    if let Some(f) = picked {
-                        self.set_time_format(f);
-                    }
-                    if open_custom {
-                        let _ = self.run_action(ActionId::TimeCustom, ui.ctx());
-                    }
-                    ui.menu_checkbox(&mut self.show_metadata, menus::bar::METADATA_PANEL.label());
-                    ui.separator();
-                    for (id, label) in [
-                        (ActionId::ViewSyncSelection, menus::bar::SYNC_SELECTION.label()),
-                        (ActionId::ViewSyncZoom, menus::bar::SYNC_ZOOM.label()),
-                        (ActionId::ViewSyncPlayhead, menus::bar::SYNC_PLAYHEAD.label()),
-                    ] {
-                        let s = self.settings.sync;
-                        let mut on = match id {
-                            ActionId::ViewSyncSelection => s.selection,
-                            ActionId::ViewSyncZoom => s.zoom,
-                            _ => s.playhead,
-                        };
-                        if ui.menu_checkbox(&mut on, label).changed() {
-                            self.toggle_sync(id);
-                        }
-                    }
-                    ui.separator();
-                    let mut chosen_language = None;
-                    let languages = offered::languages(v1::RELEASE);
-                    if languages.len() > 1 {
-                        ui.menu_button(menus::bar::LANGUAGE.label(), |ui| {
-                            for code in languages {
-                                if ui.selectable_label(i18n::language() == code, tr(&format!("language.{code}"))).clicked() {
-                                    chosen_language = Some(code);
-                                    ui.close();
-                                }
-                            }
-                        });
-                    }
-                    if let Some(code) = chosen_language {
-                        self.set_language(code);
-                    }
-                })
+                }
+                if let Some(code) = chosen_language {
+                    self.set_language(code);
+                }
             });
-            ui.menu_button(menus::bar::WINDOW.label(), |ui| {
+            crate::menu_keys::bar_menu(ui, menus::bar::WINDOW.label(), |ui| {
                 let offered: Vec<&panels::PanelInfo> = panels::REGISTRY.iter().filter(|p| self.panels.offers(p.id)).collect();
                 for p in offered {
                     let mut shown = self.panels.is_shown(p.id);
@@ -14001,7 +13946,7 @@ impl WaveApp {
                 ui.menu_checkbox(&mut self.meters.show_stats, menus::bar::AMPLITUDE_STATS.label());
                 ui.add_enabled_ui(self.editor.is_some(), |ui| ui.menu_checkbox(&mut self.stats.show, menus::bar::SAMPLE_STATS.label()));
                 ui.separator();
-                ui.menu_button(menus::bar::WORKSPACE.label(), |ui| self.workspace_menu(ui));
+                menu_scroll::submenu(ui, menus::bar::WORKSPACE.label(), |ui| self.workspace_menu(ui));
                 if ui.button(menus::bar::RESET_PANELS.label()).clicked() {
                     self.layout = Layout::default();
                     self.save_panels();
@@ -14009,7 +13954,7 @@ impl WaveApp {
                 }
             });
             if menus::bar::VIDEO.offered_in(v1::RELEASE) {
-                ui.menu_button(menus::bar::VIDEO.label(), |ui| {
+                crate::menu_keys::bar_menu(ui, menus::bar::VIDEO.label(), |ui| {
                     if ui.add_enabled(self.editor.is_some(), egui::Button::new(menus::bar::ATTACH_VIDEO.label())).clicked() {
                         self.pick_video(ui.ctx());
                     }
@@ -14019,7 +13964,7 @@ impl WaveApp {
                     ui.menu_checkbox(&mut self.show_video, menus::bar::VIDEO_PANEL.label());
                 });
             }
-            ui.menu_button(menus::bar::HELP.label(), |ui| {
+            crate::menu_keys::bar_menu(ui, menus::bar::HELP.label(), |ui| {
                 if ui.button(menus::bar::KEYBOARD_SHORTCUTS.label()).clicked() {
                     self.show_shortcuts = true;
                     ui.close();
@@ -14039,6 +13984,25 @@ impl WaveApp {
                 let playable = self.doc.is_some() || self.mtv.show || self.player.is_playing();
                 if ui.add_enabled(playable && !self.rec.is_active(), egui::Button::new(label)).on_hover_text("Space").clicked() {
                     self.toggle_play();
+                }
+                if self.rec.is_active() {
+                    if ui.button(menus::bar::STOP_RECORDING.label()).clicked() {
+                        self.finish_recording(true, ui.ctx());
+                    }
+                    let label = if self.rec.is_paused() { menus::bar::RESUME_RECORDING.label() } else { menus::bar::PAUSE_RECORDING.label() };
+                    if ui.button(label).on_hover_text("Space").clicked() {
+                        self.rec.set_paused(!self.rec.is_paused());
+                    }
+                } else if self.rec.is_armed() {
+                    if ui.button(menus::bar::CANCEL_TIMED_RECORDING.label()).clicked() {
+                        self.rec.disarm();
+                    }
+                } else if ui
+                    .add_enabled(self.opening.is_none() && self.saving.is_none(), egui::Button::new(menus::bar::RECORD.label()))
+                    .on_hover_text("New Recording (Shift+Space records at once with the last settings)")
+                    .clicked()
+                {
+                    self.rec.dialog = Some(self.rec.start_format(self.rec.device_channels()));
                 }
                 let mut m = self.player.metronome();
                 let mut changed = ui
@@ -14060,25 +14024,6 @@ impl WaveApp {
                 }
                 if changed {
                     self.set_metronome(m);
-                }
-                if self.rec.is_active() {
-                    if ui.button(menus::bar::STOP_RECORDING.label()).clicked() {
-                        self.finish_recording(true, ui.ctx());
-                    }
-                    let label = if self.rec.is_paused() { menus::bar::RESUME_RECORDING.label() } else { menus::bar::PAUSE_RECORDING.label() };
-                    if ui.button(label).on_hover_text("Space").clicked() {
-                        self.rec.set_paused(!self.rec.is_paused());
-                    }
-                } else if self.rec.is_armed() {
-                    if ui.button(menus::bar::CANCEL_TIMED_RECORDING.label()).clicked() {
-                        self.rec.disarm();
-                    }
-                } else if ui
-                    .add_enabled(self.opening.is_none() && self.saving.is_none(), egui::Button::new(menus::bar::RECORD.label()))
-                    .on_hover_text("New Recording (Shift+Space records at once with the last settings)")
-                    .clicked()
-                {
-                    self.rec.dialog = Some(self.rec.start_format(self.rec.device_channels()));
                 }
             }
         });
@@ -14106,7 +14051,7 @@ impl WaveApp {
         let menu = ui.interact(bar, ui.id().with("status-menu"), Sense::click());
         let mut changed = false;
         menu.context_menu(|ui| {
-            ui.label("Show in the status bar");
+            ui.label(tr("menu.status_heading"));
             for field in StatusField::ALL {
                 let mut shown = self.settings.status_fields.is_shown(field);
                 if ui.menu_checkbox(&mut shown, field.label()).changed() {
@@ -14674,7 +14619,7 @@ impl WaveApp {
                     let _ = self.run_action(id, ui.ctx());
                 }
                 resp.context_menu(|ui| {
-                    if ui.button("Set from current view").clicked() {
+                    if ui.button(tr("menu.zoom_slot_from_view")).clicked() {
                         let _ = self.set_zoom_slot(slot);
                         ui.close();
                     }
@@ -16052,9 +15997,14 @@ impl eframe::App for WaveApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        begin_escape(&ctx, self.shortcut_dialog.as_ref().is_some_and(|d| d.capturing()));
         self.check_run.poll();
         self.expire_refusal();
         self.apply_look(&ctx);
+        // A delete question answers Escape first.
+        self.delete_escape(&ctx);
+        // Before anything reads the keys: an open menu takes its own.
+        crate::menu_keys::before_draw(&ctx);
         if self.rec.is_active() {
             // Closing the window ends the take cleanly; a kill is covered by the header.
             if ctx.input(|i| i.viewport().close_requested()) && !self.quit_keeps_take() {
@@ -16077,10 +16027,10 @@ impl eframe::App for WaveApp {
         }
         // Running work is asked about first; the unsaved prompts wait for that answer.
         self.quit_prompts(&ctx);
+        claim_escape(&ctx);
         self.open_prompt_dialog(&ctx);
         self.export_window(&ctx);
         self.transcript_confirm_window(&ctx);
-        self.delete_escape(&ctx);
         // An open menu keeps the keys: none of them reaches the file behind it.
         let menu_open = menu_scroll::holds_keys(&ctx);
         if !menu_open {
@@ -16444,6 +16394,8 @@ impl eframe::App for WaveApp {
         if self.layout_dirty && !ctx.input(|i| i.pointer.any_down()) {
             self.save_panels();
         }
+        crate::menu_keys::after_draw(&ctx);
+        end_escape(&ctx);
         self.frame_timer_end();
     }
 }
@@ -16826,12 +16778,12 @@ fn pref_number(
     action: &mut Option<PrefAction>,
 ) {
     ui.horizontal(|ui| {
+        ui.label(label);
         let mut v = value;
         let speed = (range.end() - range.start()) / 400.0;
         if ui.add(egui::DragValue::new(&mut v).range(range).speed(speed).max_decimals(2).suffix(format!(" {unit}"))).changed() {
             *action = Some(PrefAction::Set(key, v.to_string()));
         }
-        ui.label(label);
     });
 }
 
@@ -18125,6 +18077,28 @@ mod clip_source_tests;
 
 #[cfg(test)]
 mod check_here_tests;
+#[cfg(test)]
+mod dialog_cancel_tests;
+#[cfg(test)]
+#[path = "app/dialog_enter_tests.rs"]
+mod dialog_enter_tests;
+#[cfg(test)]
+#[path = "app/dialog_esc_tests.rs"]
+mod dialog_esc_tests;
+#[cfg(test)]
+mod dialog_keys_tests;
+#[cfg(test)]
+#[path = "app/dialog_place_tests.rs"]
+mod dialog_place_tests;
+#[cfg(test)]
+#[path = "app/dialog_quit_enter_tests.rs"]
+mod dialog_quit_enter_tests;
+#[cfg(test)]
+mod dialog_resize_tests;
+#[cfg(test)]
+mod dialog_tests;
+#[cfg(test)]
+mod dialog_text_tests;
 #[cfg(test)]
 mod ux_close_all_tests;
 #[cfg(test)]

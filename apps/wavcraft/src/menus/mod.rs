@@ -8,7 +8,7 @@ pub mod bar;
 mod commands;
 mod effects;
 #[cfg(test)]
-mod inventory;
+pub(crate) mod inventory;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -17,7 +17,7 @@ pub use commands::{Cmd, Entry, Item, Menu, menu_item};
 pub use effects::{EFFECT_GROUPS, EFFECTS_TOP, FAVORITES, effect_group, effects_extra, favorite_action};
 #[cfg(test)]
 pub use inventory::bar_labels;
-pub use tools::{TOOLS, glyph, toolbar, toolbar_item};
+pub use tools::{TOOLS, glyph, toolbar, toolbar_buttons, toolbar_item};
 
 /// Extra Save As container filters, after the format filters, in dialog order.
 pub const SAVE_CONTAINER_FILTERS: &[(&str, &[&str])] = &[("Sony Wave64", &["w64"]), ("Apple CAF", &["caf"]), ("Sun/NeXT AU", &["au"])];

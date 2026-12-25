@@ -56,7 +56,8 @@ pub(super) fn source_keys() -> Vec<String> {
         let name = file.strip_prefix(&root).unwrap_or(&file).to_string_lossy().replace('\\', "/");
         // Test modules written inside a file draw nothing the app shows.
         let text = text.split("\n#[cfg(test)]\nmod tests {").next().unwrap_or_default();
-        for argument in arguments(text, ".menu_button(") {
+        let openers = [".menu_button(", "menu_keys::bar_menu(ui, ", "menu_scroll::submenu(ui, "];
+        for argument in openers.iter().flat_map(|opener| arguments(text, opener)) {
             if let Some(bar) = argument.strip_prefix("menus::bar::") {
                 let constant = bar.split('.').next().unwrap_or("");
                 let entry = BAR_NAMES.iter().find(|(n, _)| *n == constant).map(|(_, e)| *e);
@@ -66,10 +67,14 @@ pub(super) fn source_keys() -> Vec<String> {
                 // "Clip" is the Multitrack editor's menu.
                 keys.extend((label != "Clip").then(|| format!("menu:{label}")));
             } else {
-                assert!(argument == "*group", "{name}: the inventory cannot name the menu {argument}");
+                // menu_keys::bar_menu and menu_scroll::submenu pass their caller's label on.
+                let passed_on = argument == "label.into()" && ["menu_keys/mod.rs", "app/menu_scroll.rs"].contains(&name.as_str());
+                assert!(argument == "*group" || passed_on, "{name}: the inventory cannot name the menu {argument}");
             }
         }
-        for argument in arguments(text, "Window::new(") {
+        // `dialog/mod.rs` makes the window of every `Dialog`: the titles are read where those are made.
+        let raw = arguments(text, "Window::new(").filter(|_| name != "dialog/mod.rs");
+        for argument in raw.chain(arguments(text, " Dialog::new(")) {
             match text_of(argument) {
                 Some(title) => keys.extend((title != "Mix Paste").then(|| format!("window:{title}"))),
                 // The effect and generator dialogs: listed from their registries.

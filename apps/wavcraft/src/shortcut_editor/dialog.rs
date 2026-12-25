@@ -1,6 +1,7 @@
 //! Dialog window layout, command list, shortcut set selector, and conflict resolution actions.
 
 use super::{Change, ShortcutDialog, listed};
+use crate::dialog::Dialog;
 use crate::theme;
 use wavcraft_core::shortcut_sets::DEFAULT_SET;
 use wavcraft_core::shortcuts::Keymap;
@@ -14,8 +15,8 @@ impl ShortcutDialog {
             change = self.capture(ctx, keymap);
         }
         // Its own id: the Help list's window has the same title, and a shared id drew that list on top.
-        let window = egui::Window::new("Keyboard Shortcuts").id(egui::Id::new("shortcut-editor"));
-        window.open(&mut open).collapsible(false).default_width(theme::metrics().shortcut_editor_width).show(ctx, |ui| {
+        let dialog = Dialog::new("Keyboard Shortcuts").id(egui::Id::new("shortcut-editor"));
+        dialog.window(ctx).resizable(true).open(&mut open).default_width(theme::metrics().shortcut_editor_width).show(ctx, |ui| {
             if change.is_none() {
                 change = self.set_row(ui, sets, active);
             }

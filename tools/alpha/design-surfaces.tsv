@@ -32,7 +32,7 @@ float.match	Match Loudness panel, floating	float:match	PANEL float match 300 200
 float.findings	Episode Check panel, floating	float:findings	PANEL float findings 300 200 520 460	?PANELS=>floating=findings	-
 float.transcript	Transcript panel, floating	float:transcript	PANEL float transcript 300 200 520 460	?PANELS=>floating=transcript	-
 panel.levels.hidden	Levels strip hidden	-	METERS show 0	?PANELS=>levels=0	-
-panel.metadata	Metadata panel	-	UI click #0 View ; UI click Metadata panel	Metadata	-
+panel.metadata	Metadata Panel	-	UI click #0 View ; UI click Metadata Panel	Metadata	-
 panel.maximized	A maximized panel	-	PANEL maximize history	Restore (`)	-
 editor.hud	Amplitude HUD over a selection	-	SELECT 48000 144000	Gain*	-
 editor.documents	Two documents open (document tabs)	-	!two	second.wav*	-
@@ -50,13 +50,13 @@ menu.file	File menu	menu:File	UI click #0 File	Quit	-
 menu.edit	Edit menu	menu:Edit	UI click #0 Edit	Marker	-
 menu.effects	Effects menu	menu:Effects	UI click #0 Effects	Show Effects Rack	-
 menu.favorites	Favorites menu	menu:Favorites	UI click #0 Favorites	Fade In…	-
-menu.view	View menu	menu:View	UI click #0 View	Frequency scale	-
+menu.view	View menu	menu:View	UI click #0 View	Frequency Scale	-
 menu.window	Window menu	menu:Window	UI click #0 Window	Reset Panel Layout	-
 menu.help	Help menu	menu:Help	UI click #0 Help	About WavCraft…	-
 menu.file.open_recent	File > Open Recent	menu:Open Recent	UI click #0 File ; UI hover Open Recent	Clear Recent	-
 menu.file.open_append	File > Open Append	menu:Open Append	UI click #0 File ; UI hover Open Append	To New…	-
 menu.file.new	File > New	menu:New	UI click #0 File ; UI hover New	Audio File…	-
-menu.file.sample_type_on_save	File > Sample Type on Save	menu:Sample Type on Save	UI click #0 File ; UI hover Sample Type on Save	Keep the file's own	-
+menu.file.sample_type_on_save	File > Sample Type on Save	menu:Sample Type on Save	UI click #0 File ; UI hover Sample Type on Save	Keep the File's Own	-
 menu.file.import	File > Import	menu:Import	UI click #0 File ; UI hover Import	Raw Data…	-
 menu.file.export	File > Export	menu:Export	UI click #0 File ; UI hover Export	File…	-
 menu.edit.select	Edit > Select	menu:Select	UI click #0 Edit ; UI hover Select	Select All	-
@@ -76,30 +76,30 @@ menu.effects.noise_reduction_restoration	Effects > Noise Reduction / Restoration
 menu.effects.reverb	Effects > Reverb	menu:Reverb	UI click #0 Effects ; UI hover Reverb	Plate…	-
 menu.effects.special	Effects > Special	menu:Special	UI click #0 Effects ; UI hover Special	Saturator…	-
 menu.effects.time_and_pitch	Effects > Time and Pitch	menu:Time and Pitch	UI click #0 Effects ; UI hover Time and Pitch	Pitch Shifter…	-
-menu.view.frequency_scale	View > Frequency scale	menu:Frequency scale	UI click #0 View ; UI hover Frequency scale	Linear	-
-menu.view.spectral_display	View > Spectral display	menu:Spectral display	UI click #0 View ; UI hover Spectral display	Resolution up	-
-menu.view.playback_resampling	View > Playback Resampling	menu:Playback Resampling	UI click #0 View ; UI hover Playback Resampling	High quality	-
+menu.view.frequency_scale	View > Frequency Scale	menu:Frequency Scale	UI click #0 View ; UI hover Frequency Scale	Linear	-
+menu.view.spectral_display	View > Spectral Display	menu:Spectral Display	UI click #0 View ; UI hover Spectral Display	Resolution Up	-
+menu.view.playback_resampling	View > Playback Resampling	menu:Playback Resampling	UI click #0 View ; UI hover Playback Resampling	High Quality	-
 menu.view.zoom_to_time	View > Zoom to Time	menu:Zoom to Time	UI click #0 View ; UI hover Zoom to Time	Set Slot 1 from View	-
 menu.view.snapping	View > Snapping	menu:Snapping	UI click #0 View ; UI hover Snapping	Snap to Markers	-
 menu.view.time_display	View > Time Display	menu:Time Display	UI click #0 View ; UI hover Time Display	Samples*	-
 menu.window.workspace	Window > Workspace	menu:Workspace	UI click #0 Window ; UI hover Workspace	Save as New Workspace	-
-context.editor	Right-click menu of the editor	context:editor	SELECT 48000 96000 ; UI rclick_at 560 180	Deselect All	-
+context.editor	Right-click menu of the editor	context:editor	SELECT 48000 96000 ; UI rclick_at 560 300	Deselect All	-
 context.ruler	Right-click menu of the time ruler	context:ruler	UI rclick_at 560 115	Snap to Markers	-
 context.history	Right-click menu of the History panel	context:history	ACTION effect.reverse ; UI click History ; UI rclick_at 1150 700	#1 Redo	-
 context.history_row	Right-click menu of a History state	context:history_row	ACTION effect.reverse ; UI click History ; UI rclick Reverse	#1 Delete State	-
-context.panel_tab	Right-click menu of a panel tab	context:panel_tab	UI rclick History	Undock Panel (float)	-
+context.panel_tab	Right-click menu of a panel tab	context:panel_tab	UI rclick History	Undock Panel (Float)	-
 context.panel_button	A panel's menu button	menu:≡	UI click ≡	Close Panel	-
-context.history_button	History panel's menu button	-	ACTION effect.reverse ; UI click History ; UI click ≡	Close Panel	-
+context.history_button	History panel's menu button	-	ACTION effect.reverse ; PANEL close waveform ; PANEL close spectral ; UI click History ; UI click ≡	#1 Clear History…	-
 context.files_row	Right-click menu of a file in the Files panel	context:files_row	UI click Files ; UI rclick test.wav	#1 Open…	-
-context.status	Status bar field menu	context:status	UI rclick_at 1100 1188	Show in the status bar	-
-context.zoom_preset	Right-click menu of a Zoom panel preset	context:zoom_preset	PANEL close rack ; UI click Zoom ; UI rclick 30 s	Set from current view	-
+context.status	Status bar field menu	context:status	UI rclick_at 1100 1188	Show in the Status Bar	-
+context.zoom_preset	Right-click menu of a Zoom panel preset	context:zoom_preset	PANEL close rack ; UI click Zoom ; UI rclick 30 s	Set from Current View	-
 menu.columns.files	Files panel Columns menu	menu:Columns	DIVIDER drag left 250 0 ; UI click Files ; UI click Columns	Title	-
-menu.columns.markers	Markers panel Columns menu	-	UI click Markers ; UI click Columns	description	-
+menu.columns.markers	Markers panel Columns menu	-	UI click Markers ; UI click Columns	Description	-
 menu.rack.load	Effects Rack: Load rack menu	menu:Load rack	PRESET save rack Demo ; UI click Load rack	#0 Demo	-
 menu.rack.delete	Effects Rack: Delete rack menu	menu:Delete rack	PRESET save rack Demo ; UI click Delete rack	#0 Demo	-
 menu.rack.slot	Effects Rack: a slot's menu	menu:...	RACK set 1 gain ; UI click ...	Save preset	-
 menu.rack.picker	Effects Rack: slot effect picker	-	UI click #0 (empty)	DeEsser	-
-menu.window.delete_workspace	Window > Workspace > Delete Workspace	menu:Delete Workspace	WORKSPACE save Demo ; WORKSPACE switch Default ; UI click #0 Window ; UI hover Workspace ; UI hover Delete Workspace	Demo	-
+menu.window.delete_workspace	Window > Workspace > Delete Workspace	menu:Delete Workspace	WORKSPACE save Demo ; WORKSPACE switch Default ; UI click #0 Window ; UI hover Workspace ; UI hover Delete Workspace	#1 Demo	-
 dialog.delete_saved	Delete a saved rack or workspace, the question	window:Delete	PRESET save rack Demo ; UI click Delete rack ; UI click #0 Demo	Cancel	-
 dialog.preferences.general	Preferences, General page	pref:General|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click General…	Cancel	-
 dialog.preferences.appearance	Preferences, Appearance page	pref:Appearance|window:Preferences	UI click #0 Edit ; UI hover Preferences ; UI click Appearance…	Cancel	-
@@ -121,7 +121,7 @@ dialog.convert	Convert Sample Type	window:Convert Sample Type	ACTION edit.conver
 dialog.interpret	Interpret Sample Rate	window:Interpret Sample Rate	ACTION edit.interpretSampleRate	Interpret Sample Rate	-
 dialog.insert_silence	Insert Silence	window:Insert Silence	ACTION edit.insertSilence	Insert Silence	-
 dialog.tempo	Edit Tempo	window:Edit Tempo	ACTION view.editTempo	Edit Tempo	-
-dialog.frame_rate	Custom frame rate	window:Custom frame rate	ACTION view.time_display.custom	Custom frame rate	-
+dialog.frame_rate	Custom Frame Rate	window:Custom Frame Rate	ACTION view.time_display.custom	Custom Frame Rate	-
 dialog.new_audio	New Audio File	window:New Audio File	UI click #0 File ; UI hover New ; UI click Audio File…	New Audio File	-
 dialog.new_recording	New Recording	window:New Recording	UI click #0 File ; UI click New Recording…	New Recording	-
 dialog.mic_check	Mic Check	window:Mic Check	ACTION meter.input.micCheck	Mic Check	-
@@ -129,12 +129,12 @@ dialog.metadata_display	Metadata Display	window:Metadata Display	METADATA open	M
 dialog.restore_defaults	Restore Preference Defaults	window:Restore Preference Defaults	UI click #0 File ; UI click Restore Preference Defaults…	Restore Preference Defaults	-
 dialog.save_as	Save As / Export	window:Save As / Export	UI click #0 File ; UI click Save As…	Save As / Export	-
 dialog.raw_import	Import Raw Data	window:Import Raw Data	UI open rawimport {wav}	Import Raw Data	-
-dialog.unsaved_close	Unsaved changes, on closing	window:Unsaved changes	ACTION effect.reverse ; UI click #0 File ; UI click Close	Unsaved changes	-
-dialog.unsaved_open	Unsaved changes, on opening another file	window:Unsaved changes	ACTION effect.reverse ; OPEN_PICK {second}	Unsaved changes	dialog.unsaved_close
+dialog.unsaved_close	Unsaved Changes, on closing	window:Unsaved Changes	ACTION effect.reverse ; UI click #0 File ; UI click Close	Unsaved Changes	-
+dialog.unsaved_open	Unsaved Changes, on opening another file	window:Unsaved Changes	ACTION effect.reverse ; OPEN_PICK {second}	Unsaved Changes	dialog.unsaved_close
 dialog.quit_working	Quitting while work is running	window:Work is still running	SELECT 0 240000 ; JOB testslow 30000 ; UI click #0 File ; UI click Quit	Work is still running	-
 dialog.clear_history	Clear History	window:Clear History	ACTION effect.reverse ; PANELMENU history run clear_history	Remove every step*	-
 dialog.speech_model	Download Speech Model	window:Download Speech Model	UI open speechmodel	Download Speech Model	-
-dialog.recovery	Recover unsaved work	window:Recover unsaved work	!crash	Recover unsaved work	-
+dialog.recovery	Recover Unsaved Work	window:Recover Unsaved Work	!crash	Recover Unsaved Work	-
 dialog.amplitude_stats	Amplitude/Loudness Statistics	window:Amplitude/Loudness Statistics	UI click #0 Window ; UI click Amplitude/Loudness Statistics	Measure	-
 dialog.sample_stats	Sample Statistics	window:Sample Statistics	ACTION stats.show	Sample Statistics	-
 dialog.effect.gain	Effect: Gain	effect:gain	EFFECT_DIALOG gain	?EFFECT_DIALOG=>open=gain	-

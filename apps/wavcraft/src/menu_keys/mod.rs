@@ -1,0 +1,51 @@
+//! An open menu is walked with the keyboard: Up and Down move through its rows, Right opens a
+//! submenu and Left closes it, Left and Right also go to the next menu on the bar, Enter runs the
+//! row and Esc closes one level. The keys are taken out of the frame before anything else reads them.
+
+mod input;
+mod keys;
+mod levels;
+
+use egui::{Id, Response, Ui};
+
+pub use keys::before_draw;
+pub use levels::after_draw;
+
+/// What is remembered between frames.
+#[derive(Clone, Default)]
+struct State {
+    /// The open menus as last drawn, the root first.
+    levels: Vec<levels::Level>,
+    /// The menu bar's buttons, left to right.
+    bar: Vec<Id>,
+    /// A menu (by its layer) that gets the highlight on its first row once drawn, and the frames left to wait.
+    enter: Option<(Id, u8)>,
+    /// The highlighted row.
+    row: Option<Id>,
+    /// A row to scroll into view.
+    reveal: Option<Id>,
+    /// A row was run: close the menus once it has been drawn.
+    ran: bool,
+}
+
+/// The stored state's id.
+fn state_id() -> Id {
+    Id::new("menu-keys")
+}
+
+/// Change the stored state.
+fn with<R>(ctx: &egui::Context, change: impl FnOnce(&mut State) -> R) -> R {
+    ctx.data_mut(|d| change(d.get_temp_mut_or_default::<State>(state_id())))
+}
+
+/// Forget the menu bar's buttons before it is drawn again.
+pub fn start_bar(ctx: &egui::Context) {
+    with(ctx, |s| s.bar.clear());
+}
+
+/// A menu of the menu bar: Left and Right step between these. It scrolls when the window cuts it off.
+pub fn bar_menu<R>(ui: &mut Ui, label: impl Into<egui::WidgetText>, body: impl FnOnce(&mut Ui) -> R) -> Response {
+    let response = ui.menu_button(label.into(), |ui| crate::app::menu_scroll::scrolling(ui, body)).response;
+    with(ui.ctx(), |s| s.bar.push(response.id));
+    response
+}

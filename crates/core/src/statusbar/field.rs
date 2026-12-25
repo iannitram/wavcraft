@@ -57,20 +57,8 @@ impl StatusField {
     }
 
     /// The name in the right-click menu.
-    pub fn label(self) -> &'static str {
-        match self {
-            StatusField::Name => "File name",
-            StatusField::Format => "File format",
-            StatusField::SampleRate => "Sample rate",
-            StatusField::BitDepth => "Bit depth",
-            StatusField::Channels => "Channels",
-            StatusField::FileSize => "File size (uncompressed)",
-            StatusField::Duration => "Duration",
-            StatusField::FreeSpace => "Free space",
-            StatusField::Selection => "Cursor / selection",
-            StatusField::SelectionLength => "Selection length",
-            StatusField::Output => "Output device",
-        }
+    pub fn label(self) -> String {
+        crate::i18n::tr(&format!("statusbar.field.{}", self.key()))
     }
 
     /// The field called `key` (its settings name, ignoring case; `-` and spaces count as `_`).

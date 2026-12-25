@@ -57,11 +57,14 @@ impl Shortcut {
         let key = match self.key {
             "ArrowUp" => "↑",
             "ArrowDown" => "↓",
+            "ArrowLeft" => "←",
+            "ArrowRight" => "→",
             "Delete" if mac => "⌦",
             "Backspace" if mac => "⌫",
             "Equals" => "=",
             "Minus" => "−",
             "Backslash" => "\\",
+            "Backtick" => "`",
             k => k,
         };
         if mac {

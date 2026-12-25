@@ -19,7 +19,7 @@ fn the_edit_and_view_menus_reach_their_last_rows_at_1280_by_800() {
     win.ask("UI key Escape");
     win.click("#0 View");
     win.wheel_down("Studio");
-    assert!(win.shows("Time Display*") && win.shows("Metadata panel"), "View reaches its last rows");
+    assert!(win.shows("Time Display*") && win.shows("Metadata Panel"), "View reaches its last rows");
 }
 
 /// menus-02: the same in a window too low for any of it.
@@ -29,9 +29,9 @@ fn a_menu_taller_than_the_window_scrolls() {
     win.size = egui::vec2(900.0, 360.0);
     win.draw();
     win.click("#0 View");
-    assert!(!win.shows("Metadata panel"), "the last row starts below the window");
+    assert!(!win.shows("Metadata Panel"), "the last row starts below the window");
     win.wheel_down("Studio");
-    assert!(win.shows("Metadata panel"), "the wheel reaches it");
+    assert!(win.shows("Metadata Panel"), "the wheel reaches it");
 }
 
 impl Win {
@@ -73,7 +73,7 @@ fn close_and_the_synchronise_rows_are_listed_once() {
     let sync = "Synchronise Selection Across Files";
     assert!(win.shows(sync) && !win.shows(&format!("#1 {sync}")));
     assert!(!win.shows("Spectral Resolution Up") && !win.shows("Spectral Display: Fully Linear"));
-    win.click("Frequency scale");
+    win.click("Frequency Scale");
     assert!(win.shows("Spectral Display: Fully Linear") && win.shows(&keys("Ctrl+Alt+PageDown")));
 }
 
@@ -88,6 +88,8 @@ fn edit_groups_its_long_blocks() {
         assert!(!win.shows(row), "{row} is not in the menu itself");
         win.click(menu);
         assert!(win.shows(row), "{menu} has {row}");
+        // Once for the submenu, once for the menu.
+        win.ask("UI key Escape");
         win.ask("UI key Escape");
     }
 }

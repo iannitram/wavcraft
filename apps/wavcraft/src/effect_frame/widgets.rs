@@ -26,6 +26,14 @@ pub fn group<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
         .inner
 }
 
+/// A [`group`] as wide as the dialog, for a box that has its line to itself.
+pub fn wide_group<R>(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
+    group(ui, title, |ui| {
+        ui.set_min_width(ui.available_width());
+        add(ui)
+    })
+}
+
 /// A row label in Audition's style: dim and right-aligned in `width`.
 pub fn row_label(ui: &mut Ui, text: &str, width: f32) {
     let pal = theme::pal();
