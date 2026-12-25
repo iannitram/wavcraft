@@ -70,7 +70,6 @@ pub const NO_STREAM: &[&str] = &[
     "plate",
     "pitch_shift",
     "saturator",
-    "fft_filter",
     "time_shift",
     "dehummer",
     "dereverb",

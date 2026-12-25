@@ -39,7 +39,11 @@ raw export from Audition is pasted in.
 | Amplify, Analog Delay, Channel Mixer, Chorus, DeEsser, Delay, Dynamics, Echo, Flanger, Graphic Equalizer (10 bands), Notch Filter, Phaser, Pitch Shifter, Speech Volume Leveler | Audition layouts and presets (upstream #1758) |
 | Chorus/Flanger, Guitar Suite | Audition layouts and presets. Release builds leave these effects out until after 1.0 (owner ruling, 2026-12-14) |
 | Hard Limiter, Single-band and Tube-modeled Compressor, Multiband Compressor, Dynamics Processing, Scientific Filter, Stereo Expander, Graphic Phase Shifter, Graphic Equalizer (20 and 30 bands) | Audition layouts and presets. Release builds leave these effects out: v1 covers compression with Dynamics |
-| Full Reverb, Reverb, Convolution Reverb, Studio Reverb, Distortion, Doppler Shifter, Mastering, Vocal Enhancer, Center Channel Extractor, FFT Filter, DeNoise, Adaptive Noise Reduction, Automatic Click Remover, Automatic Phase Correction, DeReverb | Not built with these controls yet |
+| Distortion | Audition layout and presets. Release builds leave it out |
+| FFT Filter | Audition layout and presets |
+| Center Channel Extractor | Audition layout and presets; the phase rule is a fit. Release builds leave it out |
+| Vocal Enhancer | The three modes and presets; the onset softening is a fit. Release builds leave it out |
+| Full Reverb, Reverb, Convolution Reverb, Studio Reverb, Doppler Shifter, Mastering, DeNoise, Adaptive Noise Reduction, Automatic Click Remover, Automatic Phase Correction, DeReverb | Not built with these controls yet |
 | Parametric Equalizer | WavCraft's own Audition-style dialog. Audition's preset values have not been read |
 | DeHummer | In WavCraft with different controls |
 

@@ -1,4 +1,4 @@
-//! FFT Filter (B054): a drawn frequency response applied on the STFT engine.
+//! FFT Filter (B054): a drawn frequency response applied as a linear-phase filter.
 
 // Tests may unwrap and panic: a failing test is the report (AGENTS.md).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -51,12 +51,17 @@ fn index() -> u16 {
     effects::all().iter().position(|e| e.id() == "fft_filter").expect("registered") as u16
 }
 
-/// Settings: size index, scale index, then (Hz, dB) pairs; unused points stay at 0 Hz.
-fn settings(size: f64, log: bool, pts: &[(f64, f64)]) -> Vec<f64> {
-    let mut p = vec![size, if log { 0.0 } else { 1.0 }];
-    for i in 0..8 {
-        let (f, g) = pts.get(i).copied().unwrap_or((0.0, 0.0));
-        p.extend([f, g]);
+/// Settings: size index and (Hz, dB) points; the rest as they start.
+fn settings(size: f64, pts: &[(f64, f64)]) -> Vec<f64> {
+    use wavcraft_core::effects::fft_filter::{COUNT, FFT_SIZE, POINTS};
+    let mut p: Vec<f64> = effects::all()[index() as usize].parameters().iter().map(|d| d.default).collect();
+    p[FFT_SIZE] = size;
+    if !pts.is_empty() {
+        p[COUNT] = pts.len() as f64;
+        for (i, (f, g)) in pts.iter().enumerate() {
+            p[POINTS + 2 * i] = *f;
+            p[POINTS + 2 * i + 1] = *g;
+        }
     }
     p
 }
@@ -84,7 +89,7 @@ fn a_flat_curve_reproduces_the_input() {
     let tmp = TempDir::new("flat");
     let data = noise(BLOCK_FRAMES * 2 + 777, 1);
     let mut e = editor(&tmp.0, std::slice::from_ref(&data));
-    e.run_effect(index(), settings(2.0, true, &[]), 0..0).unwrap();
+    e.run_effect(index(), settings(7.0, &[]), 0..0).unwrap();
     let out = channel(&e, 0);
     let diff: Vec<f32> = out.iter().zip(&data).map(|(a, b)| a - b).collect();
     assert!(rms(&diff) < 1e-5, "rms error {}", rms(&diff));
@@ -98,7 +103,7 @@ fn a_low_pass_curve_passes_500_hz_and_removes_6_khz() {
         let tmp = TempDir::new(&format!("lp{hz}"));
         let data = sine(n, hz);
         let mut e = editor(&tmp.0, std::slice::from_ref(&data));
-        e.run_effect(index(), settings(2.0, true, &curve), 0..0).unwrap();
+        e.run_effect(index(), settings(7.0, &curve), 0..0).unwrap();
         let out = channel(&e, 0);
         let db = 20.0 * (rms(&out[10_000..n - 10_000]) / rms(&data[10_000..n - 10_000])).log10();
         assert!((lo..=hi).contains(&db), "{hz} Hz changed by {db} dB");
@@ -112,7 +117,7 @@ fn chunked_output_equals_a_single_pass() {
     let data = noise(n, 7);
     let mut e = editor(&tmp.0, std::slice::from_ref(&data));
     let before = e.history.current();
-    let params = settings(1.0, true, &[(300.0, 6.0), (3000.0, -20.0), (9000.0, 0.0)]);
+    let params = settings(6.0, &[(300.0, 6.0), (3000.0, -20.0), (9000.0, 0.0)]);
     let range = 1234..(n as u64 - 900);
     // One pass over the whole range, by hand.
     let fx = effects::all()[index() as usize];
