@@ -4,11 +4,11 @@
 
 use std::path::PathBuf;
 
-use egui::{Context, Event, Key, ViewportCommand};
+use egui::{Context, Key, ViewportCommand};
 use wavcraft_core::i18n::{tr, tr_args};
 
 use super::WaveApp;
-use crate::dialog::{Buttons, Dialog, Press};
+use crate::dialog::{Buttons, Dialog, Press, withhold_enter};
 use crate::multitrack_ui::Replace;
 
 mod close;
@@ -71,17 +71,15 @@ impl WaveApp {
             self.quit.asking = true;
             self.call_off_close();
         }
-        // Neither key may press a button here; Escape keeps working.
-        let escape = ctx.input_mut(|i| {
-            i.events.retain(|e| !matches!(e, Event::Key { key: Key::Enter, .. }));
-            i.consume_key(egui::Modifiers::NONE, Key::Escape)
-        });
+        // Enter may press no button while this is up, here or behind; Escape keeps working.
+        withhold_enter(ctx);
+        let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
         let (mut quit, mut keep) = (false, escape);
         let names = new.into_iter().chain(work.writing.iter().map(String::as_str)).collect::<Vec<_>>().join(", ");
         let cancelled = Dialog::new(tr("quit.title")).id(egui::Id::new("quit-while-working")).above().cancelable(ctx, |ui| {
             ui.label(tr_args("quit.running", &[&names]));
             ui.label(tr(if work.writing.is_empty() { "quit.drop" } else { "quit.writing" }));
-            // Enter presses neither button, so neither is marked.
+            // Enter is withheld, so neither button is filled, with the keyboard or without.
             let mut row = Buttons::default().cancel(tr("button.keep_working"));
             if work.writing.is_empty() {
                 row = row.confirm(tr("button.quit_drop"));

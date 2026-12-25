@@ -8,7 +8,7 @@ use super::dialog_tests::{SCREEN, drag};
 use super::ux_probe_tests::{Scratch, frame, settle, texts, with_tone};
 use super::*;
 
-fn press(app: &mut WaveApp, key: Key) {
+pub(super) fn press(app: &mut WaveApp, key: Key) {
     let event = Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE };
     frame(app, SCREEN, vec![event]);
     settle(app);
@@ -21,7 +21,7 @@ fn tab(app: &mut WaveApp) {
 }
 
 /// Press Tab until the widget around the last drawn `label` has the keyboard.
-fn tab_to(app: &mut WaveApp, label: &str) {
+pub(super) fn tab_to(app: &mut WaveApp, label: &str) {
     for _ in 0..200 {
         let drawn = texts(&frame(app, SCREEN, Vec::new()));
         let at = drawn.iter().rev().find(|(t, ..)| t == label).unwrap_or_else(|| panic!("no {label}: {drawn:?}")).1;
@@ -46,7 +46,7 @@ fn tab_to_a_field(app: &mut WaveApp) {
     panic!("Tab never reached a field");
 }
 
-fn open(scratch: &Scratch, line: &str) -> WaveApp {
+pub(super) fn open(scratch: &Scratch, line: &str) -> WaveApp {
     let mut app = with_tone(scratch);
     let ctx = app.ctx.clone();
     assert!(app.control_request(line, &ctx).starts_with("OK"), "{line}");

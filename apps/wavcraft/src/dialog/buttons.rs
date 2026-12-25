@@ -4,6 +4,7 @@
 use egui::{Align, Button, Id, Layout, RichText, Stroke, Ui, vec2};
 use wavcraft_core::i18n::tr;
 
+use super::enter::enter_withheld;
 use super::escape::on_top;
 use crate::theme;
 
@@ -73,7 +74,7 @@ impl Buttons {
 
     /// The dialog's own Enter presses the confirming button now, so it is marked. Never set this
     /// otherwise. A button of the row with the keyboard takes Enter whatever is said here, and the
-    /// mark follows it.
+    /// mark follows it; while Enter is withheld (`withhold_enter`) nothing is filled.
     pub fn enter(mut self, presses: bool) -> Self {
         self.enter = presses;
         self
@@ -86,6 +87,7 @@ impl Buttons {
 
     /// Draw the buttons at the right of the line under way.
     pub fn end(self, ui: &mut Ui) -> Option<Press> {
+        let withheld = enter_withheld(ui.ctx());
         let free = self.enter && on_top(ui.ctx(), ui.layer_id());
         let min = vec2(theme::metrics().dialog_button_width, 0.0);
         let mut pressed = None;
@@ -110,7 +112,7 @@ impl Buttons {
             if let Some((text, enabled)) = self.confirm {
                 // The id the button is about to get.
                 let focused = has_keyboard(ui, ui.next_auto_id());
-                let marked = focused || (free && !taken);
+                let marked = !withheld && (focused || (free && !taken));
                 let button = if marked && enabled {
                     let v = ui.visuals();
                     let ink = RichText::new(text).color(v.selection.stroke.color);
