@@ -12,7 +12,7 @@ use super::{PI_F, RATE, TempDir, apply_one, assert_same_bits, content, doc_from,
 fn dehummer_operation(hz: f64) -> check::fix::Operation {
     check::fix::Operation::Effect {
         id: "dehummer",
-        settings: vec![("frequency", hz), ("harmonics", 5.0), ("q", 30.0), ("depth_db", -40.0), ("skip_low", 0.0)],
+        settings: vec![("frequency", hz), ("q", 30.0), ("gain_db", -40.0), ("harmonics", 5.0), ("slope", 0.0), ("hum_only", 0.0)],
     }
 }
 

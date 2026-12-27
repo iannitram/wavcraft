@@ -17,7 +17,7 @@ pub mod chorus_flanger;
 mod compare;
 pub mod compressors;
 mod deesser;
-mod dehummer;
+pub mod dehummer;
 pub mod delay;
 mod dereverb;
 mod dsp_run;

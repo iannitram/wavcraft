@@ -41,7 +41,7 @@ raw export from Audition is pasted in.
 | Hard Limiter, Single-band and Tube-modeled Compressor, Multiband Compressor, Dynamics Processing, Scientific Filter, Stereo Expander, Graphic Phase Shifter, Graphic Equalizer (20 and 30 bands) | Audition layouts and presets. Release builds leave these effects out: v1 covers compression with Dynamics |
 | Full Reverb, Reverb, Convolution Reverb, Studio Reverb, Distortion, Doppler Shifter, Mastering, Vocal Enhancer, Center Channel Extractor, FFT Filter, DeNoise, Adaptive Noise Reduction, Automatic Click Remover, Automatic Phase Correction, DeReverb | Not built with these controls yet |
 | Parametric Equalizer | WavCraft's own Audition-style dialog. Audition's preset values have not been read |
-| DeHummer | In WavCraft with different controls |
+| DeHummer | Audition layout, controls, rack streaming, and all 9 presets (hidden in release builds via `OUT_OF_V1`; used internally by Episode Check MainsHum fix) |
 
 Markers, multitrack routing and keyboard shortcuts are recorded here. WavCraft's differences
 from them have not been worked through yet.

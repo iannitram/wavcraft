@@ -17,6 +17,7 @@ use crate::effect_frame::SLIDER_W;
 mod amplify_norm;
 mod compressors;
 mod deesser_leveler;
+mod dehummer;
 mod delay_echo;
 mod dynamics;
 mod dynamics_proc;
@@ -64,6 +65,7 @@ fn bespoke_min_len(effect_id: &str) -> Option<usize> {
         "amplify" => 3,
         "channel_mixer" => 4,
         "deesser" => 6,
+        "dehummer" => wavcraft_core::effects::dehummer::HUM_ONLY + 1,
         "graphic_eq" => GEQ_MASTER + 1,
         "pitch_shift" => 2,
         "notch" => notch::FIX_GAIN_DB + 1,
@@ -101,6 +103,7 @@ pub fn body(ui: &mut Ui, effect_id: &str, descs: &[ParamDesc], values: &mut [f64
         "amplify" => amplify_norm::amplify(ui, values, channels),
         "channel_mixer" => amplify_norm::channel_mixer(ui, values, state),
         "deesser" => deesser_leveler::deesser(ui, values),
+        "dehummer" => dehummer::dehummer(ui, values),
         "graphic_eq" => eq_notch::graphic_eq(ui, values),
         "pitch_shift" => guitar_pitch::pitch_shift(ui, values),
         "notch" => eq_notch::notch_filter(ui, values),

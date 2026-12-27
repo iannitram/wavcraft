@@ -119,6 +119,8 @@ fn new_effect_streams_reset_deterministically() {
         ),
         ("stereo_expander", "center_pan=-50 expand=200"),
         ("graphic_phase_shifter", "scale=1 channel=2 fft_size=0 spline=1 points=3 p1_hz=20 p1_deg=90 p2_hz=1000 p2_deg=-90 p3_hz=24000 p3_deg=0"),
+        ("dehummer", "frequency=60 q=60 gain_db=-60 harmonics=8 slope=50 hum_only=0"),
+        ("dehummer", "frequency=1000 q=30 gain_db=-60 harmonics=1 slope=50 hum_only=1"),
     ] {
         let e = effects::find(id).unwrap();
         let params = effects::parse_params(e, args).unwrap();
