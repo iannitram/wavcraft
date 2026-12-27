@@ -16,7 +16,7 @@ use crate::effect_dialog::Answer;
 use crate::theme;
 
 const MIN_HZ: f64 = 20.0;
-const MAX_HZ: f64 = 20_000.0;
+const MAX_HZ: f64 = 24_000.0;
 const GRAPH_H: f32 = 236.0;
 
 /// Persistent UI-only state kept on an open Parametric Equalizer dialog.

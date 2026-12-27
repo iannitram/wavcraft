@@ -292,9 +292,32 @@ fn parametric_eq_extended_bands_hp_lp_slopes_gain_bypass_and_presets() {
     };
     assert_eq!(out_bypass, tone, "master power=0 must bypass identically");
 
-    // Factory presets validate cleanly.
+    // Gentle (6 dB/oct, S = 0.5) vs steep (12 dB/oct, S = 1.0) high shelf at 4 kHz +6 dB:
+    // gentle transitions more smoothly at 2 kHz (higher gain below fc, lower above fc near fc).
+    let mut steep = ParametricEq.parameters().iter().map(|d| d.default).collect::<Vec<_>>();
+    steep[peq::HIGH_FREQ] = 4000.0;
+    steep[peq::HIGH_GAIN] = 6.0;
+    steep[peq::SHELF_FLAGS] = 0.0;
+    let mut gentle = steep.clone();
+    gentle[peq::SHELF_FLAGS] = f64::from(peq::SHELF_HIGH_GENTLE);
+    assert!((parametric_eq_response_db(&steep, 4000.0, f64::from(RATE)) - 3.0).abs() < 0.05);
+    assert!((parametric_eq_response_db(&gentle, 4000.0, f64::from(RATE)) - 3.0).abs() < 0.05);
+    assert!(parametric_eq_response_db(&gentle, 2000.0, f64::from(RATE)) > parametric_eq_response_db(&steep, 2000.0, f64::from(RATE)) + 0.5);
+
+    // High Q (> 100) stays narrower than Q = 100 without clamping.
+    let mut q100 = ParametricEq.parameters().iter().map(|d| d.default).collect::<Vec<_>>();
+    q100[peq::B3_FREQ] = 1000.0;
+    q100[peq::B3_GAIN] = 12.0;
+    q100[peq::B3_Q] = 100.0;
+    let mut q500 = q100.clone();
+    q500[peq::B3_Q] = 500.0;
+    assert!((parametric_eq_response_db(&q500, 1000.0, f64::from(RATE)) - 12.0).abs() < 0.1);
+    assert!(parametric_eq_response_db(&q500, 1005.0, f64::from(RATE)) < parametric_eq_response_db(&q100, 1005.0, f64::from(RATE)) - 3.0);
+
+    // All 12 Audition factory presets validate cleanly (including Rap Vocals at 21781 Hz).
     let presets = parametric_eq_factory_presets();
-    assert!(presets.len() >= 6);
+    assert_eq!(presets.len(), 12);
+    assert!(presets.iter().any(|(n, v)| *n == "Rap Vocals" && (v[peq::HIGH_FREQ] - 21_781.0).abs() < 0.1));
     for (name, vals) in presets {
         assert_eq!(vals.len(), peq::COUNT, "preset {name} param count");
         assert!(effects::validate(&ParametricEq, &vals).is_ok(), "preset {name} must validate");

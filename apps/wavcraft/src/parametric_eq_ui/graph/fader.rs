@@ -46,7 +46,7 @@ pub(in crate::parametric_eq_ui) fn draw_gain_fader(ui: &mut Ui, gain_db: &mut f6
         ui.add_space(theme::metrics().space_xs);
         ui.horizontal(|ui| {
             ui.add_space(theme::metrics().space_s);
-            let dv = ui.add(egui::DragValue::new(gain_db).speed(0.2).range(-80.0..=40.0).fixed_decimals(1).suffix(" dB"));
+            let dv = ui.add(egui::DragValue::new(gain_db).speed(0.2).range(-96.0..=48.0).fixed_decimals(1).suffix(" dB"));
             if dv.double_clicked() {
                 *gain_db = 0.0;
             }

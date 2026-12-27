@@ -69,17 +69,17 @@ pub(super) fn draw_band_table(ui: &mut Ui, values: &mut [f64]) {
                 // Constant-Width mode edits bandwidth in Hz (freq / Q) and converts back to the underlying Q parameter.
                 if const_width {
                     let freq = values[b.freq_idx].max(MIN_HZ);
-                    let mut width_hz = (freq / values[qi].max(0.1)).clamp(1.0, 20_000.0);
+                    let mut width_hz = (freq / values[qi].max(0.05)).clamp(1.0, 10_000.0);
                     let resp =
-                        ui.add_enabled(on, egui::DragValue::new(&mut width_hz).speed(5.0).range(1.0..=20_000.0).fixed_decimals(0).suffix(" Hz"));
+                        ui.add_enabled(on, egui::DragValue::new(&mut width_hz).speed(5.0).range(1.0..=10_000.0).fixed_decimals(0).suffix(" Hz"));
                     if resp.changed() {
-                        values[qi] = (freq / width_hz.max(1.0)).clamp(0.1, 100.0);
+                        values[qi] = (freq / width_hz.max(1.0)).clamp(0.05, 10_000.0);
                     }
                     if resp.double_clicked() {
                         values[qi] = 2.0;
                     }
                 } else {
-                    let resp = ui.add_enabled(on, egui::DragValue::new(&mut values[qi]).speed(0.05).range(0.1..=100.0).fixed_decimals(2));
+                    let resp = ui.add_enabled(on, egui::DragValue::new(&mut values[qi]).speed(0.05).range(0.05..=10_000.0).fixed_decimals(2));
                     if resp.double_clicked() {
                         values[qi] = 2.0;
                     }

@@ -271,7 +271,19 @@ Presets in WavCraft.
 Not in WavCraft with these controls yet.
 
 ### Parametric Equalizer
-WavCraft has its own Audition-style dialog (`parametric_eq_ui.rs`).
+- Master Gain (`-96` to `+48 dB`, fader ticks `-80` to `+40 dB`).
+- High-Pass (`HP`) and Low-Pass (`LP`): enable button, frequency (`20` to `24000 Hz`), slope (`6`, `12`, `18`, `24`, `30`, `36`, `48 dB/Oct`, default `24 dB/Oct`).
+- Low Shelf (`L`) and High Shelf (`H`): enable button, frequency (`20` to `24000 Hz`), gain (`-48` to `+48 dB`), shelf slope toggle between gentle (`6 dB/oct`) and steep (`12 dB/oct`).
+- Five peaking bands (`1` to `5`): enable button, frequency (`20` to `24000 Hz`), gain (`-48` to `+48 dB`), `Q` (`0.05` to `10000`, default `2`) or `Width` (`Hz`).
+- Mode controls: `Constant: Q / Width`, `Ultra-Quiet`, `Range: 30 dB / 96 dB`.
+
+Measured in Audition 2025 at 48 kHz on impulses and tones:
+- Peaking bands match standard RBJ peaking biquads, with Constant Width mapping `Q = fc / width`.
+- Low and High Shelves match standard RBJ shelf biquads where Gain is the full passband gain (`S = 0.5` for 6 dB/oct gentle, `S = 1.0` for 12 dB/oct steep).
+- HP and LP match Butterworth filters of order `slope / 6` (orders 1 to 6 and 8).
+- Ultra-Quiet matches the normal magnitude response while running in 64-bit precision.
+
+Presets in WavCraft (`parametric_eq_factory_presets`).
 
 ## Reverb
 

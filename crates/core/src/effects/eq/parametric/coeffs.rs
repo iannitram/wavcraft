@@ -7,10 +7,42 @@ use soundcraft_dsp::biquad::{Coeffs, FilterType};
 use super::params::peq;
 use crate::effects::eq::common::{BUTTERWORTH_2, param_or};
 
-/// The Q of a standard 12 dB/oct shelf.
+/// The Q of a standard 12 dB/oct shelf (RBJ shelf slope `S = 1.0` at every gain).
 const SHELF_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
-/// The Q of a gentler 6 dB/oct-style shelf.
-const GENTLE_SHELF_Q: f32 = 0.5;
+
+/// Equivalent biquad Q for a gentle 6 dB/oct RBJ shelf (`S = 0.5`).
+/// In RBJ shelves with `S = 0.5`, `alpha = sin(w0)/2 * (sqrt(A) + 1/sqrt(A))`, so
+/// `Q = 1 / (sqrt(A) + 1/sqrt(A))` reproduces exact `S = 0.5` across all gains.
+fn gentle_shelf_q(gain_db: f64) -> f32 {
+    let a = 10f64.powf(gain_db.clamp(-48.0, 48.0) / 40.0);
+    let sq = a.sqrt();
+    (1.0 / (sq + 1.0 / sq)) as f32
+}
+
+/// Design a peaking biquad, delegating to `Coeffs::design` for `Q <= 100` (keeping bit-identity
+/// with `soundcraft-dsp` vectors) and using direct RBJ arithmetic for `Q > 100` up to 10,000.
+fn design_peak(freq_hz: f64, q: f64, gain_db: f64, sr: f32) -> Coeffs {
+    let q_clamped = q.clamp(0.05, 10_000.0);
+    if q_clamped <= 100.0 {
+        return Coeffs::design(FilterType::Peak, freq_hz as f32, q_clamped as f32, gain_db as f32, sr);
+    }
+    let fs = f64::from(sr).max(1.0);
+    let f = freq_hz.clamp(1.0, fs * 0.49);
+    let g = gain_db.clamp(-48.0, 48.0);
+    let w0 = 2.0 * PI * f / fs;
+    let (sw, cw) = w0.sin_cos();
+    let alpha = sw / (2.0 * q_clamped);
+    let a = 10f64.powf(g / 40.0);
+    let a0 = 1.0 + alpha / a;
+    let c = Coeffs {
+        b0: ((1.0 + alpha * a) / a0) as f32,
+        b1: ((-2.0 * cw) / a0) as f32,
+        b2: ((1.0 - alpha * a) / a0) as f32,
+        a1: ((-2.0 * cw) / a0) as f32,
+        a2: ((1.0 - alpha / a) / a0) as f32,
+    };
+    if [c.b0, c.b1, c.b2, c.a1, c.a2].iter().all(|v| v.is_finite()) { c } else { Coeffs::IDENTITY }
+}
 
 /// Filter order for a [`super::PEQ_PASS_SLOPES`] choice index (6..48 dB/Oct).
 fn pass_order(slope_idx: usize) -> usize {
@@ -57,7 +89,7 @@ pub fn parametric_coeffs(params: &[f64], sr: f32) -> Vec<Coeffs> {
     }
     let low_g = param_or(params, peq::LOW_GAIN, 0.0);
     if (mask & peq::BIT_LOW) != 0 && low_g != 0.0 {
-        let q = if (shelf & peq::SHELF_LOW_GENTLE) != 0 { GENTLE_SHELF_Q } else { SHELF_Q };
+        let q = if (shelf & peq::SHELF_LOW_GENTLE) != 0 { gentle_shelf_q(low_g) } else { SHELF_Q };
         out.push(Coeffs::design(FilterType::LowShelf, param_or(params, peq::LOW_FREQ, 40.0) as f32, q, low_g as f32, sr));
     }
     let bells = [
@@ -70,14 +102,14 @@ pub fn parametric_coeffs(params: &[f64], sr: f32) -> Vec<Coeffs> {
     for (bit, fi, gi, qi, df, dq) in bells {
         let g = param_or(params, gi, 0.0);
         if (mask & bit) != 0 && g != 0.0 {
-            let f = param_or(params, fi, df) as f32;
-            let q = param_or(params, qi, dq) as f32;
-            out.push(Coeffs::design(FilterType::Peak, f, q, g as f32, sr));
+            let f = param_or(params, fi, df);
+            let q = param_or(params, qi, dq);
+            out.push(design_peak(f, q, g, sr));
         }
     }
     let high_g = param_or(params, peq::HIGH_GAIN, 0.0);
     if (mask & peq::BIT_HIGH) != 0 && high_g != 0.0 {
-        let q = if (shelf & peq::SHELF_HIGH_GENTLE) != 0 { GENTLE_SHELF_Q } else { SHELF_Q };
+        let q = if (shelf & peq::SHELF_HIGH_GENTLE) != 0 { gentle_shelf_q(high_g) } else { SHELF_Q };
         out.push(Coeffs::design(FilterType::HighShelf, param_or(params, peq::HIGH_FREQ, 18000.0) as f32, q, high_g as f32, sr));
     }
     if param_or(params, peq::LP_ON, 0.0) >= 0.5 {

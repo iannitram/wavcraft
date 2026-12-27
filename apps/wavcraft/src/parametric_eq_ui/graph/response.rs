@@ -108,9 +108,9 @@ fn handle_node_interactions(
             && let Some(b) = GRAPH_BANDS.get(idx)
             && let Some(qi) = b.q_idx
         {
-            // Multiplicative step (~12% per scroll notch) gives uniform perceived Q bandwidth changes across 0.1..100.
+            // Multiplicative step (~12% per scroll notch) gives uniform perceived Q bandwidth changes across 0.05..10000.
             let factor = if wheel_y > 0.0 { 1.12 } else { 1.0 / 1.12 };
-            values[qi] = (values[qi] * factor).clamp(0.1, 100.0);
+            values[qi] = (values[qi] * factor).clamp(0.05, 10_000.0);
         }
     }
 }
