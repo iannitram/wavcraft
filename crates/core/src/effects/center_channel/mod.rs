@@ -16,8 +16,8 @@
 //! Fitted rather than solved: how the share falls with the phase difference (Phase
 //! Discrimination and Crossover Bleed). It matches sound that is in phase, and uncorrelated
 //! sound closely. A channel shifted by one constant phase angle passes as center more easily in
-//! Audition than here. Extract modes other than Center, High Voice's range and Spectral Decay
-//! Rate follow their descriptions and have not been measured.
+//! Audition than here. High Voice spans 140 to 20000 Hz (measured in Audition 2025). Extract modes
+//! other than Center and Spectral Decay Rate follow their descriptions and have not been measured.
 
 use std::io;
 

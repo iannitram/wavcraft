@@ -422,9 +422,9 @@ Measured in Audition 2025 at 48 kHz with panned, phase-shifted and independent n
 
 WavCraft matches panned and centred sound to 1 to 5 % on the presets. The phase rule is a fit: 2
 to 33 % off on independent noise in the two channels, depending on the preset, and further off
-for a channel shifted by a constant 45 degrees or more. Extract modes other than Center, High
-Voice's range and Spectral Decay Rate follow their names and have not been measured. Presets in
-WavCraft.
+for a channel shifted by a constant 45 degrees or more. High Voice spans 140 to 20000 Hz. Extract
+modes other than Center and Spectral Decay Rate follow their names and have not been measured.
+Presets in WavCraft.
 
 ### Graphic Phase Shifter
 - A phase-curve editor with points and a Spline Curves check box.

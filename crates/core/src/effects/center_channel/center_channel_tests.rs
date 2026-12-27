@@ -61,3 +61,9 @@ fn a_single_channel_passes_through() {
     open_stream(&CenterChannel, &parse_params(&CenterChannel, "").unwrap(), 1, RATE).unwrap().process_block(&[&x], &mut [&mut y]);
     assert_eq!(x, y);
 }
+
+#[test]
+fn named_frequency_ranges_match_audition() {
+    let high_voice = parse_params(&CenterChannel, "range=1").unwrap();
+    assert_eq!(range_hz(&high_voice), (140.0, 20_000.0));
+}

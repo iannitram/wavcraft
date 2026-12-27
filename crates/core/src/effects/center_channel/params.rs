@@ -23,7 +23,7 @@ pub const WINDOW_WIDTH: usize = 16;
 pub const EXTRACTS: &[&str] = &["Center", "Left", "Right", "Surround", "Custom"];
 pub const RANGES: &[&str] = &["Low Voice", "High Voice", "Bass", "Full Spectrum", "Custom"];
 /// The named ranges' start and end, Hz.
-pub const RANGE_HZ: [(f64, f64); 4] = [(90.0, 20_000.0), (180.0, 20_000.0), (20.0, 120.0), (20.0, 24_000.0)];
+pub const RANGE_HZ: [(f64, f64); 4] = [(90.0, 20_000.0), (140.0, 20_000.0), (20.0, 120.0), (20.0, 24_000.0)];
 pub const FFT_SIZES: &[&str] = &["512", "1024", "2048", "4096", "8192", "16384", "32768"];
 
 pub(super) static PARAMS: [ParamDesc; 17] = [
