@@ -23,6 +23,7 @@ mod dynamics_proc;
 mod eq_notch;
 mod generic;
 mod guitar_pitch;
+mod mastering;
 mod modulation;
 mod stereo_phase_sci;
 mod widgets;
@@ -86,6 +87,7 @@ fn bespoke_min_len(effect_id: &str) -> Option<usize> {
             wavcraft_core::effects::graphic_phase_shifter::POINTS + 2 * wavcraft_core::effects::graphic_phase_shifter::MAX_POINTS
         }
         "scientific_filter" => wavcraft_core::effects::scientific_filter::HIGH_WIDTH + 1,
+        "mastering" => wavcraft_core::effects::mastering::OUTPUT_GAIN_DB + 1,
         _ => return None,
     })
 }
@@ -122,6 +124,7 @@ pub fn body(ui: &mut Ui, effect_id: &str, descs: &[ParamDesc], values: &mut [f64
         "stereo_expander" => stereo_phase_sci::stereo_expander(ui, values),
         "graphic_phase_shifter" => stereo_phase_sci::graphic_phase_shifter(ui, values),
         "scientific_filter" => stereo_phase_sci::scientific_filter(ui, values),
+        "mastering" => mastering::mastering(ui, values),
         _ => generic::generic(ui, descs, values),
     }
 }
