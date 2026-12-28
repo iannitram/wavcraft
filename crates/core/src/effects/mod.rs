@@ -50,6 +50,7 @@ mod seam;
 pub mod speech_leveler;
 pub mod stereo_expander;
 mod stream;
+pub mod studio_reverb;
 mod time_shift;
 
 pub use channel_mixer::ChannelMixer;

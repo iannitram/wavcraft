@@ -60,6 +60,7 @@ pub fn factory_presets(id: &str) -> Vec<(&'static str, Vec<f64>)> {
         "stereo_expander" => modulation::stereo_expander(e, &mut out),
         "scientific_filter" => filters::scientific_filter(&mut out),
         "parametric_eq" => out = eq::parametric_eq(),
+        "studio_reverb" => reverb_delay::studio_reverb(e, &mut out),
         _ => {}
     }
     out
@@ -116,6 +117,7 @@ mod tests {
         assert_eq!(factory_presets("stereo_expander").len(), 7);
         assert_eq!(factory_presets("scientific_filter").len(), 8);
         assert_eq!(factory_presets("graphic_phase_shifter").len(), 11);
+        assert_eq!(factory_presets("studio_reverb").len(), 15);
         // 15 for 10 bands, 14 for 20 and 21 for 30, one (Default) shared.
         assert_eq!(factory_presets("graphic_eq").len(), 50);
         let toy = factory_presets("multiband_compressor").into_iter().find(|(n, _)| *n == "Toy").map(|(_, v)| v).unwrap_or_default();

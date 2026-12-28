@@ -25,6 +25,7 @@ mod generic;
 mod guitar_pitch;
 mod modulation;
 mod stereo_phase_sci;
+mod studio_reverb;
 mod widgets;
 
 #[cfg(test)]
@@ -86,6 +87,7 @@ fn bespoke_min_len(effect_id: &str) -> Option<usize> {
             wavcraft_core::effects::graphic_phase_shifter::POINTS + 2 * wavcraft_core::effects::graphic_phase_shifter::MAX_POINTS
         }
         "scientific_filter" => wavcraft_core::effects::scientific_filter::HIGH_WIDTH + 1,
+        "studio_reverb" => wavcraft_core::effects::studio_reverb::WET + 1,
         _ => return None,
     })
 }
@@ -122,6 +124,7 @@ pub fn body(ui: &mut Ui, effect_id: &str, descs: &[ParamDesc], values: &mut [f64
         "stereo_expander" => stereo_phase_sci::stereo_expander(ui, values),
         "graphic_phase_shifter" => stereo_phase_sci::graphic_phase_shifter(ui, values),
         "scientific_filter" => stereo_phase_sci::scientific_filter(ui, values),
+        "studio_reverb" => studio_reverb::studio_reverb(ui, values),
         _ => generic::generic(ui, descs, values),
     }
 }
