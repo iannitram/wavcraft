@@ -72,9 +72,11 @@ pub(super) fn distortion(ui: &mut Ui, v: &mut [f64], state: &mut BodyState) {
 }
 
 /// Everything that belongs to one curve: its smoothing, point count and points.
-fn side_values(v: &[f64], side: usize) -> Vec<f64> {
-    let mut out = vec![v[CURVE_SMOOTHING[side]], v[COUNT[side]]];
-    out.extend_from_slice(&v[POINTS[side]..POINTS[side] + 2 * MAX_POINTS]);
+fn side_values(v: &[f64], side: usize) -> [f64; 2 + 2 * MAX_POINTS] {
+    let mut out = [0.0; 2 + 2 * MAX_POINTS];
+    out[0] = v[CURVE_SMOOTHING[side]];
+    out[1] = v[COUNT[side]];
+    out[2..].copy_from_slice(&v[POINTS[side]..POINTS[side] + 2 * MAX_POINTS]);
     out
 }
 
@@ -162,7 +164,9 @@ fn graph(ui: &mut Ui, v: &mut [f64], side: usize) {
     painter.add(egui::Shape::line(line(other, &dist::points(v, other)), Stroke::new(1.0, color(other).gamma_multiply(GHOST))));
     painter.add(egui::Shape::line(line(side, &points), Stroke::new(1.5, color(side))));
     for p in &points {
-        painter.circle_filled(scale.at(*p), POINT_R, pal.text);
+        let center = scale.at(*p);
+        painter.circle_filled(center, POINT_R, pal.white);
+        painter.circle_stroke(center, POINT_R, Stroke::new(m.line_width, pal.black));
     }
 }
 

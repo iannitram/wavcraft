@@ -69,3 +69,20 @@ fn the_voice_modes_fade_in_a_sudden_tone() {
     assert!((start + 23.5).abs() < 3.0 && (middle + 10.0).abs() < 2.0 && end.abs() < 0.1, "{start} {middle} {end}");
     assert!(run(2.0)[0].abs() < 1.0);
 }
+
+#[test]
+fn process_block_handles_empty_and_mismatched_buffers() {
+    let mut s = open_stream(&VocalEnhancer, &[0.0], 2, RATE).unwrap();
+    s.process_block(&[], &mut []);
+    let (mut e0, mut e1) = (Vec::new(), Vec::new());
+    s.process_block(&[&[], &[]], &mut [&mut e0, &mut e1]);
+    let (in0, in1) = (vec![0.25f32; 64], vec![-0.25f32; 17]);
+    let (mut out0, mut out1) = (vec![0.0f32; 64], vec![0.0f32; 17]);
+    s.process_block(&[&in0, &in1], &mut [&mut out0, &mut out1]);
+    assert!(out0.iter().chain(&out1).all(|v| v.is_finite()));
+    let (mut m0, mut m1) = (vec![0.0f32; 32], vec![0.0f32; 32]);
+    s.process_block(&[&in0[..32]], &mut [&mut m0, &mut m1]);
+    let in2 = vec![0.1f32; 32];
+    s.process_block(&[&in0[..32], &in1[..16], &in2], &mut [&mut m0]);
+    assert!(m0.iter().chain(&m1).all(|v| v.is_finite()));
+}

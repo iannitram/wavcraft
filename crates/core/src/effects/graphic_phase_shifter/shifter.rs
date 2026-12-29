@@ -101,16 +101,18 @@ impl Latent for Shifter {
         self.m + self.m / 2
     }
     fn run(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
-        let frames = input.first().map_or(0, |c| c.len());
         let chans = input.len().min(output.len()).min(self.on.len());
+        let frames = input[..chans].iter().map(|c| c.len()).chain(output[..chans].iter().map(|c| c.len())).min().unwrap_or(0);
         for f in 0..frames {
             for c in 0..chans {
-                let raw = f64::from(input[c][f]);
+                let raw = f64::from(input[c].get(f).copied().unwrap_or(0.0));
                 self.ins[c].push(if raw.is_finite() { raw } else { 0.0 });
                 if self.ins[c].len() == self.m {
                     self.block(c);
                 }
-                output[c][f] = self.outs[c].pop_front().unwrap_or(0.0);
+                if let Some(slot) = output[c].get_mut(f) {
+                    *slot = self.outs[c].pop_front().unwrap_or(0.0);
+                }
             }
         }
     }

@@ -132,20 +132,26 @@ impl Latent for Chain {
         self.look
     }
     fn run(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
-        let frames = input.first().map_or(0, |c| c.len());
+        let chans = input.len().min(output.len()).min(self.lanes.len());
+        let inputs = &input[..chans];
+        let outputs = &mut output[..chans];
+        let frames = inputs.iter().map(|c| c.len()).chain(outputs.iter().map(|c| c.len())).min().unwrap_or(0);
         for f in 0..frames {
             let clean = |x: f32| if x.is_finite() { f64::from(x) } else { 0.0 };
-            let soft = self.softener.as_mut().map_or(1.0, |s| s.gain(input.iter().map(|i| clean(i[f]))));
+            let soft = self.softener.as_mut().map_or(1.0, |s| s.gain(inputs.iter().map(|i| clean(i.get(f).copied().unwrap_or(0.0)))));
             let mut peak = 0.0f64;
-            for ((i, lane), held) in input.iter().zip(&mut self.lanes).zip(&mut self.frame) {
-                *held = lane.before.iter_mut().fold(clean(i[f]) * soft, |y, q| q.tick(y));
+            for ((i, lane), held) in inputs.iter().zip(&mut self.lanes).zip(&mut self.frame) {
+                let x = clean(i.get(f).copied().unwrap_or(0.0));
+                *held = lane.before.iter_mut().fold(x * soft, |y, q| q.tick(y));
                 peak = peak.max(held.abs());
             }
             let g = self.step(peak) * self.makeup;
-            for ((o, lane), held) in output.iter_mut().zip(&mut self.lanes).zip(&self.frame) {
+            for ((o, lane), held) in outputs.iter_mut().zip(&mut self.lanes).zip(&self.frame) {
                 lane.line.push_back(*held);
                 let y = lane.line.pop_front().unwrap_or(0.0) * g;
-                o[f] = lane.after.iter_mut().fold(y, |y, q| q.tick(y)) as f32;
+                if let Some(slot) = o.get_mut(f) {
+                    *slot = lane.after.iter_mut().fold(y, |y, q| q.tick(y)) as f32;
+                }
             }
         }
     }

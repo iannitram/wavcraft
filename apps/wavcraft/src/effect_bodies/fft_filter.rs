@@ -140,7 +140,9 @@ fn graph(ui: &mut Ui, v: &mut [f64]) {
         .collect();
     painter.add(egui::Shape::line(line, Stroke::new(1.5, pal.accent)));
     for p in &pts {
-        painter.circle_filled(scale.at(*p), POINT_R, pal.text);
+        let center = scale.at(*p);
+        painter.circle_filled(center, POINT_R, pal.white);
+        painter.circle_stroke(center, POINT_R, Stroke::new(m.line_width, pal.black));
     }
 }
 

@@ -1,5 +1,5 @@
 use super::super::factory_presets::factory_presets;
-use super::super::parse_params;
+use super::super::{open_stream, parse_params};
 use super::*;
 
 /// The filter's gain in dB at `hz`, from its taps.
@@ -57,4 +57,20 @@ fn every_window_and_size_keeps_a_flat_curve_flat() {
             assert!(h.iter().enumerate().all(|(i, v)| i == h.len() / 2 || v.abs() < 1e-9));
         }
     }
+}
+
+#[test]
+fn process_block_handles_empty_and_mismatched_stereo_slices() {
+    let p = parse_params(&FftFilter, "fft_size=0").unwrap();
+    let mut s = open_stream(&FftFilter, &p, 2, 48_000).unwrap();
+    s.process_block(&[], &mut []);
+    let (mut e0, mut e1) = (Vec::new(), Vec::new());
+    s.process_block(&[&[], &[]], &mut [&mut e0, &mut e1]);
+    let (in0, in1) = (vec![0.25f32; 64], vec![-0.25f32; 17]);
+    let (mut out0, mut out1) = (vec![0.0f32; 64], vec![0.0f32; 17]);
+    s.process_block(&[&in0, &in1], &mut [&mut out0, &mut out1]);
+    assert!(out0.iter().chain(&out1).all(|v| v.is_finite()));
+    let (mut m0, mut m1) = (vec![0.0f32; 32], vec![0.0f32; 32]);
+    s.process_block(&[&in0[..32]], &mut [&mut m0, &mut m1]);
+    assert!(m0.iter().chain(&m1).all(|v| v.is_finite()));
 }
