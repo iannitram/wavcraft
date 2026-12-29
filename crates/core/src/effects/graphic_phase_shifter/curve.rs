@@ -24,7 +24,7 @@ impl PhaseCurve {
         let spline = p.get(SPLINE).copied().unwrap_or(0.0) >= 0.5;
         let x = |f: f64| if log { f.max(1e-3).log10() } else { f };
         let pts: Vec<(f64, f64)> = points(p).into_iter().map(|(f, d)| (x(f), d)).collect();
-        let mut sorted = if spline { bspline(&pts) } else { pts };
+        let mut sorted = if spline { bspline(&pts, 1) } else { pts };
         sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
         PhaseCurve { log, sorted }
     }
@@ -42,7 +42,7 @@ pub fn phase_at(p: &[f64], freqs: &[f64]) -> Vec<f64> {
 }
 
 /// Linear interpolation along `pts` (sorted by x), flat past both ends.
-fn interp(pts: &[(f64, f64)], x: f64) -> f64 {
+pub(in crate::effects) fn interp(pts: &[(f64, f64)], x: f64) -> f64 {
     let (Some(first), Some(last)) = (pts.first(), pts.last()) else { return 0.0 };
     if x <= first.0 {
         return first.1;
@@ -58,13 +58,14 @@ fn interp(pts: &[(f64, f64)], x: f64) -> f64 {
 /// Samples per B-spline segment.
 const SPLINE_STEPS: usize = 64;
 
-/// A uniform cubic B-spline through control points `pts`, each end doubled, sampled densely.
-fn bspline(pts: &[(f64, f64)]) -> Vec<(f64, f64)> {
+/// A uniform cubic B-spline over control points `pts`, sampled densely. Each end point is used
+/// `extra` more times.
+pub(in crate::effects) fn bspline(pts: &[(f64, f64)], extra: usize) -> Vec<(f64, f64)> {
     let (Some(&first), Some(&last)) = (pts.first(), pts.last()) else { return Vec::new() };
-    let mut c = Vec::with_capacity(pts.len() + 2);
-    c.push(first);
+    let mut c = Vec::with_capacity(pts.len() + 2 * extra);
+    c.extend(std::iter::repeat_n(first, extra));
     c.extend_from_slice(pts);
-    c.push(last);
+    c.extend(std::iter::repeat_n(last, extra));
     let mut out = Vec::with_capacity(c.len() * SPLINE_STEPS);
     for w in c.windows(4) {
         for s in 0..SPLINE_STEPS {

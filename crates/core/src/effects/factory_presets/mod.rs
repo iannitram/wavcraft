@@ -5,6 +5,8 @@
 //! a setting to an effect leaves its presets intact. Controls WavCraft does not implement
 //! (Graphic Equalizer Accuracy, Pitch Shifter splicing settings) are omitted.
 
+mod center_channel;
+mod distortion;
 mod dynamics;
 mod dynamics_processing;
 mod eq;
@@ -58,11 +60,20 @@ pub fn factory_presets(id: &str) -> Vec<(&'static str, Vec<f64>)> {
         "dynamics_processing" => dynamics_processing::dynamics_processing(e, &mut out),
         "graphic_phase_shifter" => filters::graphic_phase_shifter(e, &mut out),
         "stereo_expander" => modulation::stereo_expander(e, &mut out),
+        "fft_filter" => filters::fft_filter(e, &mut out),
+        "vocal_enhancer" => vocal_enhancer(e, &mut out),
+        "center_channel" => center_channel::center_channel(e, &mut out),
+        "distortion" => distortion::distortion(e, &mut out),
         "scientific_filter" => filters::scientific_filter(&mut out),
         "parametric_eq" => out = eq::parametric_eq(),
         _ => {}
     }
     out
+}
+
+/// Vocal Enhancer's presets are its three modes by name.
+fn vocal_enhancer(e: &dyn Effect, out: &mut Vec<(&'static str, Vec<f64>)>) {
+    out.extend([("High Tone", 1.0), ("Low Tone", 0.0), ("Music", 2.0)].map(|(name, mode)| preset(e, name, &[("mode", mode)])));
 }
 
 #[cfg(test)]
@@ -116,6 +127,10 @@ mod tests {
         assert_eq!(factory_presets("stereo_expander").len(), 7);
         assert_eq!(factory_presets("scientific_filter").len(), 8);
         assert_eq!(factory_presets("graphic_phase_shifter").len(), 11);
+        assert_eq!(factory_presets("distortion").len(), 11);
+        assert_eq!(factory_presets("fft_filter").len(), 24);
+        assert_eq!(factory_presets("center_channel").len(), 8);
+        assert_eq!(factory_presets("vocal_enhancer").len(), 4);
         // 15 for 10 bands, 14 for 20 and 21 for 30, one (Default) shared.
         assert_eq!(factory_presets("graphic_eq").len(), 50);
         let toy = factory_presets("multiband_compressor").into_iter().find(|(n, _)| *n == "Toy").map(|(_, v)| v).unwrap_or_default();

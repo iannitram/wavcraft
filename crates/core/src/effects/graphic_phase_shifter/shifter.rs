@@ -15,7 +15,7 @@ pub(super) fn chosen(p: &[f64], doc: &[usize]) -> Vec<bool> {
 }
 
 /// An overlap-add FFT convolver with blocks as long as the filter. Latency: block + half the taps.
-pub(super) struct Shifter {
+pub(in crate::effects) struct Shifter {
     m: usize,
     on: Vec<bool>,
     spec: Vec<Complex64>,
@@ -30,7 +30,11 @@ pub(super) struct Shifter {
 
 impl Shifter {
     pub(super) fn new(p: &[f64], on: Vec<bool>, rate: u32) -> Shifter {
-        let h = taps(p, f64::from(rate.max(1)));
+        Shifter::from_taps(&taps(p, f64::from(rate.max(1))), on)
+    }
+
+    /// A filter with the taps `h` (their centre is `h.len() / 2`) on the channels `on`.
+    pub(in crate::effects) fn from_taps(h: &[f64], on: Vec<bool>) -> Shifter {
         let m = h.len();
         let n = 2 * m;
         let mut planner = FftPlanner::<f64>::new();

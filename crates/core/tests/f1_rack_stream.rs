@@ -249,6 +249,8 @@ fn slot_args(id: &str) -> &'static str {
         "dynamics_processing" => "lookahead_ms=0 t1_db=-30 s0_type=1 s0_ratio=4",
         "hard_limiter" => "boost_db=20",
         "stereo_expander" => "expand=200",
+        "fft_filter" => "p1_db=-6 p2_db=-6",
+        "distortion" => "pos_points=3 p2_in=-30 p2_out=-10 p3_in=0 p3_out=0",
         "graphic_phase_shifter" => "p1_deg=90 p2_deg=90",
         _ => "",
     }
@@ -263,7 +265,7 @@ fn f1_every_slot_menu_effect_changes_audio_like_offline() {
     for e in list {
         let id = e.id();
         let args = slot_args(id);
-        let input = if id == "channel_mixer" || id == "stereo_expander" { &stereo } else { &mono };
+        let input = if matches!(id, "channel_mixer" | "stereo_expander" | "center_channel") { &stereo } else { &mono };
         let want = offline(id, args, input);
         let mut got = through_rack(id, args, input, 1024);
         // The Hard Limiter looks ahead 7 ms and the compressors 1 ms: the rack delays by that
@@ -271,7 +273,11 @@ fn f1_every_slot_menu_effect_changes_audio_like_offline() {
         // are still in the delay line, so those come from the offline run.
         let lag = match id {
             "hard_limiter" => 336,
-            "single_band_compressor" | "tube_compressor" => 48,
+            "single_band_compressor" | "tube_compressor" | "vocal_enhancer" => 48,
+            // FFT Size 2048: a block as long as the taps, and half of them.
+            "fft_filter" => 3072,
+            // One block: 54.9 % of FFT Size 8192.
+            "center_channel" => 4496,
             // FFT Size 4096: 1024 taps, a 1024-frame block and half the taps.
             "graphic_phase_shifter" => 1536,
             _ => 0,
