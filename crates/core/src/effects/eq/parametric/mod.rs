@@ -22,12 +22,17 @@ fn parametric_run(params: &[f64], channels: usize, sr: f32) -> ParametricRun {
     let master_db = param_or(params, peq::MASTER_GAIN, 0.0);
     let gain = if master_db.abs() < 1e-6 { 1.0 } else { 10f64.powf(master_db / 20.0) as f32 };
     let ultra_quiet = param_or(params, peq::ULTRA_QUIET, 0.0) >= 0.5;
-    let sections = parametric_coeffs(params, sr);
-    ParametricRun::from_sections(&sections, channels, gain, ultra_quiet)
+    if ultra_quiet || coeffs::has_high_q_bell(params) {
+        let sections64 = coeffs::parametric_coeffs64(params, sr);
+        ParametricRun::from_sections64(&sections64, channels, gain)
+    } else {
+        let sections = parametric_coeffs(params, sr);
+        ParametricRun::from_sections(&sections, channels, gain, false)
+    }
 }
 
 /// Parametric Equalizer: high-pass (6..48 dB/Oct), low shelf, five peaking bells, high shelf,
-/// low-pass (6..48 dB/Oct), master gain (-80..+40 dB), band enables, Ultra-Quiet mode, and bypass.
+/// low-pass (6..48 dB/Oct), master gain (-96..+48 dB), band enables, Ultra-Quiet mode, and bypass.
 pub struct ParametricEq;
 
 impl Effect for ParametricEq {
@@ -42,32 +47,32 @@ impl Effect for ParametricEq {
     /// Return the 32-parameter descriptor table for shelves, five bells, pass filters, and EQ options.
     fn parameters(&self) -> &'static [ParamDesc] {
         const P: &[ParamDesc] = &[
-            ParamDesc::frequency("low_freq", "Low shelf frequency", 20.0, 20000.0, 40.0),
+            ParamDesc::frequency("low_freq", "Low shelf frequency", 20.0, 24000.0, 40.0),
             ParamDesc::db("low_gain_db", "Low shelf gain", -48.0, 48.0, 0.0),
-            ParamDesc::frequency("mid1_freq", "Band 1 frequency", 20.0, 20000.0, 50.0),
+            ParamDesc::frequency("mid1_freq", "Band 1 frequency", 20.0, 24000.0, 50.0),
             ParamDesc::db("mid1_gain_db", "Band 1 gain", -48.0, 48.0, 0.0),
-            ParamDesc::number("mid1_q", "Band 1 Q", 0.1, 100.0, 2.0, ""),
-            ParamDesc::frequency("mid2_freq", "Band 2 frequency", 20.0, 20000.0, 200.0),
+            ParamDesc::number("mid1_q", "Band 1 Q", 0.05, 10000.0, 2.0, ""),
+            ParamDesc::frequency("mid2_freq", "Band 2 frequency", 20.0, 24000.0, 200.0),
             ParamDesc::db("mid2_gain_db", "Band 2 gain", -48.0, 48.0, 0.0),
-            ParamDesc::number("mid2_q", "Band 2 Q", 0.1, 100.0, 2.0, ""),
-            ParamDesc::frequency("high_freq", "High shelf frequency", 20.0, 20000.0, 18000.0),
+            ParamDesc::number("mid2_q", "Band 2 Q", 0.05, 10000.0, 2.0, ""),
+            ParamDesc::frequency("high_freq", "High shelf frequency", 20.0, 24000.0, 18000.0),
             ParamDesc::db("high_gain_db", "High shelf gain", -48.0, 48.0, 0.0),
-            ParamDesc::frequency("mid3_freq", "Band 3 frequency", 20.0, 20000.0, 800.0),
+            ParamDesc::frequency("mid3_freq", "Band 3 frequency", 20.0, 24000.0, 800.0),
             ParamDesc::db("mid3_gain_db", "Band 3 gain", -48.0, 48.0, 0.0),
-            ParamDesc::number("mid3_q", "Band 3 Q", 0.1, 100.0, 2.0, ""),
-            ParamDesc::frequency("mid4_freq", "Band 4 frequency", 20.0, 20000.0, 3200.0),
+            ParamDesc::number("mid3_q", "Band 3 Q", 0.05, 10000.0, 2.0, ""),
+            ParamDesc::frequency("mid4_freq", "Band 4 frequency", 20.0, 24000.0, 3200.0),
             ParamDesc::db("mid4_gain_db", "Band 4 gain", -48.0, 48.0, 0.0),
-            ParamDesc::number("mid4_q", "Band 4 Q", 0.1, 100.0, 2.0, ""),
-            ParamDesc::frequency("mid5_freq", "Band 5 frequency", 20.0, 20000.0, 12800.0),
+            ParamDesc::number("mid4_q", "Band 4 Q", 0.05, 10000.0, 2.0, ""),
+            ParamDesc::frequency("mid5_freq", "Band 5 frequency", 20.0, 24000.0, 12800.0),
             ParamDesc::db("mid5_gain_db", "Band 5 gain", -48.0, 48.0, 0.0),
-            ParamDesc::number("mid5_q", "Band 5 Q", 0.1, 100.0, 2.0, ""),
+            ParamDesc::number("mid5_q", "Band 5 Q", 0.05, 10000.0, 2.0, ""),
             ParamDesc::number("hp_on", "High-pass enabled", 0.0, 1.0, 0.0, ""),
-            ParamDesc::frequency("hp_freq", "High-pass frequency", 20.0, 20000.0, 40.0),
+            ParamDesc::frequency("hp_freq", "High-pass frequency", 20.0, 24000.0, 40.0),
             ParamDesc::choice("hp_slope", "High-pass slope", PEQ_PASS_SLOPES, 3),
             ParamDesc::number("lp_on", "Low-pass enabled", 0.0, 1.0, 0.0, ""),
-            ParamDesc::frequency("lp_freq", "Low-pass frequency", 20.0, 20000.0, 18000.0),
+            ParamDesc::frequency("lp_freq", "Low-pass frequency", 20.0, 24000.0, 18000.0),
             ParamDesc::choice("lp_slope", "Low-pass slope", PEQ_PASS_SLOPES, 3),
-            ParamDesc::db("master_gain_db", "Master gain", -80.0, 40.0, 0.0),
+            ParamDesc::db("master_gain_db", "Master gain", -96.0, 48.0, 0.0),
             ParamDesc::number("band_mask", "Enabled bands", 0.0, 127.0, 127.0, ""),
             ParamDesc::number("shelf_flags", "Shelf slope flags", 0.0, 3.0, 0.0, ""),
             ParamDesc::number("constant_width", "Constant Width mode", 0.0, 1.0, 0.0, ""),

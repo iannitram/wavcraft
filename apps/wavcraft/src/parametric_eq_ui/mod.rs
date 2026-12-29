@@ -1,5 +1,5 @@
 //! Custom Audition-style Parametric Equalizer dialog UI: interactive frequency-response graph
-//! with draggable L/1-5/H (and HP/LP) nodes, vertical Gain fader (-80..+40 dB), 9-column
+//! with draggable L/1-5/H (and HP/LP) nodes, vertical Gain fader (-96..+48 dB), 9-column
 //! HP/L/1-5/H/LP parameter matrix, Constant Q/Width, Ultra-Quiet, 30/96 dB range, Presets row,
 //! and Power / Preview / Apply / Close controls.
 
@@ -16,7 +16,7 @@ use crate::effect_dialog::Answer;
 use crate::theme;
 
 const MIN_HZ: f64 = 20.0;
-const MAX_HZ: f64 = 20_000.0;
+const MAX_HZ: f64 = 24_000.0;
 const GRAPH_H: f32 = 236.0;
 
 /// Persistent UI-only state kept on an open Parametric Equalizer dialog.

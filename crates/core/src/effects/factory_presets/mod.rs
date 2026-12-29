@@ -134,6 +134,7 @@ mod tests {
         assert_eq!(factory_presets("center_channel").len(), 8);
         assert_eq!(factory_presets("vocal_enhancer").len(), 4);
         assert_eq!(factory_presets("mastering").len(), 11);
+        assert_eq!(factory_presets("parametric_eq").len(), 12);
         // 15 for 10 bands, 14 for 20 and 21 for 30, one (Default) shared.
         assert_eq!(factory_presets("graphic_eq").len(), 50);
         let toy = factory_presets("multiband_compressor").into_iter().find(|(n, _)| *n == "Toy").map(|(_, v)| v).unwrap_or_default();

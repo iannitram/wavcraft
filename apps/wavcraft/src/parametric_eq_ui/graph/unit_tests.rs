@@ -58,3 +58,15 @@ fn the_axis_units_are_not_cut_off_or_printed_over() {
     let (bottom, last) = (find("-15").unwrap_or(Rect::NOTHING), find("20k").unwrap_or(Rect::NOTHING));
     assert!(bottom.is_positive() && !db.intersects(bottom) && !db.intersects(last), "{db:?} over {bottom:?} or {last:?}");
 }
+
+#[test]
+fn max_hz_fader_span_and_constant_width_invariants() {
+    assert_eq!(MAX_HZ, 24_000.0);
+    let plot = Rect::from_min_size(pos2(0.0, 0.0), vec2(576.0, 236.0));
+    assert!((x_to_hz(hz_to_x(21_781.0, plot), plot) - 21_781.0).abs() < 1.0);
+    for &(freq, q) in &[(20.0_f64, 0.05_f64), (1_000.0, 10_000.0), (24_000.0, 0.05), (24_000.0, 10_000.0)] {
+        let width_hz = (freq / q.max(0.05)).clamp(0.01, 480_000.0);
+        let q_back = (freq / width_hz.max(0.01)).clamp(0.05, 10_000.0);
+        assert!((q_back - q).abs() / q < 1e-6, "freq={freq} q={q} -> width={width_hz} -> q_back={q_back}");
+    }
+}

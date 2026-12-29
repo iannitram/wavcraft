@@ -4,14 +4,14 @@ use egui::Rect;
 
 use crate::parametric_eq_ui::{MAX_HZ, MIN_HZ};
 
-/// Maps a frequency in Hz (clamped to 20–20,000 Hz) to an x pixel coordinate on the logarithmic plot axis.
+/// Maps a frequency in Hz (clamped to 20–24,000 Hz) to an x pixel coordinate on the logarithmic plot axis.
 pub(super) fn hz_to_x(hz: f64, plot: Rect) -> f32 {
     let f = hz.clamp(MIN_HZ, MAX_HZ);
     let t = (f / MIN_HZ).ln() / (MAX_HZ / MIN_HZ).ln();
     plot.left() + t as f32 * plot.width()
 }
 
-/// Inverse of `hz_to_x`: maps a plot x pixel coordinate back to a frequency in Hz on the 20–20,000 Hz log scale.
+/// Inverse of `hz_to_x`: maps a plot x pixel coordinate back to a frequency in Hz on the 20–24,000 Hz log scale.
 pub(super) fn x_to_hz(x: f32, plot: Rect) -> f64 {
     let t = f64::from(((x - plot.left()) / plot.width().max(1.0)).clamp(0.0, 1.0));
     (MIN_HZ * (MAX_HZ / MIN_HZ).powf(t)).clamp(MIN_HZ, MAX_HZ)

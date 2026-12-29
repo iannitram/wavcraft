@@ -44,7 +44,7 @@ raw export from Audition is pasted in.
 | Center Channel Extractor | Audition layout and presets; the phase rule is a fit. Release builds leave it out |
 | Vocal Enhancer | The three modes and presets; the onset softening is a fit. Release builds leave it out |
 | Full Reverb, Reverb, Convolution Reverb, Studio Reverb, Doppler Shifter, DeNoise, Adaptive Noise Reduction, Automatic Click Remover, Automatic Phase Correction, DeReverb | Not built with these controls yet |
-| Parametric Equalizer | WavCraft's own Audition-style dialog. Audition's preset values have not been read |
+| Parametric Equalizer | Audition-style dialog and all 12 Audition factory presets |
 | DeHummer | In WavCraft with different controls |
 
 Markers, multitrack routing and keyboard shortcuts are recorded here. WavCraft's differences
