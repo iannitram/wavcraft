@@ -19,7 +19,7 @@ fn titles_follow_audition() {
 
 #[test]
 fn short_values_fall_back_to_generic_without_panicking() {
-    const BESPOKE_IDS: [&str; 30] = [
+    const BESPOKE_IDS: [&str; 31] = [
         "amplify",
         "channel_mixer",
         "deesser",
@@ -50,6 +50,7 @@ fn short_values_fall_back_to_generic_without_panicking() {
         "scientific_filter",
         "vocal_enhancer",
         "mastering",
+        "studio_reverb",
     ];
     let ctx = egui::Context::default();
     let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {

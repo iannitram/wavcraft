@@ -264,7 +264,7 @@ widths, 15 dB) shows order 66 in Audition, and no textbook Butterworth estimate 
 Presets in WavCraft.
 
 ### FFT Filter
-- A response curve editor with Logarithmic or Linear frequency scale and a Spline Curves check box.
+- A curve editor with Logarithmic or Linear frequency scale and a Spline Curves check box.
 - Advanced settings: FFT Size from 32 to 32768, and Window: Triangular, Hann, Hamming, Blackman,
   Gaussian, Blackman-Harris, Kaiser (140 dB) or Kaiser (180 dB).
 
@@ -301,7 +301,7 @@ Presets in WavCraft (`parametric_eq_factory_presets`).
 
 ## Reverb
 
-Not in WavCraft with these controls yet.
+Studio Reverb is built with Audition's controls and presets (`OUT_OF_V1`). WavCraft's existing v1 `reverb` effect stays unchanged. Full Reverb, Audition Reverb, and Convolution Reverb are not built with these controls yet.
 
 ### Reverb
 - Decay Time, Pre-Delay Time, Diffusion and Perception (Absorbent to Reflective).
@@ -324,8 +324,16 @@ Two tabs and an output section.
 Audition's impulses are its own recordings. WavCraft would need its own impulses.
 
 ### Studio Reverb
-- Room Size, Decay, Early Reflections, Width, High and Low Frequency Cut, Damping and Diffusion.
-- Dry and Wet.
+- Characteristics: Room Size (`1` to `100`, default `70`), Decay (`200` to `10000 ms`, default `2500 ms`), Early Reflections (`0` to `100 %`, default `52 %`), Width (`0` to `100`, default `25`), High Frequency Cut (`20` to `20000 Hz`, default `13800 Hz`), Low Frequency Cut (`20` to `4000 Hz`, default `880 Hz`), Damping (`0` to `100 %`, default `50 %`), Diffusion (`0` to `100 %`, default `50 %`).
+- Output Level: Dry (`0` to `100 %`, default `75 %`), Wet (`0` to `100 %`, default `25 %`).
+
+Measured in Audition 2025 at 48 kHz on left-only and dual-mono impulses:
+- Dry scales linearly as `dry / 100`.
+- Width applies a linear stereo crossmix after independent dual-mono reverb tanks: `L' = (1 + w)/2 * L + (1 - w)/2 * R`, `R' = (1 - w)/2 * L + (1 + w)/2 * R` (`w = width / 100`). At `Width = 100` an L-only impulse leaves R completely dry; at `Width = 0` L and R receive equal mono `(L + R) / 2`.
+- Onset delay scales linearly with Room Size (`31.25 ms` at Room Size `70`, `41.67 ms` at Room Size `90`).
+- Early Reflections lifts early and late wet energy (+12 dB from 0 % to 100 %); Damping darkens high frequencies and shortens tail decay.
+
+Presets in WavCraft.
 
 ## Special
 
