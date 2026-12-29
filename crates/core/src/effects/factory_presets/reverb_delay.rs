@@ -82,3 +82,39 @@ pub(super) fn analog_delay(e: &dyn Effect, out: &mut Vec<(&'static str, Vec<f64>
         out.push(preset(e, name, &set));
     }
 }
+
+/// Add all 14 named Audition Studio Reverb presets after `(Default)`.
+pub(super) fn studio_reverb(e: &dyn Effect, out: &mut Vec<(&'static str, Vec<f64>)>) {
+    #[allow(clippy::type_complexity)]
+    let list: [(&'static str, f64, f64, f64, f64, f64, f64, f64, f64, f64, f64); 14] = [
+        ("Drum Plate (large)", 70.0, 2500.0, 52.0, 25.0, 13_800.0, 50.0, 50.0, 50.0, 65.0, 35.0),
+        ("Drum Plate (medium)", 80.0, 3500.0, 50.0, 100.0, 12_000.0, 500.0, 30.0, 30.0, 70.0, 30.0),
+        ("Drum Plate (small)", 60.0, 2000.0, 30.0, 60.0, 14_000.0, 525.0, 20.0, 0.0, 60.0, 40.0),
+        ("Great Hall", 70.0, 6000.0, 20.0, 85.0, 4000.0, 300.0, 100.0, 70.0, 60.0, 40.0),
+        ("Guitar Amp Verb (mono)", 20.0, 3500.0, 0.0, 9.0, 20_000.0, 500.0, 0.0, 0.0, 70.0, 30.0),
+        ("Guitar Amp Verb (stereo)", 20.0, 3500.0, 60.0, 100.0, 14_500.0, 500.0, 0.0, 0.0, 70.0, 30.0),
+        ("Mastering Reverb", 30.0, 500.0, 30.0, 40.0, 14_001.0, 600.0, 40.0, 20.0, 80.0, 20.0),
+        ("Outside Club", 100.0, 2000.0, 100.0, 50.0, 897.0, 385.0, 80.0, 20.0, 0.0, 80.0),
+        ("Room Ambience 1", 50.0, 1000.0, 40.0, 90.0, 9000.0, 250.0, 15.0, 10.0, 80.0, 20.0),
+        ("Room Ambience 2", 30.0, 1600.0, 40.0, 30.0, 6500.0, 225.0, 0.0, 20.0, 70.0, 30.0),
+        ("Swirly Reverb", 70.0, 2500.0, 52.0, 25.0, 13_800.0, 800.0, 50.0, 50.0, 75.0, 25.0),
+        ("Vocal Reverb (large)", 100.0, 5250.0, 30.0, 96.0, 6000.0, 550.0, 50.0, 85.0, 50.0, 50.0),
+        ("Vocal Reverb (medium)", 90.0, 3500.0, 40.0, 90.0, 5800.0, 350.0, 35.0, 70.0, 60.0, 40.0),
+        ("Vocal Reverb (small)", 10.0, 2400.0, 60.0, 100.0, 6000.0, 400.0, 80.0, 100.0, 70.0, 30.0),
+    ];
+    for (name, room, decay, er, width, hi, lo, damp, diff, dry, wet) in list {
+        let set = [
+            ("room_size", room),
+            ("decay_ms", decay),
+            ("early_reflections", er),
+            ("width", width),
+            ("high_cut_hz", hi),
+            ("low_cut_hz", lo),
+            ("damping", damp),
+            ("diffusion", diff),
+            ("dry", dry),
+            ("wet", wet),
+        ];
+        out.push(preset(e, name, &set));
+    }
+}

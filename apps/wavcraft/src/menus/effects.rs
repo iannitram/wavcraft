@@ -69,7 +69,7 @@ pub const EFFECT_GROUPS: &[(&str, &[&str])] = &[
         "Noise Reduction / Restoration",
         &["effect.noise_reduction", "effect.dc_offset", "effect.phase_correction", "effect.dehummer", "effect.dereverb"],
     ),
-    ("Reverb", &["effect.reverb", "effect.plate"]),
+    ("Reverb", &["effect.reverb", "effect.studio_reverb", "effect.plate"]),
     ("Special", &["effect.distortion", "effect.guitar_suite", "effect.mastering", "effect.saturator", "effect.vocal_enhancer"]),
     ("Stereo Imagery", &["effect.center_channel", "effect.graphic_phase_shifter", "effect.stereo_expander"]),
     ("Time and Pitch", &["effect.pitch_shift", "effect.time_shift"]),

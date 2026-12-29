@@ -129,6 +129,10 @@ fn new_effect_streams_reset_deterministically() {
         ),
         ("dehummer", "frequency=60 q=60 gain_db=-60 harmonics=8 slope=50 hum_only=0"),
         ("dehummer", "frequency=1000 q=30 gain_db=-60 harmonics=1 slope=50 hum_only=1"),
+        (
+            "studio_reverb",
+            "room_size=90 decay_ms=3500 early_reflections=40 width=90 high_cut_hz=5800 low_cut_hz=350 damping=35 diffusion=70 dry=60 wet=40",
+        ),
     ] {
         let e = effects::find(id).unwrap();
         let params = effects::parse_params(e, args).unwrap();
