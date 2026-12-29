@@ -1,10 +1,14 @@
 //! Built-in Audition 2025 factory presets for [`super::ParametricEq`].
 
+mod specs_a;
+mod specs_b;
+
 use super::ParametricEq;
 use super::params::peq;
 use crate::effects::Effect;
 
-struct PresetSpec {
+/// Compact specification for one Parametric Equalizer factory preset.
+pub(super) struct PresetSpec {
     name: &'static str,
     master_db: f64,
     hp: (bool, f64, usize),
@@ -16,6 +20,7 @@ struct PresetSpec {
     range_96: bool,
 }
 
+/// Expand a [`PresetSpec`] into its full 32-element parameter array.
 fn build(spec: &PresetSpec) -> (&'static str, Vec<f64>) {
     let mut v: Vec<f64> = ParametricEq.parameters().iter().map(|d| d.default).collect();
     v[peq::MASTER_GAIN] = spec.master_db;
@@ -74,181 +79,5 @@ fn build(spec: &PresetSpec) -> (&'static str, Vec<f64>) {
 
 /// All 12 Audition 2025 Parametric Equalizer factory presets `(name, 32-value param array)`.
 pub fn parametric_eq_factory_presets() -> Vec<(&'static str, Vec<f64>)> {
-    const SPECS: &[PresetSpec] = &[
-        PresetSpec {
-            name: "(Default)",
-            master_db: 0.0,
-            hp: (false, 40.0, 3),
-            low: (true, 40.0, 0.0, true),
-            bells: [(true, 50.0, 0.0, 2.0), (true, 200.0, 0.0, 2.0), (true, 800.0, 0.0, 2.0), (true, 3200.0, 0.0, 2.0), (true, 12800.0, 0.0, 2.0)],
-            high: (true, 18000.0, 0.0, true),
-            lp: (false, 18000.0, 3),
-            ultra_quiet: false,
-            range_96: false,
-        },
-        PresetSpec {
-            name: "Acoustic Guitar",
-            master_db: 0.0,
-            hp: (false, 38.0, 3),
-            low: (true, 40.0, -6.0, false),
-            bells: [(false, 50.0, 0.0, 2.0), (true, 200.0, -3.0, 1.0), (false, 800.0, 0.0, 2.0), (true, 2000.0, -2.0, 1.0), (true, 5000.0, 2.0, 1.0)],
-            high: (true, 15000.0, 2.0, true),
-            lp: (false, 16538.0, 3),
-            ultra_quiet: false,
-            range_96: true,
-        },
-        PresetSpec {
-            name: "Beefy Snare",
-            master_db: 0.0,
-            hp: (false, 38.0, 3),
-            low: (true, 20.0, -20.0, false),
-            bells: [
-                (false, 50.0, 0.0, 2.0),
-                (true, 271.0, 8.0, 4.0),
-                (false, 2598.0, 12.4, 2.0),
-                (true, 5705.0, -10.0, 1.0),
-                (false, 12800.0, 0.0, 2.0),
-            ],
-            high: (true, 20000.0, -10.0, true),
-            lp: (false, 16538.0, 3),
-            ultra_quiet: false,
-            range_96: true,
-        },
-        PresetSpec {
-            name: "Full Reset",
-            master_db: 0.0,
-            hp: (false, 38.0, 3),
-            low: (true, 40.0, 0.0, true),
-            bells: [
-                (false, 50.0, 0.0, 2.0),
-                (false, 200.0, 0.0, 2.0),
-                (false, 800.0, 0.0, 2.0),
-                (false, 3200.0, 0.0, 2.0),
-                (false, 12800.0, 0.0, 2.0),
-            ],
-            high: (true, 18000.0, 0.0, true),
-            lp: (false, 16538.0, 3),
-            ultra_quiet: false,
-            range_96: true,
-        },
-        PresetSpec {
-            name: "Generic Hi-Pass",
-            master_db: 0.0,
-            hp: (false, 38.0, 3),
-            low: (true, 20.0, -38.5, false),
-            bells: [
-                (true, 110.0, 2.0, 1.0),
-                (false, 216.0, 0.0, 2.0),
-                (false, 869.0, 0.0, 2.0),
-                (false, 3481.0, 0.0, 2.0),
-                (false, 12358.0, 0.0, 2.0),
-            ],
-            high: (false, 21746.0, 0.0, true),
-            lp: (false, 16538.0, 3),
-            ultra_quiet: false,
-            range_96: true,
-        },
-        PresetSpec {
-            name: "Generic Low-Pass",
-            master_db: 0.0,
-            hp: (false, 38.0, 3),
-            low: (false, 40.0, 0.0, true),
-            bells: [
-                (false, 50.0, 0.0, 2.0),
-                (false, 200.0, 0.0, 2.0),
-                (false, 800.0, 0.0, 2.0),
-                (false, 3200.0, 0.0, 2.0),
-                (false, 11355.0, 0.0, 2.0),
-            ],
-            high: (true, 20000.0, -30.0, false),
-            lp: (false, 16538.0, 3),
-            ultra_quiet: false,
-            range_96: true,
-        },
-        PresetSpec {
-            name: "Heavy Guitar",
-            master_db: 0.0,
-            hp: (false, 38.0, 3),
-            low: (true, 20.0, -15.0, false),
-            bells: [
-                (true, 120.0, -3.0, 1.0),
-                (true, 454.0, 4.0, 4.0),
-                (false, 401.0, 6.0, 2.0),
-                (true, 2938.0, -3.0, 1.0),
-                (false, 12800.0, 0.0, 2.0),
-            ],
-            high: (true, 18000.0, -15.0, false),
-            lp: (false, 16538.0, 3),
-            ultra_quiet: false,
-            range_96: true,
-        },
-        PresetSpec {
-            name: "Kick",
-            master_db: 0.0,
-            hp: (false, 38.0, 3),
-            low: (true, 20.0, -9.0, true),
-            bells: [(true, 80.0, 3.0, 2.0), (true, 120.0, -3.0, 4.0), (false, 800.0, 0.0, 2.0), (true, 2474.0, 4.0, 2.0), (false, 12800.0, 0.0, 2.0)],
-            high: (true, 18000.0, -20.0, true),
-            lp: (false, 16538.0, 3),
-            ultra_quiet: false,
-            range_96: true,
-        },
-        PresetSpec {
-            name: "Loudness Maximizer",
-            master_db: 0.0,
-            hp: (false, 38.0, 3),
-            low: (true, 120.0, 3.0, false),
-            bells: [
-                (false, 50.0, 0.0, 2.0),
-                (false, 200.0, 0.0, 2.0),
-                (false, 800.0, 0.0, 2.0),
-                (false, 3200.0, 0.0, 2.0),
-                (false, 12800.0, 0.0, 2.0),
-            ],
-            high: (true, 6000.0, 6.0, false),
-            lp: (false, 16538.0, 3),
-            ultra_quiet: false,
-            range_96: true,
-        },
-        PresetSpec {
-            name: "Old Time Radio",
-            master_db: -3.0,
-            hp: (false, 38.0, 3),
-            low: (true, 42.0, -5.0, true),
-            bells: [
-                (true, 80.0, -30.0, 4.0),
-                (true, 200.0, -13.0, 4.0),
-                (true, 672.0, 11.0, 4.0),
-                (true, 2032.0, -12.0, 4.0),
-                (false, 12800.0, 0.0, 4.0),
-            ],
-            high: (true, 14000.0, -22.0, true),
-            lp: (false, 16538.0, 3),
-            ultra_quiet: false,
-            range_96: true,
-        },
-        PresetSpec {
-            name: "Rap Vocals",
-            master_db: 0.0,
-            hp: (true, 80.0, 3),
-            low: (true, 110.0, 6.0, true),
-            bells: [(false, 50.0, 0.0, 2.0), (false, 200.0, 0.0, 2.0), (true, 291.0, -3.0, 1.5), (true, 1440.0, 5.1, 2.0), (true, 12800.0, 0.0, 2.0)],
-            high: (true, 21781.0, 33.9, true),
-            lp: (false, 18000.0, 3),
-            ultra_quiet: true,
-            range_96: true,
-        },
-        PresetSpec {
-            name: "Vocal Enhancer",
-            master_db: 0.0,
-            hp: (true, 80.0, 3),
-            low: (true, 110.0, 6.0, true),
-            bells: [(false, 50.0, 0.0, 2.0), (false, 200.0, 0.0, 2.0), (true, 291.0, -3.0, 1.5), (true, 3200.0, 0.0, 2.0), (true, 12800.0, 0.0, 2.0)],
-            high: (true, 17458.0, 13.9, true),
-            lp: (false, 18000.0, 3),
-            ultra_quiet: true,
-            range_96: false,
-        },
-    ];
-    SPECS.iter().map(build).collect()
+    specs_a::SPECS_A.iter().chain(specs_b::SPECS_B.iter()).map(build).collect()
 }

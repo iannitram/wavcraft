@@ -1,0 +1,73 @@
+//! First six Audition 2025 Parametric Equalizer factory preset specifications.
+
+use super::PresetSpec;
+
+/// Factory presets `(Default)` through `Generic Low-Pass`.
+pub(super) const SPECS_A: &[PresetSpec] = &[
+    PresetSpec {
+        name: "(Default)",
+        master_db: 0.0,
+        hp: (false, 40.0, 3),
+        low: (true, 40.0, 0.0, true),
+        bells: [(true, 50.0, 0.0, 2.0), (true, 200.0, 0.0, 2.0), (true, 800.0, 0.0, 2.0), (true, 3200.0, 0.0, 2.0), (true, 12800.0, 0.0, 2.0)],
+        high: (true, 18000.0, 0.0, true),
+        lp: (false, 18000.0, 3),
+        ultra_quiet: false,
+        range_96: false,
+    },
+    PresetSpec {
+        name: "Acoustic Guitar",
+        master_db: 0.0,
+        hp: (false, 38.0, 3),
+        low: (true, 40.0, -6.0, false),
+        bells: [(false, 50.0, 0.0, 2.0), (true, 200.0, -3.0, 1.0), (false, 800.0, 0.0, 2.0), (true, 2000.0, -2.0, 1.0), (true, 5000.0, 2.0, 1.0)],
+        high: (true, 15000.0, 2.0, true),
+        lp: (false, 16538.0, 3),
+        ultra_quiet: false,
+        range_96: true,
+    },
+    PresetSpec {
+        name: "Beefy Snare",
+        master_db: 0.0,
+        hp: (false, 38.0, 3),
+        low: (true, 20.0, -20.0, false),
+        bells: [(false, 50.0, 0.0, 2.0), (true, 271.0, 8.0, 4.0), (false, 2598.0, 12.4, 2.0), (true, 5705.0, -10.0, 1.0), (false, 12800.0, 0.0, 2.0)],
+        high: (true, 20000.0, -10.0, true),
+        lp: (false, 16538.0, 3),
+        ultra_quiet: false,
+        range_96: true,
+    },
+    PresetSpec {
+        name: "Full Reset",
+        master_db: 0.0,
+        hp: (false, 38.0, 3),
+        low: (true, 40.0, 0.0, true),
+        bells: [(false, 50.0, 0.0, 2.0), (false, 200.0, 0.0, 2.0), (false, 800.0, 0.0, 2.0), (false, 3200.0, 0.0, 2.0), (false, 12800.0, 0.0, 2.0)],
+        high: (true, 18000.0, 0.0, true),
+        lp: (false, 16538.0, 3),
+        ultra_quiet: false,
+        range_96: true,
+    },
+    PresetSpec {
+        name: "Generic Hi-Pass",
+        master_db: 0.0,
+        hp: (false, 38.0, 3),
+        low: (true, 20.0, -38.5, false),
+        bells: [(true, 110.0, 2.0, 1.0), (false, 216.0, 0.0, 2.0), (false, 869.0, 0.0, 2.0), (false, 3481.0, 0.0, 2.0), (false, 12358.0, 0.0, 2.0)],
+        high: (false, 21746.0, 0.0, true),
+        lp: (false, 16538.0, 3),
+        ultra_quiet: false,
+        range_96: true,
+    },
+    PresetSpec {
+        name: "Generic Low-Pass",
+        master_db: 0.0,
+        hp: (false, 38.0, 3),
+        low: (false, 40.0, 0.0, true),
+        bells: [(false, 50.0, 0.0, 2.0), (false, 200.0, 0.0, 2.0), (false, 800.0, 0.0, 2.0), (false, 3200.0, 0.0, 2.0), (false, 11355.0, 0.0, 2.0)],
+        high: (true, 20000.0, -30.0, false),
+        lp: (false, 16538.0, 3),
+        ultra_quiet: false,
+        range_96: true,
+    },
+];
