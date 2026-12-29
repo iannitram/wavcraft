@@ -264,7 +264,7 @@ widths, 15 dB) shows order 66 in Audition, and no textbook Butterworth estimate 
 Presets in WavCraft.
 
 ### FFT Filter
-- A curve editor with Logarithmic or Linear frequency scale and a Spline Curves check box.
+- A response curve editor with Logarithmic or Linear frequency scale and a Spline Curves check box.
 - Advanced settings: FFT Size from 32 to 32768, and Window: Triangular, Hann, Hamming, Blackman,
   Gaussian, Blackman-Harris, Kaiser (140 dB) or Kaiser (180 dB).
 
@@ -494,9 +494,14 @@ Threshold and Complexity.
 - Analysis Size.
 
 ### DeHummer
-- A base filter with frequency, Q and gain.
-- Number of Harmonics.
-- Harmonic Slope.
-- Output Hum Only.
+- Base Filter: Frequency (`20` to `20000 Hz`, default `60 Hz`), Q (`30` to `3000`, default `60`), Gain (`-80` to `+5 dB`, default `-60 dB`), with an interactive frequency response graph.
+- Number of Harmonics (`1` to `8`, default `8`).
+- Harmonic Slope (`0` to `100 %`, default `50 %`).
+- Output Hum Only check box (default Off).
 
-WavCraft's DeHummer has different controls.
+Measured in Audition 2025 at 48 kHz on hum harmonics and a 1 kHz reference tone:
+- Normal mode cascades `N` RBJ peaking biquads at `k * f0` (`k = 1..N`) with `Q` directly, supporting both deep cuts (`-80 dB`) and positive boost (`+5 dB`).
+- Harmonic Slope tapers harmonic gains linearly in dB: `gain_k = gain_db * (1 - (slope / 100) * (k - 1) / (N - 1))`.
+- Output Hum Only isolates the harmonic bands through narrow bandpass resonators while attenuating non-hum frequencies by > 40 dB.
+
+Presets in WavCraft.

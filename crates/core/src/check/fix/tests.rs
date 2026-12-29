@@ -35,7 +35,7 @@ fn every_named_kind_has_one_fix() {
     let hum = finding(Kind::MainsHum, Some(1), 0, 480_000, 60.0);
     assert_eq!(
         operation_of(&hum),
-        effect("dehummer", vec![("frequency", 60.0), ("harmonics", 5.0), ("q", 30.0), ("depth_db", -40.0), ("skip_low", 0.0)])
+        effect("dehummer", vec![("frequency", 60.0), ("q", 30.0), ("gain_db", -40.0), ("harmonics", 5.0), ("slope", 0.0), ("hum_only", 0.0)])
     );
     assert_eq!(suggest(&hum).map(|f| (f.label, f.channels)), Some(("DeHummer", 0b10)));
 

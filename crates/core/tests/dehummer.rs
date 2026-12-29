@@ -1,5 +1,5 @@
-//! DeHummer (B073): mains hum and harmonics are cut, other tones stay, the filter state runs
-//! across chunk joins, and the whole thing is one undo step.
+//! DeHummer (B073): Audition-style hum removal with harmonic slope, positive boost, resonant
+//! Output Hum Only audition, chunk-boundary continuity, rack streaming, and one undo step.
 
 // Tests may unwrap and panic: a failing test is the report (AGENTS.md).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -12,7 +12,7 @@ use wavcraft_core::actions::Editor;
 use wavcraft_core::doc::edit::{ChannelMask, Crossfades};
 use wavcraft_core::doc::history::History;
 use wavcraft_core::doc::{Channel, DocState, Piece, SourceFormat};
-use wavcraft_core::effects::{self, DeHummer, Effect, RunContext};
+use wavcraft_core::effects::{self, DeHummer, Effect, RunContext, dehummer};
 use wavcraft_core::store::{BLOCK_FRAMES, Store, StoreOptions};
 
 const RATE: u32 = 48_000;
@@ -76,60 +76,70 @@ fn moved(input: &[f32], output: &[f32], freq: f64, rate: u32) -> f64 {
 }
 
 #[test]
-fn the_default_cuts_60_hz_and_its_harmonics_and_leaves_the_rest() {
-    let hum = [60.0, 120.0, 180.0, 240.0, 300.0];
+fn the_default_cuts_60_hz_and_harmonics_with_50_percent_slope() {
+    let hum = [60.0, 120.0, 180.0, 240.0, 300.0, 360.0, 420.0, 480.0];
     let mut all = hum.to_vec();
-    all.extend([1000.0, 90.0]);
+    all.extend([1000.0]);
     let input = tones(&all, RATE, RATE as usize * 3);
     let out = run(&input, RATE, &defaults());
-    for f in hum {
-        let d = moved(&input, &out, f, RATE);
-        assert!(d <= -30.0, "{f} Hz moved {d} dB");
-    }
+    let d1 = moved(&input, &out, 60.0, RATE);
+    let d8 = moved(&input, &out, 480.0, RATE);
+    assert!(d1 <= -55.0, "60 Hz moved {d1} dB");
+    assert!((d8 - (-30.0)).abs() < 6.0, "8th harmonic at 50% slope moved {d8} dB");
+    assert!(d1 < d8 - 15.0, "50% slope tapers higher harmonics less than the fundamental");
     assert!(moved(&input, &out, 1000.0, RATE).abs() < 0.5);
-    assert!(moved(&input, &out, 90.0, RATE).abs() < 3.0);
 }
 
 #[test]
-fn fifty_hertz_mode_cuts_the_multiples_of_50() {
-    let hum = [50.0, 100.0, 150.0, 200.0, 250.0];
-    let mut all = hum.to_vec();
-    all.extend([1000.0, 75.0]);
-    let input = tones(&all, RATE, RATE as usize * 3);
-    let mut p = defaults();
-    p[0] = 50.0;
-    let out = run(&input, RATE, &p);
-    for f in hum {
-        let d = moved(&input, &out, f, RATE);
-        assert!(d <= -30.0, "{f} Hz moved {d} dB");
-    }
-    assert!(moved(&input, &out, 1000.0, RATE).abs() < 0.5);
-    assert!(moved(&input, &out, 75.0, RATE).abs() < 3.0);
+fn slope_0_and_100_follow_linear_harmonic_taper_and_positive_gain_boosts() {
+    let input = tones(&[60.0, 480.0, 1000.0], RATE, RATE as usize * 3);
+    let mut s0 = defaults();
+    s0[dehummer::SLOPE] = 0.0;
+    let out0 = run(&input, RATE, &s0);
+    assert!(moved(&input, &out0, 480.0, RATE) <= -55.0, "slope 0% keeps full cut on 8th harmonic");
+
+    let mut s100 = defaults();
+    s100[dehummer::SLOPE] = 100.0;
+    let out100 = run(&input, RATE, &s100);
+    assert!(moved(&input, &out100, 60.0, RATE) <= -55.0, "slope 100% still cuts fundamental");
+    assert!(moved(&input, &out100, 480.0, RATE).abs() < 1.0, "slope 100% tapers 8th harmonic to 0 dB");
+
+    // Positive +5 dB boost at 1000 Hz, 1 harmonic.
+    let mut boost = defaults();
+    boost[dehummer::FREQUENCY] = 1000.0;
+    boost[dehummer::GAIN_DB] = 5.0;
+    boost[dehummer::HARMONICS] = 1.0;
+    let out_b = run(&input, RATE, &boost);
+    let g = moved(&input, &out_b, 1000.0, RATE);
+    assert!((g - 5.0).abs() < 0.2, "1000 Hz +5 dB boost measured {g} dB");
 }
 
 #[test]
-fn skip_low_leaves_the_fundamental_and_still_cuts_the_next_harmonic() {
+fn output_hum_only_isolates_harmonics_and_rejects_non_hum_tones() {
     let input = tones(&[60.0, 120.0, 1000.0], RATE, RATE as usize * 3);
     let mut p = defaults();
-    p[4] = 1.0;
+    p[dehummer::HARMONICS] = 2.0;
+    p[dehummer::SLOPE] = 0.0;
+    p[dehummer::HUM_ONLY] = 1.0;
     let out = run(&input, RATE, &p);
-    assert!(moved(&input, &out, 60.0, RATE).abs() < 0.5);
-    assert!(moved(&input, &out, 120.0, RATE) <= -30.0);
+    assert!(moved(&input, &out, 60.0, RATE).abs() < 1.5, "60 Hz hum passes in Output Hum Only");
+    assert!(moved(&input, &out, 120.0, RATE).abs() < 1.5, "120 Hz harmonic passes in Output Hum Only");
+    assert!(moved(&input, &out, 1000.0, RATE) < -40.0, "1000 Hz non-hum tone is strongly rejected");
 }
 
 #[test]
 fn a_harmonic_above_045_of_the_sample_rate_is_skipped_without_nan() {
-    // At 2 kHz the limit is 900 Hz: harmonics 15 to 20 of 60 Hz are out of reach.
+    // At 2 kHz the limit is 900 Hz: harmonics 6..8 of 150 Hz (900..1200 Hz) are skipped cleanly.
     let rate = 2000;
-    let input = tones(&[60.0, 120.0, 840.0, 960.0, 1020.0], rate, rate as usize * 3);
+    let input = tones(&[150.0, 750.0, 950.0], rate, rate as usize * 3);
     let mut p = defaults();
-    p[1] = 20.0;
+    p[dehummer::FREQUENCY] = 150.0;
+    p[dehummer::HARMONICS] = 8.0;
+    p[dehummer::SLOPE] = 0.0;
     let out = run(&input, rate, &p);
     assert!(out.iter().all(|v| v.is_finite()));
-    assert!(moved(&input, &out, 120.0, rate) <= -30.0);
-    assert!(moved(&input, &out, 840.0, rate) <= -30.0, "14th harmonic, below the limit");
-    assert!(moved(&input, &out, 960.0, rate).abs() < 0.5, "16th harmonic, above the limit: skipped");
-    assert!(moved(&input, &out, 1020.0, rate).abs() < 0.5, "17th harmonic, above the limit: skipped");
+    assert!(moved(&input, &out, 750.0, rate) <= -45.0, "5th harmonic below 0.45*sr is cut");
+    assert!(moved(&input, &out, 950.0, rate).abs() < 0.5, "tone above 0.45*sr is untouched");
 }
 
 #[test]
@@ -161,16 +171,21 @@ fn chunked_output_equals_one_pass_for_a_selection_starting_off_zero() {
 }
 
 #[test]
-fn it_runs_from_the_editor_as_one_undo_step_and_refuses_q_500() {
+fn it_runs_from_the_editor_as_one_undo_step_and_validates_q_bounds() {
     let tmp = TempDir::new("undo");
     let input = tones(&[60.0, 1000.0], RATE, RATE as usize);
     let mut e = Editor::new(History::new(doc(&tmp.0, RATE, std::slice::from_ref(&input)), u64::MAX));
     e.crossfades = Crossfades::NONE;
     let i = effects::all().iter().position(|x| x.id() == "dehummer").unwrap() as u16;
 
+    // Q = 3000 is valid (Audition Super Narrow), Q = 5000 is refused.
+    let mut super_narrow = defaults();
+    super_narrow[dehummer::Q] = 3000.0;
+    assert!(effects::validate(&DeHummer, &super_narrow).is_ok());
+
     let mut bad = defaults();
-    bad[2] = 500.0;
-    assert!(e.run_effect(i, bad.clone(), 0..0).is_err(), "q = 500 is refused");
+    bad[dehummer::Q] = 5000.0;
+    assert!(e.run_effect(i, bad.clone(), 0..0).is_err(), "q = 5000 is refused");
     assert!(effects::validate(&DeHummer, &bad).is_err());
     assert!(!e.history.can_undo(), "a refused run changes nothing");
 

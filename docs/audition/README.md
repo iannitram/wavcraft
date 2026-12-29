@@ -45,7 +45,7 @@ raw export from Audition is pasted in.
 | Vocal Enhancer | The three modes and presets; the onset softening is a fit. Release builds leave it out |
 | Full Reverb, Reverb, Convolution Reverb, Studio Reverb, Doppler Shifter, DeNoise, Adaptive Noise Reduction, Automatic Click Remover, Automatic Phase Correction, DeReverb | Not built with these controls yet |
 | Parametric Equalizer | Audition-style dialog and all 12 Audition factory presets |
-| DeHummer | In WavCraft with different controls |
+| DeHummer | Audition layout, controls, rack streaming, and all 9 presets (hidden in release builds via `OUT_OF_V1`; used internally by Episode Check MainsHum fix) |
 
 Markers, multitrack routing and keyboard shortcuts are recorded here. WavCraft's differences
 from them have not been worked through yet.
