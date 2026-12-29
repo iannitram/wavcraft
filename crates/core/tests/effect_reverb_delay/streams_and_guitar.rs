@@ -123,6 +123,10 @@ fn new_effect_streams_reset_deterministically() {
         ),
         ("stereo_expander", "center_pan=-50 expand=200"),
         ("graphic_phase_shifter", "scale=1 channel=2 fft_size=0 spline=1 points=3 p1_hz=20 p1_deg=90 p2_hz=1000 p2_deg=-90 p3_hz=24000 p3_deg=0"),
+        (
+            "mastering",
+            "low_on=1 low_freq_hz=60 low_gain_db=-4.7 low_q=12 peak_on=1 peak_freq_hz=370 peak_gain_db=-3.1 peak_q=0.6 high_on=1 high_freq_hz=2928 high_gain_db=1.4 high_q=12 reverb=90 exciter_mode=2 exciter=64 widener=34 maximizer=15 output_gain_db=0",
+        ),
     ] {
         let e = effects::find(id).unwrap();
         let params = effects::parse_params(e, args).unwrap();

@@ -362,12 +362,22 @@ Measured: each amplifier cabinet behaves as a linear filter, and each distortion
 static curve. The fits are in `guitar_suite.rs`. Presets in WavCraft.
 
 ### Mastering
-- An equalizer with a low shelf, a peak and a high shelf, each switchable.
-- Reverb Amount.
-- Exciter: Retro, Tape or Tube, with an amount.
-- Widener Amount.
-- Loudness Maximizer Amount.
-- Output Gain.
+- Equalizer: Low Shelf, Peaking and High Shelf, each switchable (`20` to `20000 Hz`, `-30` to `+15 dB`, `0.2` to `12 Q`), with an interactive response graph.
+- Reverb Amount (`0` to `100 %`).
+- Exciter: Retro, Tape or Tube, with Amount (`0` to `100 %`).
+- Widener Amount (`-100` to `100 %`).
+- Loudness Maximizer Amount (`0` to `100 %`).
+- Output Gain (`-30` to `+15 dB`).
+
+Measured in Audition 2025 at 48 kHz on impulses, stereo tones, a loudness ladder and stereo white noise:
+- Flat settings (all EQ bands off, all amounts 0 %, Output Gain 0 dB) pass audio bit-identically with zero latency.
+- Equalizer: Peaking is a standard RBJ peaking biquad. Low Shelf and High Shelf treat the UI Gain as the midpoint gain at the corner frequency (so the passband reaches `2 x gain_db`), with shelf `Q` (`0.2` to `12`) mapping linearly to RBJ shelf slope `S` (`Q = 1` -> `0.160`, `Q = 6` -> `0.542`, `Q = 12` -> `1.000`).
+- Widener leaves Mid untouched and applies a 2000 Hz Linkwitz-Riley 4th-order crossover to Side, scaling the high band by `1 + amount / 100`.
+- Loudness Maximizer applies `+18.5 * a dB` pre-gain into a brickwall limiter with ceiling `-1.5 * a dBFS` (`a = amount / 100`), keeping steady sines undistorted.
+- Reverb scales dry gain as `1 - 0.15 * a`, starts its stereo-decorrelated wet tail around 23.25 ms, and increases both wet level and decay time with Amount.
+- Exciter adds parallel high-frequency harmonic saturation above ~3 kHz (Retro odd harmonics + subtle broadband lift, Tape clean lows + bright HF sheen, Tube asymmetric even and odd harmonics + mild low-mid trim).
+
+Presets in WavCraft.
 
 ### Vocal Enhancer
 One choice: Low Tone, High Tone or Music.

@@ -5,8 +5,8 @@ use std::io;
 use super::{
     Amplify, ChannelMixer, DcOffset, DeEsser, DeHummer, DeReverb, Delay, Effect, FadeIn, FadeOut, FftFilter, Gain, GraphicEq, HighPass, LowPass,
     NoiseReduction, Normalize, Notch, ParametricEq, PhaseCorrection, PitchShift, Plate, Reverb, Saturator, SpeechLeveler, TimeShift, analog_delay,
-    center_channel, chorus_flanger, compressors, distortion, dynamics, echo, graphic_phase_shifter, guitar_suite, modulation, scientific_filter,
-    stereo_expander, vocal_enhancer,
+    center_channel, chorus_flanger, compressors, distortion, dynamics, echo, graphic_phase_shifter, guitar_suite, mastering, modulation,
+    scientific_filter, stereo_expander, vocal_enhancer,
 };
 
 /// Polarity inversion: every sample times -1. The reference effect.
@@ -76,6 +76,7 @@ pub static REGISTRY: &[&dyn Effect] = &[
     &distortion::Distortion,
     &vocal_enhancer::VocalEnhancer,
     &center_channel::CenterChannel,
+    &mastering::Mastering,
 ];
 
 /// Every registered effect.
@@ -105,6 +106,7 @@ pub const OUT_OF_V1: &[&str] = &[
     "distortion",
     "vocal_enhancer",
     "center_channel",
+    "mastering",
 ];
 
 /// The effects a release build (`release`) or a debug build lists, with their [`all`] indexes
