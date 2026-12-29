@@ -35,7 +35,7 @@ pub fn suggest(finding: &Finding) -> Option<Fix> {
         }
         Kind::DeadAir => ("Delete", Operation::Delete),
         Kind::MainsHum => {
-            // DeHummer's frequency range is 40 to 70 Hz; a value outside it (or NaN) is no hum.
+            // Mains hum sits in 40 to 70 Hz (50 or 60 Hz grids); outside that range is not mains hum.
             if !(40.0..=70.0).contains(&finding.value) {
                 return None;
             }
@@ -43,7 +43,14 @@ pub fn suggest(finding: &Finding) -> Option<Fix> {
                 "DeHummer",
                 Operation::Effect {
                     id: "dehummer",
-                    settings: vec![("frequency", finding.value), ("harmonics", 5.0), ("q", 30.0), ("depth_db", -40.0), ("skip_low", 0.0)],
+                    settings: vec![
+                        ("frequency", finding.value),
+                        ("q", 30.0),
+                        ("gain_db", -40.0),
+                        ("harmonics", 5.0),
+                        ("slope", 0.0),
+                        ("hum_only", 0.0),
+                    ],
                 },
             )
         }

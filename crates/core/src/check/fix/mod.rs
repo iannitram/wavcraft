@@ -6,7 +6,7 @@
 //!   the file goes down 8 dB and one 8 LU quieter goes up 8 dB.
 //! - Dead air: Delete the range.
 //! - Mains hum: DeHummer at the finding's mains frequency (50 or 60 Hz, `Finding::value`), 5
-//!   harmonics, Q 30, depth -40 dB, on the finding's range and channels. A value outside 40 to 70 Hz
+//!   harmonics, Q 30, gain -40 dB, slope 0%, Output Hum Only off, on the finding's range and channels. A value outside 40 to 70 Hz
 //!   gives no fix. Noise Reduction is not used: its broadband gate cuts speech (K4.5).
 //! - Plosive: High-Pass Filter at [`PLOSIVE_CUTOFF_HZ`] and 24 dB per octave.
 //! - DC offset: Remove DC Offset.

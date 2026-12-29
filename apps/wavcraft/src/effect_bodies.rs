@@ -1,5 +1,5 @@
 //! The bodies of the effect dialogs, each laid out after the matching Audition 2025 dialog
-//! (recorded 2026-12-09): Amplify, Analog Delay, Center Channel Extractor, Channel Mixer, Chorus, Chorus/Flanger, DeEsser,
+//! (recorded 2026-12-09): Amplify, Analog Delay, Center Channel Extractor, Channel Mixer, Chorus, Chorus/Flanger, DeEsser, DeHummer,
 //! Delay, Distortion, Dynamics, Dynamics Processing, Echo, FFT Filter, Flanger, Graphic Equalizer, Guitar Suite, Hard
 //! Limiter, Mastering, Multiband Compressor, Notch Filter, Phaser, Pitch Shifter, Scientific Filter,
 //! Single-band Compressor, Speech Volume Leveler, Stereo Expander, Tube-modeled Compressor,
@@ -19,6 +19,7 @@ mod center_channel;
 mod compressors;
 mod curve_edit;
 mod deesser_leveler;
+mod dehummer;
 mod delay_echo;
 mod distortion;
 mod dynamics;
@@ -74,6 +75,7 @@ fn bespoke_min_len(effect_id: &str) -> Option<usize> {
         "amplify" => 3,
         "channel_mixer" => 4,
         "deesser" => 6,
+        "dehummer" => wavcraft_core::effects::dehummer::HUM_ONLY + 1,
         "graphic_eq" => GEQ_MASTER + 1,
         "pitch_shift" => 2,
         "notch" => notch::FIX_GAIN_DB + 1,
@@ -116,6 +118,7 @@ pub fn body(ui: &mut Ui, effect_id: &str, descs: &[ParamDesc], values: &mut [f64
         "amplify" => amplify_norm::amplify(ui, values, channels),
         "channel_mixer" => amplify_norm::channel_mixer(ui, values, state),
         "deesser" => deesser_leveler::deesser(ui, values),
+        "dehummer" => dehummer::dehummer(ui, values),
         "graphic_eq" => eq_notch::graphic_eq(ui, values),
         "pitch_shift" => guitar_pitch::pitch_shift(ui, values),
         "notch" => eq_notch::notch_filter(ui, values),

@@ -71,7 +71,6 @@ pub const NO_STREAM: &[&str] = &[
     "pitch_shift",
     "saturator",
     "time_shift",
-    "dehummer",
     "dereverb",
     "phase_correction",
 ];

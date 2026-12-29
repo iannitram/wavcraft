@@ -127,6 +127,8 @@ fn new_effect_streams_reset_deterministically() {
             "mastering",
             "low_on=1 low_freq_hz=60 low_gain_db=-4.7 low_q=12 peak_on=1 peak_freq_hz=370 peak_gain_db=-3.1 peak_q=0.6 high_on=1 high_freq_hz=2928 high_gain_db=1.4 high_q=12 reverb=90 exciter_mode=2 exciter=64 widener=34 maximizer=15 output_gain_db=0",
         ),
+        ("dehummer", "frequency=60 q=60 gain_db=-60 harmonics=8 slope=50 hum_only=0"),
+        ("dehummer", "frequency=1000 q=30 gain_db=-60 harmonics=1 slope=50 hum_only=1"),
     ] {
         let e = effects::find(id).unwrap();
         let params = effects::parse_params(e, args).unwrap();

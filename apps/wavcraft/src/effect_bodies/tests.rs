@@ -19,10 +19,11 @@ fn titles_follow_audition() {
 
 #[test]
 fn short_values_fall_back_to_generic_without_panicking() {
-    const BESPOKE_IDS: [&str; 29] = [
+    const BESPOKE_IDS: [&str; 30] = [
         "amplify",
         "channel_mixer",
         "deesser",
+        "dehummer",
         "graphic_eq",
         "pitch_shift",
         "notch",
