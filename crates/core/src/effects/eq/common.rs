@@ -10,6 +10,7 @@ use super::super::{EffectStream, Run, RunContext};
 mod biquad64;
 mod parametric_run;
 
+pub(super) use biquad64::Coeffs64;
 pub(super) use parametric_run::ParametricRun;
 
 /// Butterworth Q of one 12 dB/oct (second order) section.
@@ -29,9 +30,10 @@ impl Chains {
     /// Copies `input` to `output` and runs every channel's sections over it. No allocation.
     fn run_into(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         for ((i, o), chain) in input.iter().zip(output.iter_mut()).zip(self.chains.iter_mut()) {
-            o.copy_from_slice(i);
+            let n = i.len().min(o.len());
+            o[..n].copy_from_slice(&i[..n]);
             for section in chain.iter_mut() {
-                section.process_block(o);
+                section.process_block(&mut o[..n]);
             }
         }
     }

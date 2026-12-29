@@ -5,10 +5,10 @@ use std::io;
 use soundcraft_dsp::biquad::{Biquad, Coeffs};
 
 use super::super::super::{EffectStream, Run};
-use super::biquad64::Biquad64;
+use super::biquad64::{Biquad64, Coeffs64};
 
 /// Parametric EQ processor supporting bypass, master output gain, standard f32 biquads and
-/// double-precision Ultra-Quiet processing.
+/// double-precision Ultra-Quiet / high-Q processing.
 pub(in crate::effects::eq) struct ParametricRun {
     bypass: bool,
     gain: f32,
@@ -22,7 +22,7 @@ impl ParametricRun {
         Self { bypass: true, gain: 1.0, chains_f32: Vec::new(), chains_f64: Vec::new() }
     }
 
-    /// Build a runner from pre-designed biquad `sections` in either `f32` or `f64` (Ultra-Quiet) precision.
+    /// Build a runner from pre-designed single-precision biquad `sections` in either `f32` or `f64` precision.
     pub(in crate::effects::eq) fn from_sections(sections: &[Coeffs], channels: usize, gain: f32, ultra_quiet: bool) -> Self {
         if ultra_quiet {
             let chains_f64 = (0..channels).map(|_| sections.iter().copied().map(Biquad64::from_coeffs).collect()).collect();
@@ -33,34 +33,47 @@ impl ParametricRun {
         }
     }
 
+    /// Build a double-precision runner directly from `f64` biquad `sections` without `f32` coefficient truncation.
+    pub(in crate::effects::eq) fn from_sections64(sections: &[Coeffs64], channels: usize, gain: f32) -> Self {
+        let chains_f64 = (0..channels).map(|_| sections.iter().copied().map(Biquad64::from_coeffs64).collect()).collect();
+        Self { bypass: false, gain, chains_f32: Vec::new(), chains_f64 }
+    }
+
     /// Copy `input` to `output`, run the active biquad chains (or bypass), and apply master output gain.
     fn run_into(&mut self, input: &[&[f32]], output: &mut [&mut [f32]]) {
         if self.bypass {
             for (i, o) in input.iter().zip(output.iter_mut()) {
-                o.copy_from_slice(i);
+                let n = i.len().min(o.len());
+                o[..n].copy_from_slice(&i[..n]);
             }
             return;
         }
         if !self.chains_f64.is_empty() {
             for ((i, o), chain) in input.iter().zip(output.iter_mut()).zip(self.chains_f64.iter_mut()) {
-                o.copy_from_slice(i);
+                let n = i.len().min(o.len());
+                o[..n].copy_from_slice(&i[..n]);
                 for section in chain.iter_mut() {
-                    section.process_block(o);
+                    section.process_block(&mut o[..n]);
+                }
+                if (self.gain - 1.0).abs() > 1e-6 {
+                    let g = self.gain;
+                    for s in &mut o[..n] {
+                        *s *= g;
+                    }
                 }
             }
         } else {
             for ((i, o), chain) in input.iter().zip(output.iter_mut()).zip(self.chains_f32.iter_mut()) {
-                o.copy_from_slice(i);
+                let n = i.len().min(o.len());
+                o[..n].copy_from_slice(&i[..n]);
                 for section in chain.iter_mut() {
-                    section.process_block(o);
+                    section.process_block(&mut o[..n]);
                 }
-            }
-        }
-        if (self.gain - 1.0).abs() > 1e-6 {
-            let g = self.gain;
-            for o in output.iter_mut() {
-                for s in o.iter_mut() {
-                    *s *= g;
+                if (self.gain - 1.0).abs() > 1e-6 {
+                    let g = self.gain;
+                    for s in &mut o[..n] {
+                        *s *= g;
+                    }
                 }
             }
         }
