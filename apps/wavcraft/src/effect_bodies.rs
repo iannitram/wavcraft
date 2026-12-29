@@ -1,7 +1,7 @@
 //! The bodies of the effect dialogs, each laid out after the matching Audition 2025 dialog
 //! (recorded 2026-12-09): Amplify, Analog Delay, Center Channel Extractor, Channel Mixer, Chorus, Chorus/Flanger, DeEsser,
 //! Delay, Distortion, Dynamics, Dynamics Processing, Echo, FFT Filter, Flanger, Graphic Equalizer, Guitar Suite, Hard
-//! Limiter, Multiband Compressor, Notch Filter, Phaser, Pitch Shifter, Scientific Filter,
+//! Limiter, Mastering, Multiband Compressor, Notch Filter, Phaser, Pitch Shifter, Scientific Filter,
 //! Single-band Compressor, Speech Volume Leveler, Stereo Expander, Tube-modeled Compressor,
 //! Vocal Enhancer and Normalize, plus an Audition-styled body for every other effect (dim right-aligned labels,
 //! tick-labelled sliders, blue values). The frame around them is [`crate::effect_frame`].
@@ -27,6 +27,7 @@ mod eq_notch;
 mod fft_filter;
 mod generic;
 mod guitar_pitch;
+mod mastering;
 mod modulation;
 mod stereo_phase_sci;
 mod vocal_enhancer;
@@ -99,6 +100,7 @@ fn bespoke_min_len(effect_id: &str) -> Option<usize> {
         "distortion" => wavcraft_core::effects::distortion::POINTS[1] + 2 * wavcraft_core::effects::distortion::MAX_POINTS,
         "scientific_filter" => wavcraft_core::effects::scientific_filter::HIGH_WIDTH + 1,
         "vocal_enhancer" => wavcraft_core::effects::vocal_enhancer::MODE + 1,
+        "mastering" => wavcraft_core::effects::mastering::OUTPUT_GAIN_DB + 1,
         _ => return None,
     })
 }
@@ -139,6 +141,7 @@ pub fn body(ui: &mut Ui, effect_id: &str, descs: &[ParamDesc], values: &mut [f64
         "distortion" => distortion::distortion(ui, values, state),
         "scientific_filter" => stereo_phase_sci::scientific_filter(ui, values),
         "vocal_enhancer" => vocal_enhancer::vocal_enhancer(ui, values),
+        "mastering" => mastering::mastering(ui, values),
         _ => generic::generic(ui, descs, values),
     }
 }

@@ -34,6 +34,7 @@ mod gain;
 mod graphic_eq;
 pub mod graphic_phase_shifter;
 pub mod guitar_suite;
+pub mod mastering;
 pub mod modulation;
 mod noise_reduction;
 mod normalize;

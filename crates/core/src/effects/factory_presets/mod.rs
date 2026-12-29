@@ -11,6 +11,7 @@ mod dynamics;
 mod dynamics_processing;
 mod eq;
 mod filters;
+mod mastering;
 mod modulation;
 mod reverb_delay;
 
@@ -64,6 +65,7 @@ pub fn factory_presets(id: &str) -> Vec<(&'static str, Vec<f64>)> {
         "vocal_enhancer" => vocal_enhancer(e, &mut out),
         "center_channel" => center_channel::center_channel(e, &mut out),
         "distortion" => distortion::distortion(e, &mut out),
+        "mastering" => mastering::mastering(e, &mut out),
         "scientific_filter" => filters::scientific_filter(&mut out),
         "parametric_eq" => out = eq::parametric_eq(),
         _ => {}
@@ -131,6 +133,7 @@ mod tests {
         assert_eq!(factory_presets("fft_filter").len(), 24);
         assert_eq!(factory_presets("center_channel").len(), 8);
         assert_eq!(factory_presets("vocal_enhancer").len(), 4);
+        assert_eq!(factory_presets("mastering").len(), 11);
         // 15 for 10 bands, 14 for 20 and 21 for 30, one (Default) shared.
         assert_eq!(factory_presets("graphic_eq").len(), 50);
         let toy = factory_presets("multiband_compressor").into_iter().find(|(n, _)| *n == "Toy").map(|(_, v)| v).unwrap_or_default();
