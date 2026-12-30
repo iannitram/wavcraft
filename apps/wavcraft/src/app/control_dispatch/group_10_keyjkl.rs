@@ -50,7 +50,7 @@ impl WaveApp {
             // Open Help › About; answers with the size of the notices it shows and the build's commit.
             "ABOUT" => {
                 self.show_about = true;
-                format!("OK notices_bytes={} commit={}", crate::notices::TEXT.len(), env!("WAVCRAFT_COMMIT"))
+                Self::about_control_reply()
             }
             // Open Help › Keyboard Shortcuts; answers with the number of rows it lists.
             "HELP" => {
