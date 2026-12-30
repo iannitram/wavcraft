@@ -7,7 +7,7 @@
 
 ## Update 2026-12-30
 
-- **Stage R Waves 146–155 (`R1.175`–`R1.195`, `apps/wavcraft/src/app.rs` decomposition):** reduced `app.rs` from `18,119` lines to `2,781` lines (`132,271` B, Train 1 `train/2026-12-30-w146-w150`, `194` new `.rs` files) and `1,811` lines (`80,187` B, Train 2 `train/2026-12-30-w151-w155`, `+17` = `211` new `.rs` files, max `143`L, `90.00%` reduction). Scorecard: `2,517` `.rs` files, `216,078` lines, `2,513` `<= 160`L (`99.84%`), `4` `> 160`L (`app.rs` `1,811`L pinned shell, `noise.rs` `299`L, `win_acl.rs` `177`L, `b058-b.tests.rs` `175`L), `0` forbidden-token delta, `cargo fmt --all -- --check` and `cargo clippy --locked -p wavcraft --all-targets -- -D warnings` pass. See [docs/code-map-2026-12-30-stage-r-w146-w155-delta.md](docs/code-map-2026-12-30-stage-r-w146-w155-delta.md).
+- **Stage R Waves 146–155 (`R1.175`–`R1.195`, `apps/wavcraft/src/app.rs` decomposition):** reduced `app.rs` from `18,119` lines to `2,869` lines (`136,789` B, Train 1 `train/2026-12-30-w146-w150`, `194` new `.rs` files) and `1,899` lines (`84,705` B, Train 2 `train/2026-12-30-w151-w155`, `+17` = `211` new `.rs` files, max `143`L, `89.52%` reduction). Scorecard: `2,517` `.rs` files, `216,090` lines, `2,513` `<= 160`L (`99.84%`), `4` `> 160`L (`app.rs` `1,899`L pinned shell, `noise.rs` `299`L, `win_acl.rs` `177`L, `b058-b.tests.rs` `175`L), `0` forbidden-token delta, `cargo fmt --all -- --check` and `cargo clippy --locked -p wavcraft --all-targets -- -D warnings` pass. See [docs/code-map-2026-12-30-stage-r-w146-w155-delta.md](docs/code-map-2026-12-30-stage-r-w146-w155-delta.md).
 
 ## Update 2026-12-29
 
