@@ -22,8 +22,15 @@ const GAPS: [usize; 4] = [2 * RATE as usize, 14_400, 2 * RATE as usize, 14_400];
 const KEEP: usize = 7_200; // 150 ms
 static NEVER: AtomicBool = AtomicBool::new(false);
 
+#[path = "delete_silence/scan_and_delete.rs"]
+mod scan_and_delete;
+#[path = "delete_silence/undo_and_errors.rs"]
+mod undo_and_errors;
+
+/// Temporary directory removed on drop.
 struct TempDir(PathBuf);
 impl TempDir {
+    /// Create a fresh temp directory for this test case.
     fn new(name: &str) -> TempDir {
         let dir = std::env::temp_dir().join(format!("wavcraft-dsil-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -37,10 +44,12 @@ impl Drop for TempDir {
     }
 }
 
+/// Create a store configured for delete-silence tests.
 fn store(dir: &Path) -> Store {
     Store::create_with(dir, StoreOptions { pack_bytes: 1 << 30, cache_bytes: 64 << 20, ..StoreOptions::default() }).unwrap()
 }
 
+/// Build a document from per-channel sample slices using pieces of up to `block` frames.
 fn doc_from(s: &Store, data: &[Vec<f32>], block: usize) -> DocState {
     let chans = data
         .iter()
@@ -49,6 +58,7 @@ fn doc_from(s: &Store, data: &[Vec<f32>], block: usize) -> DocState {
     DocState::new(s.clone(), chans, RATE, SourceFormat::synthetic(RATE, data.len() as u16)).unwrap()
 }
 
+/// Read all channels of `doc` as raw IEEE-754 sample bit patterns.
 fn content(doc: &DocState) -> Vec<Vec<u32>> {
     (0..doc.channel_count())
         .map(|c| {
@@ -78,6 +88,7 @@ fn channel(phase: f64, seed: u32) -> (Vec<f32>, Vec<Stretch>) {
     (v, gaps)
 }
 
+/// Build a multi-channel synthetic test file and its expected silence gaps.
 fn file(channels: usize) -> (Vec<Vec<f32>>, Vec<Stretch>) {
     let mut data = Vec::new();
     let mut gaps = Vec::new();
@@ -103,119 +114,4 @@ fn reference(data: &[Vec<f32>], gaps: &[Stretch]) -> Vec<Vec<u32>> {
             out
         })
         .collect()
-}
-
-#[test]
-fn the_scan_finds_exactly_the_long_gaps_mono_and_stereo() {
-    for channels in [1, 2] {
-        let t = TempDir::new(&format!("scan{channels}"));
-        let (data, gaps) = file(channels);
-        let doc = doc_from(&store(&t.0), &data, 4_000);
-        let found = scan_silence(&doc, 0..0, ChannelMask::ALL, &SilenceParams::default(), &NEVER).unwrap();
-        let long: Vec<Stretch> = gaps.iter().copied().filter(|g| g.len >= 24_000).collect();
-        assert_eq!(found, long, "{channels} channel(s): the 0.3 s gaps are shorter than 500 ms and stay");
-        // The first gap runs across two 64 K chunk joins and is one stretch.
-        assert!(found[0].start < 65_536 && found[0].start + found[0].len > 131_072);
-        // A shorter minimum finds the 0.3 s gaps too.
-        let all = scan_silence(&doc, 0..0, ChannelMask::ALL, &SilenceParams { min_len_ms: 250, ..SilenceParams::default() }, &NEVER).unwrap();
-        assert_eq!(all, gaps);
-    }
-}
-
-#[test]
-fn delete_silence_removes_the_excess_and_keeps_every_tone_sample() {
-    for channels in [1, 2] {
-        let t = TempDir::new(&format!("del{channels}"));
-        let (data, gaps) = file(channels);
-        let doc = doc_from(&store(&t.0), &data, 4_000);
-        // Exact splices: the whole content equals the reference.
-        let d = delete_silence(&doc, 0..0, ChannelMask::ALL, &SilenceParams::default(), Crossfades::NONE, &NEVER).unwrap();
-        let excess = 2 * (2 * BURST - KEEP);
-        assert_eq!(d.stretches, 2);
-        assert_eq!(d.removed_frames as usize, excess);
-        assert_eq!(d.edit.state.len_frames() as usize, data[0].len() - excess);
-        assert_eq!(d.edit.label, "Delete Silence");
-        assert_eq!(content(&d.edit.state), reference(&data, &gaps), "{channels} channel(s)");
-        // The source state is untouched.
-        assert_eq!(content(&doc).iter().map(Vec::len).max(), Some(data[0].len()));
-
-        // With the default crossfades the length is the same, each long gap is KEEP long, and the
-        // tone bursts are bit-identical, in order.
-        let d = delete_silence(&doc, 0..0, ChannelMask::ALL, &SilenceParams::default(), Crossfades::default(), &NEVER).unwrap();
-        assert_eq!(d.edit.state.len_frames() as usize, data[0].len() - excess);
-        let after = content(&d.edit.state);
-        let r = reference(&data, &gaps);
-        let mut at = 0usize;
-        for b in 0..5 {
-            for c in 0..channels {
-                assert_eq!(after[c][at..at + BURST], r[c][at..at + BURST], "burst {b} channel {c}");
-            }
-            at += BURST + if b < 4 { if GAPS[b] >= 24_000 { KEEP } else { GAPS[b] } } else { 0 };
-        }
-        let rescan =
-            scan_silence(&d.edit.state, 0..0, ChannelMask::ALL, &SilenceParams { min_len_ms: 100, ..SilenceParams::default() }, &NEVER).unwrap();
-        assert_eq!(rescan.iter().map(|s| s.len as usize).collect::<Vec<_>>(), vec![KEEP, 14_400, KEEP, 14_400]);
-    }
-}
-
-#[test]
-fn one_undo_restores_bit_exactly_and_redo_reapplies() {
-    let t = TempDir::new("undo");
-    let (data, _) = file(2);
-    let doc = doc_from(&store(&t.0), &data, 50_000);
-    let original = content(&doc);
-    let mut ed = Editor::new(History::new(doc, u64::MAX));
-    let steps_before = ed.history.steps().len();
-    let done = ed.delete_silence(0..0, &SilenceParams::default()).unwrap();
-    assert!(done.outcome.doc_changed);
-    assert_eq!(done.stretches, 2);
-    assert_eq!(ed.history.steps().len(), steps_before + 1, "one step");
-    assert_eq!(ed.history.undo_label(), Some("Delete Silence"));
-    let edited = content(ed.history.current());
-    assert_ne!(edited, original);
-    ed.history.undo().unwrap();
-    assert_eq!(content(ed.history.current()), original, "one undo restores the original");
-    assert!(!ed.history.can_undo());
-    ed.history.redo().unwrap();
-    assert_eq!(content(ed.history.current()), edited, "redo re-applies");
-    // The Edit-menu action runs the defaults: a second pass finds nothing left to shorten.
-    let out = ed.run(ActionId::DeleteSilence, 0..0).unwrap();
-    assert!(!out.doc_changed);
-    assert_eq!(ed.history.steps().len(), steps_before + 1, "a no-op records no step");
-}
-
-#[test]
-fn a_threshold_above_the_tone_refuses_to_delete_everything() {
-    let t = TempDir::new("all");
-    let (data, _) = file(1);
-    let doc = doc_from(&store(&t.0), &data, 50_000);
-    // 0 dB: every sample is below full scale, so the whole file is one stretch.
-    let p = SilenceParams { threshold_db: 0.0, ..SilenceParams::default() };
-    let found = scan_silence(&doc, 0..0, ChannelMask::ALL, &p, &NEVER).unwrap();
-    assert_eq!(found, vec![Stretch { start: 0, len: data[0].len() as u64 }]);
-    assert!(matches!(delete_silence(&doc, 0..0, ChannelMask::ALL, &p, Crossfades::NONE, &NEVER), Err(SilenceError::AllSilent)));
-    let mut ed = Editor::new(History::new(doc, u64::MAX));
-    assert!(matches!(ed.delete_silence(0..0, &p), Err(SilenceError::AllSilent)));
-    assert_eq!(ed.history.steps().len(), 1, "nothing recorded");
-}
-
-#[test]
-fn bad_settings_are_refused_and_a_selection_limits_the_scan() {
-    let t = TempDir::new("params");
-    let (data, gaps) = file(1);
-    let doc = doc_from(&store(&t.0), &data, 50_000);
-    for p in [
-        SilenceParams { threshold_db: f64::NAN, ..SilenceParams::default() },
-        SilenceParams { threshold_db: 3.0, ..SilenceParams::default() },
-        SilenceParams { min_len_ms: 0, ..SilenceParams::default() },
-    ] {
-        assert!(matches!(scan_silence(&doc, 0..0, ChannelMask::ALL, &p, &NEVER), Err(SilenceError::BadParams(_))));
-    }
-    // Only the third gap's neighbourhood: the first gap is not touched.
-    let sel = gaps[1].start..data[0].len() as u64;
-    let d = delete_silence(&doc, sel, ChannelMask::ALL, &SilenceParams::default(), Crossfades::NONE, &NEVER).unwrap();
-    assert_eq!(d.stretches, 1);
-    // A cancelled scan changes nothing.
-    let stop = AtomicBool::new(true);
-    assert!(scan_silence(&doc, 0..0, ChannelMask::ALL, &SilenceParams::default(), &stop).is_err());
 }
