@@ -1,14 +1,15 @@
 # WavCraft Engineering Handoff
 
-**Audited Baseline:** Waves 1–125 (`main` + stacked Stage-R trains `train/2026-12-29-w116-w120` `#2182` and `train/2026-12-29-w121-w125` on `2026-12-29`, after Audition 2025 effects parity `#2172`–`#2176` / `#2177`–`#2181` at `25981825`)  
-**Companion Plan:** [ROADMAP.md](ROADMAP.md) · [docs/roadmap-stage-r.md](docs/roadmap-stage-r.md) · [docs/code-map.md](docs/code-map.md) · [docs/code-map-2026-12-29-audition-effects-delta.md](docs/code-map-2026-12-29-audition-effects-delta.md) · [docs/code-map-2026-12-29-stage-r-w116-w125-delta.md](docs/code-map-2026-12-29-stage-r-w116-w125-delta.md) · [AGENTS.md](AGENTS.md)
+**Audited Baseline:** Waves 1–135 (`main` @ `9338214a` after `#2182` `7856b213` & `#2183` `9338214a`, plus stacked Stage-R trains `train/2026-12-29-w126-w130` `#2184` `fce70e7f` and `train/2026-12-29-w131-w135` `#2185` on `2026-12-29`, after Audition 2025 effects parity `#2172`–`#2176` / `#2177`–`#2181` at `25981825`)  
+**Companion Plan:** [ROADMAP.md](ROADMAP.md) · [docs/roadmap-stage-r.md](docs/roadmap-stage-r.md) · [docs/code-map.md](docs/code-map.md) · [docs/code-map-2026-12-29-audition-effects-delta.md](docs/code-map-2026-12-29-audition-effects-delta.md) · [docs/code-map-2026-12-29-stage-r-w116-w125-delta.md](docs/code-map-2026-12-29-stage-r-w116-w125-delta.md) · [docs/code-map-2026-12-29-stage-r-w126-w135-delta.md](docs/code-map-2026-12-29-stage-r-w126-w135-delta.md) · [AGENTS.md](AGENTS.md)
 
 ---
 
 ## Update 2026-12-29
 
+- **Stage R Waves 126–135 (`R2.319`–`R2.358`, `#2184` & `#2185`):** decomposed 40 `> 160`-line `crates/core` unit and integration test suites into 117 `<= 142`-line `.rs` files (`535` `#[test]` preserved, Carbon verified `0` defects). Workspace stands at **`2,264` `.rs` files / `213,494` lines (`2,223 / 2,264` = `98.19%` `<= 160` lines; `41` `> 160`L files remaining: `app.rs`, `win_acl.rs`, pinned `noise.rs`, and `38` eligible `crates/core` test files)**.
 - **Audition 2025 effects parity merged (`#2172`–`#2176`, landed via `#2177`–`#2181` at `25981825`):** Distortion, Center Channel Extractor, Vocal Enhancer, Mastering (11 presets), Studio Reverb (15 presets), zero-delay linear-phase FFT Filter, rebuilt DeHummer (9 presets, wired into Episode Check's `MainsHum` fix), and Parametric Equalizer Audition 2025 presets/shelf/double-precision biquad path, with rack streaming and Audition-style dialog bodies (`docs/code-map-2026-12-29-audition-effects-delta.md`).
-- **Stage R Waves 116–125 (`R1.168`–`R1.174`, `R2.286`–`R2.318`):** decomposed 40 `> 160`-line modules into 101 `<= 154`-line `.rs` files (`7` `apps/wavcraft` UI/test modules, all `10` new `crates/core/src/` production modules restoring **100.00%** of non-test production `crates/*` `src/` files to `<= 160` lines, and `23` `crates/core` unit/integration test suites). Workspace stands at **`2,187` `.rs` files / `212,847` lines (`2,106 / 2,187` = `96.30%` `<= 160` lines; `81` `> 160`L files remaining: `app.rs`, `win_acl.rs`, and `79` `crates/core` test files)**.
+- **Stage R Waves 116–125 (`R1.168`–`R1.174`, `R2.286`–`R2.318`, `#2182` & `#2183`):** decomposed 40 `> 160`-line modules into 101 `<= 154`-line `.rs` files (`7` `apps/wavcraft` UI/test modules, all `10` new `crates/core/src/` production modules restoring **100.00%** of non-test production `crates/*` `src/` files to `<= 160` lines, and `23` `crates/core` unit/integration test suites).
 
 ---
 
@@ -25,11 +26,11 @@ The sections below are the 2026-12-20 audit and are not recounted here. What cha
 
 ---
 
-## 1. Audit Scorecard (2026-12-17 at `75e5d6d`, Updated 2026-12-29 through Wave 125)
+## 1. Audit Scorecard (2026-12-17 at `75e5d6d`, Updated 2026-12-29 through Wave 135)
 
-### Codebase Footprint (Updated 2026-12-29 through Wave 125)
-- **Total Workspace Rust Source (`crates/` + `apps/` through Wave 125):** **2,187** `.rs` files / **212,847** lines across 6 workspace packages (`2,106 / 2,187` files = **96.30%** at `<= 160` lines; **100.00%** of non-test production `crates/*` `src/` files at `<= 160` lines; **99.72%** of `apps/wavcraft` at `<= 160` lines, and **100.00%** of `craft-stage`, `craft-log`, `wavcraft-automation`, and `wavcraft-testkit` at `<= 160` lines):
-  - `crates/core`: 1,351 files (125,197 lines, 1,272 `<= 160L` = `94.15%`; **0** non-test production `src/` files `> 160`L)
+### Codebase Footprint (Updated 2026-12-29 through Wave 135)
+- **Total Workspace Rust Source (`crates/` + `apps/` through Wave 135):** **2,264** `.rs` files / **213,494** lines across 6 workspace packages (`2,223 / 2,264` files = **98.19%** at `<= 160` lines; **100.00%** of non-test production `crates/*` `src/` files at `<= 160` lines; **99.72%** of `apps/wavcraft` at `<= 160` lines, and **100.00%** of `craft-stage`, `craft-log`, `wavcraft-automation`, and `wavcraft-testkit` at `<= 160` lines):
+  - `crates/core`: 1,428 files (125,844 lines, 1,389 `<= 160L` = `97.27%`; **0** non-test production `src/` files `> 160`L)
   - `apps/wavcraft`: 717 files (76,739 lines, 715 `<= 160L` = `99.72%`)
   - `crates/testkit`: 47 files (4,049 lines, 47 `<= 160L` = `100.00%`)
   - `crates/craft-log`: 37 files (3,466 lines, 37 `<= 160L` = `100.00%`)
@@ -48,16 +49,16 @@ The sections below are the 2026-12-20 audit and are not recounted here. What cha
   - **I7 whole-file-in-RAM violations**: `mtrecord` (uncapped `fs::read`), `multitrack` (`read_audio_file`), `multitrack/split` (full channel clones), `multitrack/clip_ops`, and temporary `DocState::to_audio_buffer` (`R0.8`).
   - **[`R0.5` MERGED]** Dead code & duplication: unused `mod reveal` deleted (`R0.5`); remaining shared dB/Biquad/atomic consolidation (`R0.6`) and hot-loop clone removal (`R0.7`).
 
-### Remaining Hotspot Sizes (Post-Wave 125)
+### Remaining Hotspot Sizes (Post-Wave 135)
 - **Remaining UI Files `> 160` Lines (`apps/wavcraft/src/`, 2 files total — `main.rs` decomposed in Wave 96 `R1.159`, all Dec 29 dialog bodies decomposed in Waves 116–119 `R1.168`–`R1.174`):**
   - `apps/wavcraft/src/app.rs`: **18,119** lines (`R1.1`–`R1.9`)
   - `apps/wavcraft/src/win_acl.rs`: **177** lines (Windows-only `#![allow(unsafe_code)]` exception)
 - **Remaining Core Production Files `> 160` Lines (`crates/core/src/`, 0 files):**
-  - **0** (**100%** of non-test production `.rs` files across `crates/*` are `<= 160` lines; only `79` unit/integration test files `> 160`L remain in `crates/core`).
+  - **0** (**100%** of non-test production `.rs` files across `crates/*` are `<= 160` lines; only `39` unit/integration test files `> 160`L remain in `crates/core`: pinned `noise.rs` 299L + `38` eligible files).
 
 ### Instructional Annotation (`///`) & Docs Sync
-- Every file touched across Waves 1–125 carries a `//!` module header and `///` doc comments on every non-test `fn`, with zero rustdoc warnings across all touched files.
-- `docs/code-map.md` (`632` rows covering `1,914 / 1,914` `.rs` files, `0` missing, `0` ghost) and `docs/code-map-2026-12-19-delta.md` track 100% of decomposed module directories and leaf submodules through Wave 125.
+- Every file touched across Waves 1–135 carries a `//!` module header and `///` doc comments on every non-test `fn`, with zero rustdoc warnings across all touched files.
+- `docs/code-map.md`, `docs/code-map-2026-12-19-delta.md`, `docs/code-map-2026-12-29-stage-r-w116-w125-delta.md`, and `docs/code-map-2026-12-29-stage-r-w126-w135-delta.md` track 100% of decomposed module directories and leaf submodules through Wave 135 (`2,264 / 2,264` `.rs` files).
 
 ### CI, Dependencies & GitHub Issue Totals
 - **CI/Build Status (`R0.1`):** `#1847` (90-min `test` timeout) and `#2090` (GitHub-hosted `macos-latest` runners across `check.yml` and `release.yml`) merged on `main`. Remaining `R0.1` packaging items: `--features whisper` in `release.yml` and `craft-media` rev dedup.
@@ -74,7 +75,7 @@ Execute cycles in order. Within each cycle, steps listed under **Parallelizable*
 |---|---|---|---|---|
 | **Cycle 0** | Critical Bugs, RT Safety & CI (`Stage R0`) | `R0.1`–`R0.8` (`R0.2`, `R0.3`, `R0.5` merged; `R0.1` CI timeout + hosted macOS merged) | **Parallel:** remaining `R0.1` (`release.yml` `--features whisper`), `R0.4` (core numeric caps), `R0.6` (shared `dsp`/`atomic`), `R0.7` (hot-loop clones), `R0.8` (I7 disk-backed multitrack). | CI green with `--features whisper` in `release.yml`, zero RT/slice/NaN/I7 bugs. |
 | **Cycle 1** | UI & Tooling Hotspot Decomposition (`Stage R1`) | `R1.1`–`R1.174` (`R1.10`–`R1.174` incl. `R1.15` & `R1.159` `main.rs` completed; `craft-stage`, `craft-log`, `automation`, and `testkit` at `100%` `<= 160`L) | **Run `R1.1`–`R1.9` sequentially** (`app.rs`). | Every touched UI/tooling file `<= 160` lines post-`rustfmt`; identical test count & green CI. |
-| **Cycle 2** | Core Engine Decomposition (`Stage R2`) | `R2.1`–`R2.318` (`100%` of `crates/core/src/` non-test production `.rs` files `<= 160`L; `79` test modules `> 160`L left) | **Fully parallel across waves:** continue 4 disjoint `crates/core` test modules per wave via Neon + Helium builders + Carbon adversarial verification (Waves 126–130 queued next). | Every touched core/workspace file `<= 160` lines; all public re-exports preserved; `cargo test --workspace` green. |
+| **Cycle 2** | Core Engine Decomposition (`Stage R2`) | `R2.1`–`R2.358` (`100%` of `crates/core/src/` non-test production `.rs` files `<= 160`L; `39` test modules `> 160`L left) | **Fully parallel across waves:** continue 4 disjoint `crates/core` test modules per wave via Neon + Helium builders + Carbon adversarial verification (Waves 136–140 `R2.359`–`R2.378` queued next, final 18 eligible files in Waves 141–145). | Every touched core/workspace file `<= 160` lines; all public re-exports preserved; `cargo test --workspace` green. |
 | **Cycle 3** | Instructional Annotations & Code Map (`Stage R3`) | `R3.1`–`R3.5` | **Fully parallel:** `R3.1`–`R3.4` touch disjoint modules (comments only). Run `R3.5` to finalize `docs/code-map.md` sync after wave trains merge. | `cargo doc --no-deps --workspace` zero warnings; 100% of `.rs` files indexed in `docs/code-map.md`. |
 | **Cycle 4** | Finish v1.0 & Design Pass (`Stages 1–6`) | Finish remaining `1.0` items (`B2.9`/`#1590`, `L1.9`–`L1.19`, `K4.5`–`K5.4`, `M1.6`–`M4.6`, `S5.6`–`S5.7`), then `Stage 6` (`S6.1`–`S6.9`) | `K4`/`K5`, `L1`–`L5`, `M1`–`M4`, and `S5.6`/`S5.7` advance in parallel once `L1.9` lands. `S6.1` → `S6.2` → parallel `S6.3`–`S6.8` (`#1726`–`#1731`) → owner sign-off `S6.9`. | All 75 v1 items complete, 3-hour soak passes (`< 1536 MB` RSS, `0` underruns), `S6.9` signed off → ship **1.0**. |
 | **Cycle 5** | Horizon Wave (`Stage 7: P1–P6`) | `P1.1`–`P6.2` (13 steps, pending owner ruling Q13) | **Parallel after Q13:** `P1`, `P3`, `P4`, `P5`, `P6`; run `P2` after `L3.3`/`L4.3`. | Approved Horizon features shipped (in 1.0 or 1.1 wave per Q13). |

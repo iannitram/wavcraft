@@ -16,14 +16,19 @@ use wavcraft_core::doc::{Channel, DocState, Piece, SourceFormat};
 use wavcraft_core::effects::{self, RunContext};
 use wavcraft_core::store::{BLOCK_FRAMES, Store, StoreOptions};
 
+#[path = "dereverb/cases.rs"]
+mod cases;
+
 const RATE: u32 = 48_000;
 const PERIOD: usize = 24_000; // 500 ms
 const ON: usize = 4_800; // 100 ms
 const FRAMES: usize = 8 * PERIOD + 6_000;
 
+/// Temporary directory removed on drop.
 struct TempDir(PathBuf);
 
 impl TempDir {
+    /// Create a fresh temp directory for this test case.
     fn new(name: &str) -> TempDir {
         let dir = std::env::temp_dir().join(format!("wavcraft-dereverb-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -33,11 +38,13 @@ impl TempDir {
 }
 
 impl Drop for TempDir {
+    /// Remove the temporary test directory.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
+/// Build a [`DocState`] backed by a store under `dir`.
 fn doc(dir: &std::path::Path, data: &[Vec<f32>]) -> DocState {
     let s = Store::create_with(dir, StoreOptions { cache_bytes: 64 << 20, ..StoreOptions::default() }).unwrap();
     let chans = data.iter().map(|c| Channel::from_pieces(c.chunks(BLOCK_FRAMES).map(|b| Piece::whole(s.append(b).unwrap()).unwrap()))).collect();
@@ -92,25 +99,30 @@ fn reverberate(x: &[f32], seed: u64) -> Vec<f32> {
     wet
 }
 
+/// Sum of squared sample values.
 fn energy(x: &[f32]) -> f64 {
     x.iter().map(|v| f64::from(*v).powi(2)).sum()
 }
 
+/// Convert a power ratio to decibels.
 fn db(ratio: f64) -> f64 {
     10.0 * ratio.log10()
 }
 
+/// Read an entire channel from `d`.
 fn read_all(d: &DocState, ch: usize) -> Vec<f32> {
     let mut v = vec![f32::NAN; d.len_frames() as usize];
     assert_eq!(d.read(ch, 0, &mut v).unwrap(), v.len());
     v
 }
 
+/// Parse DeReverb parameters for the requested amount.
 fn params(amount: f64) -> Vec<f64> {
     let e = effects::find("dereverb").expect("dereverb is registered");
     effects::parse_params(e, &format!("amount={amount}")).unwrap()
 }
 
+/// Apply DeReverb to `range` in `d`.
 fn run(d: &DocState, range: std::ops::Range<u64>, amount: f64) -> DocState {
     let e = effects::find("dereverb").unwrap();
     let cancel = AtomicBool::new(false);
@@ -126,87 +138,4 @@ fn gap_and_burst(x: &[f32]) -> (f64, f64) {
         gap += energy(&x[t + ON + 7_200..t + PERIOD - 480]);
     }
     (gap, burst)
-}
-
-#[test]
-fn full_amount_cuts_the_tail_and_keeps_the_bursts() {
-    let tmp = TempDir::new("tail");
-    let wet = reverberate(&dry(1), 2);
-    let d = doc(&tmp.0, std::slice::from_ref(&wet));
-    let out = read_all(&run(&d, 0..FRAMES as u64, 100.0), 0);
-    let ((gw, bw), (go, bo)) = (gap_and_burst(&wet), gap_and_burst(&out));
-    let (gap_drop, burst_drop) = (db(gw / go), db(bw / bo));
-    println!("gap drop {gap_drop:.2} dB, burst drop {burst_drop:.2} dB");
-    assert!(gap_drop >= 6.0, "the tail dropped only {gap_drop:.2} dB");
-    assert!(burst_drop <= 2.0, "the bursts dropped {burst_drop:.2} dB");
-}
-
-#[test]
-fn amount_zero_is_a_pass_through() {
-    let tmp = TempDir::new("zero");
-    let wet = reverberate(&dry(3), 4);
-    let d = doc(&tmp.0, std::slice::from_ref(&wet));
-    let out = read_all(&run(&d, 7_000..150_000, 0.0), 0);
-    let err: f64 = out.iter().zip(&wet).map(|(a, b)| f64::from(a - b).powi(2)).sum();
-    assert!((err / out.len() as f64).sqrt() < 1e-4);
-}
-
-#[test]
-fn a_range_of_three_chunks_from_a_non_zero_frame_equals_one_pass() {
-    let tmp = TempDir::new("chunks");
-    let wet = reverberate(&dry(5), 6);
-    let d = doc(&tmp.0, &[wet]);
-    let start = 3_001u64;
-    let end = start + 2 * BLOCK_FRAMES as u64 + 9_000;
-    // Through the seam: three 64 K chunks.
-    let seam = read_all(&run(&d, start..end, 100.0), 0);
-    // One pass: a single call of the run over the whole range.
-    let e = effects::find("dereverb").unwrap();
-    let ctx = RunContext { doc: &d, range: start..end, channels: vec![0], sample_rate: RATE };
-    let mut one = e.begin(&params(100.0), &ctx).unwrap().expect("a run");
-    let all = {
-        let mut v = vec![0.0f32; (end - start) as usize];
-        d.read(0, start, &mut v).unwrap();
-        v
-    };
-    let mut whole = vec![0.0f32; all.len()];
-    one.process(0, &[&all], &mut [&mut whole]).unwrap();
-    let max = whole.iter().zip(&seam[start as usize..end as usize]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
-    assert!(max <= 1e-5, "chunked differs from one pass by {max}");
-    // Outside the range nothing changed.
-    let orig = read_all(&d, 0);
-    assert_eq!(&seam[..start as usize], &orig[..start as usize]);
-    assert_eq!(&seam[end as usize..], &orig[end as usize..]);
-}
-
-#[test]
-fn mono_and_stereo_both_work_and_stereo_channels_match_their_mono() {
-    let tmp = TempDir::new("stereo");
-    let l = reverberate(&dry(7), 8);
-    let r = reverberate(&dry(9), 10);
-    let mono_l = read_all(&run(&doc(&tmp.0.join("a"), std::slice::from_ref(&l)), 0..FRAMES as u64, 100.0), 0);
-    let stereo = run(&doc(&tmp.0.join("b"), &[l, r.clone()]), 0..FRAMES as u64, 100.0);
-    let mono_r = read_all(&run(&doc(&tmp.0.join("c"), &[r]), 0..FRAMES as u64, 100.0), 0);
-    let diff = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
-    assert!(diff(&read_all(&stereo, 0), &mono_l) <= 1e-6);
-    assert!(diff(&read_all(&stereo, 1), &mono_r) <= 1e-6);
-}
-
-#[test]
-fn it_is_one_undo_step_named_for_the_effect() {
-    let tmp = TempDir::new("undo");
-    let wet = reverberate(&dry(11), 12);
-    let d = doc(&tmp.0, std::slice::from_ref(&wet));
-    let mut e = Editor::new(History::new(d, u64::MAX));
-    e.crossfades = Crossfades::NONE;
-    let i = match by_name("effect.dereverb").expect("registered").id {
-        ActionId::Effect(i) => i,
-        other => panic!("{other:?}"),
-    };
-    let out = e.run_effect(i, params(100.0), 0..FRAMES as u64).unwrap();
-    assert!(out.doc_changed);
-    assert_eq!(e.history.undo_label(), Some("DeReverb"));
-    assert_ne!(read_all(e.history.current(), 0), wet);
-    e.history.undo().unwrap();
-    assert_eq!(read_all(e.history.current(), 0), wet);
 }
