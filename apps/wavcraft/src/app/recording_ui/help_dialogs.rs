@@ -37,7 +37,7 @@ impl WaveApp {
             .default_size(vec2(theme::metrics().about_dialog_width, theme::metrics().about_dialog_height))
             .show(ctx, |ui| {
                 ui.heading("WavCraft");
-                ui.label(format!("Version {} (commit {})", env!("CARGO_PKG_VERSION"), env!("WAVCRAFT_COMMIT")));
+                ui.label(Self::about_version_text());
                 ui.label("WavCraft is free software built on the open-source libraries below, each under its own licence.");
                 ui.separator();
                 ui.strong("Third-party notices");

@@ -1,29 +1,29 @@
 # WavCraft Code Map Delta — 2026-12-30 (Stage R Waves 146–155, `R1.175`–`R1.195`)
 
-Decomposition of `apps/wavcraft/src/app.rs` across two stacked PR trains (`train/2026-12-30-w146-w150` and `train/2026-12-30-w151-w155`), reducing `app.rs` from **`18,119` lines** to **`2,869` lines** (`136,789` bytes, Train 1) and **`1,899` lines** (`84,705` bytes, Train 2 — **`89.52%` reduction**).
+Decomposition of `apps/wavcraft/src/app.rs` across two stacked PR trains (`train/2026-12-30-w146-w150` and `train/2026-12-30-w151-w155`), reducing `app.rs` from **`18,119` lines** to **`2,881` lines** (`137,333` bytes, Train 1) and **`1,911` lines** (`85,249` bytes, Train 2 — **`89.45%` reduction**).
 
 ## Post-Wave-155 Workspace Scorecard
 
 | Metric | Pre-Wave-146 (`main`) | Post-Wave-155 |
 |---|---:|---:|
 | Total `.rs` files | `2,306` | **`2,517`** (`+211` new `.rs` files) |
-| Total `.rs` lines | — | **`216,090`** |
+| Total `.rs` lines | — | **`216,102`** |
 | Files `<= 160` lines | `2,302` (`99.83%`) | **`2,513` (`99.84%`)** |
 | Files `> 160` lines | `4` | **`4`** |
-| `apps/wavcraft/src/app.rs` | `18,119` lines | **`1,899` lines** (`84,705` B; `-89.52%`) |
+| `apps/wavcraft/src/app.rs` | `18,119` lines | **`1,911` lines** (`85,249` B; `-89.45%`) |
 | Max new extracted `.rs` file | — | **`143` lines** (`0` files `> 160`L) |
 | Non-test `crates/*` `> 160`L | `0` (`100.00%`) | **`0` (`100.00%`)** |
 | Forbidden-token net delta | baseline | **`+0`** (`.unwrap(`, `.expect(`, `panic!`, `todo!`, `unimplemented!`, `unsafe`, `std::fs::read`) |
 
 Remaining `> 160`-line `.rs` files (`4`):
-1. `apps/wavcraft/src/app.rs` (`1,899`L) — irreducible pinned scanner & context-menu shell (see below)
+1. `apps/wavcraft/src/app.rs` (`1,911`L) — irreducible pinned scanner & context-menu shell (see below)
 2. `crates/core/tests/noise.rs` (`299`L) — single-test integration suite
 3. `apps/wavcraft/src/win_acl.rs` (`177`L) — Windows-only ACL module
 4. `qwen/briefs/b058-b.tests.rs` (`175`L) — brief test fixture
 
 ## Train 1 (`train/2026-12-30-w146-w150`, Waves 146–150, `R1.175`–`R1.193`)
 
-Adds **`194` new `.rs` files** (`<= 143`L each, line-1 `//!`, `///` on every non-`#[test]` `fn`) and shrinks `app.rs` to **`2,869` lines (`136,789` B)**:
+Adds **`194` new `.rs` files** (`<= 143`L each, line-1 `//!`, `///` on every non-`#[test]` `fn`) and shrinks `app.rs` to **`2,881` lines (`137,333` B)**:
 
 - **Pass-1 subsystem trees (`106` `.rs` files, `12` modules)**: `doc_io`, `doc_lifecycle`, `editor_view`, `menu_bar`, `panels_host`, `preferences_ui`, `recording_ui`, `startup`, `transcript_ui`, `transport_shuttle`, `window_actions`, `workbench`.
 - **Pass-2 Train-1 subsystem trees (`88` `.rs` files, `8` module trees + `4` extracted test modules)**:
@@ -33,13 +33,13 @@ Adds **`194` new `.rs` files** (`<= 143`L each, line-1 `//!`, `///` on every non
 
 ## Train 2 (`train/2026-12-30-w151-w155`, Waves 151–155, `R1.194`–`R1.195`)
 
-Stacked on Train 1; adds **`17` new `.rs` files** and shrinks `app.rs` to **`1,899` lines (`84,705` B)**:
+Stacked on Train 1; adds **`17` new `.rs` files** and shrinks `app.rs` to **`1,911` lines (`85,249` B)**:
 
 - `app/top_menu/` — top menu bar sections (`window_help`, etc.).
 - `app/frame_ui/` — status bar fields/jobs, dialogs, drag-and-drop, pre/post-frame hooks, and `studio_chrome`.
 - Refreshes `docs/code-map-2026-12-30-stage-r-w146-w155-delta.md`, `docs/roadmap-stage-r.md`, `handoff.md`, and `CHANGELOG.md`.
 
-## Irreducible Pinned Shell Kept in `apps/wavcraft/src/app.rs` (`1,899`L)
+## Irreducible Pinned Shell Kept in `apps/wavcraft/src/app.rs` (`1,911`L)
 
 Preserves all static source-scanning test assertions verbatim:
 - **`.context_menu(` (`9/9` sites)**: required in `app.rs` by `surface_tests/scan.rs`.

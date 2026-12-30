@@ -1578,6 +1578,18 @@ impl eframe::App for WaveApp {
     }
 }
 
+impl WaveApp {
+    /// Format the About WavCraft version line including the embedded `WAVCRAFT_COMMIT` hash.
+    pub(in crate::app) fn about_version_text() -> String {
+        format!("Version {} (commit {})", env!("CARGO_PKG_VERSION"), env!("WAVCRAFT_COMMIT"))
+    }
+
+    /// Format the `ABOUT` control-channel response with third-party notice size and `WAVCRAFT_COMMIT`.
+    pub(in crate::app) fn about_control_reply() -> String {
+        format!("OK notices_bytes={} commit={}", crate::notices::TEXT.len(), env!("WAVCRAFT_COMMIT"))
+    }
+}
+
 #[cfg(test)]
 mod core_tests;
 

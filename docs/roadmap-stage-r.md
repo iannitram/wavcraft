@@ -184,6 +184,6 @@ Everything outside [docs/v1/v1.md](docs/v1/v1.md) sections A to N sits on the `A
 
 ### Waves 146–155 (`R1.175`–`R1.195`, 2026-12-30) — `apps/wavcraft/src/app.rs` Decomposition
 
-- Decomposed `apps/wavcraft/src/app.rs` from **`18,119` lines** to **`2,869` lines** (`136,789` B, Train 1 `train/2026-12-30-w146-w150`, `194` new `.rs` files) and **`1,899` lines** (`84,705` B, Train 2 `train/2026-12-30-w151-w155`, `+17` new `.rs` files = **`211` new `.rs` files**, max `143`L, **`89.52%` reduction**).
-- Workspace scorecard: **`2,517` `.rs` files**, **`216,090` lines**, **`2,513` `<= 160`L (`99.84%`)**, `4` remaining `> 160`L (`app.rs` `1,899`L irreducible pinned scanner/context-menu shell, `crates/core/tests/noise.rs` `299`L, `apps/wavcraft/src/win_acl.rs` `177`L, `qwen/briefs/b058-b.tests.rs` `175`L), `0` non-test `crates/*` `> 160`L (`100.00%`).
+- Decomposed `apps/wavcraft/src/app.rs` from **`18,119` lines** to **`2,881` lines** (`137,333` B, Train 1 `train/2026-12-30-w146-w150`, `194` new `.rs` files) and **`1,911` lines** (`85,249` B, Train 2 `train/2026-12-30-w151-w155`, `+17` new `.rs` files = **`211` new `.rs` files**, max `143`L, **`89.45%` reduction**).
+- Workspace scorecard: **`2,517` `.rs` files**, **`216,102` lines**, **`2,513` `<= 160`L (`99.84%`)**, `4` remaining `> 160`L (`app.rs` `1,911`L irreducible pinned scanner/context-menu shell, `crates/core/tests/noise.rs` `299`L, `apps/wavcraft/src/win_acl.rs` `177`L, `qwen/briefs/b058-b.tests.rs` `175`L), `0` non-test `crates/*` `> 160`L (`100.00%`).
 - See [docs/code-map-2026-12-30-stage-r-w146-w155-delta.md](docs/code-map-2026-12-30-stage-r-w146-w155-delta.md) for the full module tree and pinned-shell map.
