@@ -36,16 +36,17 @@ impl WaveApp {
             "OSCLIP" | "MARKERS" | "MARKER" | "PLAYLIST" | "FRAMETIMES" | "PEAKCACHE" | "PROPERTIES" | "PLAY" | "DEVICE_CHANGED" | "METRONOME" => {
                 self.control_dispatch_group_05_osclip(cmd, rest)
             }
-            "HOVER" | "HOLD_BUSY" | "OPEN" | "OPEN_PICK" | "OPEN_ANSWER" | "IMPORT_RAW" | "INSERT_FILE" | "PLAYBACK" | "CHANNELS" => {
+            "HOVER" | "HOLD_BUSY" | "OPEN" | "IMPORT_RAW" | "INSERT_FILE" | "PLAYBACK" | "CHANNELS" => {
                 self.control_dispatch_group_06_hover(cmd, rest, line, ctx)
             }
             "NAV" | "AMPSCALE" | "ZOOMPRESET" | "CHANNEL" | "OPEN_MANY" | "APPEND" | "LASTERROR" | "SELECT" => {
                 self.control_dispatch_group_07_nav(cmd, rest, line, ctx)
             }
-            "ACTION" | "PANELMENU" | "METADATA" | "PANELS" | "GESTURE" | "SNAP" | "SNAP_FRAME" | "SELECT_TIME" => {
+            "ACTION" if rest.starts_with("window.") => self.control_dispatch_group_08_action(cmd, rest),
+            "PANELMENU" | "METADATA" | "PANELS" | "GESTURE" | "SNAP" | "SNAP_FRAME" | "SELECT_TIME" => {
                 self.control_dispatch_group_08_action(cmd, rest)
             }
-            "SELBOX" | "MONITORS" | "WORKSPACES" | "WORKSPACE" | "PANEL" | "FREQ" | "DIVIDER" | "KEY" => {
+            "SELBOX" | "MONITORS" | "WORKSPACES" | "WORKSPACE" | "PANEL" | "FREQ" | "DIVIDER" | "ACTION" | "KEY" => {
                 self.control_dispatch_group_09_selbox(cmd, rest, line, ctx)
             }
             "KEYJKL" | "CONTEXTMENU" | "TOOLBAR" | "SHORTCUTS" | "SHORTCUT" | "SHORTCUTSETS" | "SHORTCUTSET" | "KEYBOARD" | "WINDOW" | "SETTINGS"
@@ -63,9 +64,11 @@ impl WaveApp {
             "CACHE" | "HISTORY" | "VIDEO" | "HISTORY_DELETE" | "HISTORY_CLEAR" | "HISTORY_KEY" => {
                 self.control_dispatch_group_15_cache(cmd, rest, ctx)
             }
-            "XMP" | "META" | "METASET" | "CHNAME" | "CLIP" | "SESSION" => self.control_dispatch_group_16_xmp(cmd, rest, ctx),
-            "TRACK" | "CLIPTYPE" | "CLIPPROP" | "VIEW" | "SMARKER" | "SPLAY" | "SSTOP" | "SREC" | "PUNCH" | "MASTER" | "AUTO" | "CD" | "MIXER"
-            | "METERS" | "LOUDNESS" => self.control_dispatch_group_17_session(cmd, rest, line),
+            "CLIP" if rest.starts_with("edit") => self.control_dispatch_group_16_xmp(cmd, rest, ctx),
+            "SESSION" if rest.trim() == "return" => self.control_dispatch_group_16_xmp(cmd, rest, ctx),
+            "XMP" | "META" | "METASET" | "CHNAME" => self.control_dispatch_group_16_xmp(cmd, rest, ctx),
+            "SESSION" | "TRACK" | "CLIP" | "CLIPTYPE" | "CLIPPROP" | "VIEW" | "SMARKER" | "SPLAY" | "SSTOP" | "SREC" | "PUNCH" | "MASTER"
+            | "AUTO" | "CD" | "MIXER" | "METERS" | "LOUDNESS" => self.control_dispatch_group_17_session(cmd, rest, line),
             "PREF" | "APPEARANCE" | "AUDIOINFO" | "CHANMAP" => self.control_dispatch_group_18_pref(cmd, rest),
             "AUDIOPROFILE" | "DEVICES" | "JOB" | "MIXDOWN" | "SAVE_CANCEL" | "OPEN_CANCEL" | "EXPORT_RANGES" | "BATCH" | "SPECTRAL" | "STATUSBAR" => {
                 self.control_dispatch_group_19_audioprofile(cmd, rest, ctx)

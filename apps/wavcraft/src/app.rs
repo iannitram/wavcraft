@@ -867,20 +867,23 @@ impl WaveApp {
         let (shown, columns, table_height, busy, cur) = self.files_panel_prepare(ui);
         let ctx = ui.ctx().clone();
         let mut ev = files_ui::FilesPanelEvents::default();
-        egui::ScrollArea::vertical().id_salt("files-panel-scroll").max_height(table_height).auto_shrink([false, false]).show(ui, |ui| {
-            egui::Grid::new("files-table").striped(true).num_columns(columns.len() + 1).show(ui, |ui| {
+        egui::ScrollArea::both().max_height(table_height).show(ui, |ui| {
+            egui::Grid::new("files_grid").striped(true).show(ui, |ui| {
                 self.files_panel_header(ui, &columns);
                 for (r, channel) in &shown {
                     if let Some(ch) = *channel {
                         self.files_panel_channel_row(ui, r, ch, &columns, cur, &mut ev);
                         continue;
                     }
-                    let on = !r.imported && r.doc == cur;
-                    let mark = if r.channels > 1 { if self.files.is_expanded(r) { "▾" } else { "▸" } } else { "" };
-                    if !mark.is_empty() && ui.small_button(mark).clicked() {
-                        ev.toggle = Some(r.clone());
-                    } else if mark.is_empty() {
+                    let revealed = self
+                        .files_reveal_highlight
+                        .as_deref()
+                        .is_some_and(|k| (!r.path.is_empty() && r.path.eq_ignore_ascii_case(k)) || r.name.eq_ignore_ascii_case(k));
+                    let on = (!r.imported && r.doc == cur) || revealed;
+                    if r.imported {
                         ui.label("");
+                    } else if ui.small_button(if self.files.is_expanded(r) { "▾" } else { "▸" }).on_hover_text("Show the channels").clicked() {
+                        ev.toggle = Some(r.clone());
                     }
                     for &col in &columns {
                         let resp = self.files_panel_cell(ui, r, col, on, &mut ev);
@@ -934,6 +937,75 @@ impl WaveApp {
     fn pick_file(&mut self, _ctx: &egui::Context) {
         if let Some(paths) = Self::audio_dialog().pick_files() {
             self.request_open(paths);
+        }
+    }
+
+    /// Start the next queued file when none is opening; report the failures when none is left.
+    /// Waits while the open prompt is up or a save is running (the file opens after it).
+    pub(in crate::app) fn pump_open_queue(&mut self, ctx: &egui::Context) {
+        if self.opening.is_some() || self.open_prompt || self.saving.is_some() || self.quit_prompt_up() || self.open_blocked().is_some() {
+            return;
+        }
+        self.open_after_save = false;
+        if let Some(path) = self.open_queue.pop_front() {
+            self.open(path, ctx);
+        } else if !self.open_failures.is_empty() {
+            let failed = std::mem::take(&mut self.open_failures);
+            let full: Vec<String> = failed.iter().map(|(path, e)| format!("{}: {e}", path.display())).collect();
+            log::warn!(target: "wavcraft", "could not open: {}", full.join("; "));
+            let short: Vec<String> = failed.iter().map(|(path, e)| status_bits::short_failure(path, e)).collect();
+            let full = status_bits::failures(&full);
+            self.error_short = Some((full.clone(), status_bits::failures(&short)));
+            self.error = Some(full);
+            self.notice = None;
+        }
+    }
+
+    /// Poll the active background save and update document state once finished.
+    pub(in crate::app) fn finish_saving(&mut self, ctx: &egui::Context) {
+        let Some(saving) = &self.saving else { return };
+        let result = match saving.result.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err(SaveError::Io(std::io::Error::other("the save stopped unexpectedly"))),
+        };
+        let Some(saving) = self.saving.take() else { return };
+        if result.is_ok() {
+            self.last_op = Some(("Save".to_string(), saving.started.elapsed()));
+        }
+        let label = saving.container.map_or_else(|| format_label(saving.format, saving.aiff).to_string(), |c| c.describe().to_string());
+        if let Some(what) = saving.copy {
+            match result {
+                Ok(()) => {
+                    self.error = None;
+                    self.notice = Some(format!(
+                        "Wrote the {what} to {} ({}); the open file is unchanged",
+                        saving.path.display(),
+                        FileKind::Wav(saving.ty).describe()
+                    ));
+                }
+                Err(e) => self.error = Some(format!("Not written: {e}. {} is unchanged.", saving.path.display())),
+            }
+            return;
+        }
+        match result {
+            Ok(()) => self.finish_saving_ok(ctx, saving, &label),
+            Err(SaveError::Cancelled) => {
+                self.error = None;
+                self.notice = Some(format!("Save cancelled. {} is unchanged and the file is still unsaved.", saving.path.display()));
+                // The save came from the open prompt: the file does not open without it.
+                if std::mem::take(&mut self.open_after_save) {
+                    self.open_queue.clear();
+                }
+            }
+            Err(e) => {
+                self.close_all = false;
+                self.closing_doc = false;
+                if std::mem::take(&mut self.open_after_save) {
+                    self.open_queue.clear();
+                }
+                self.error = Some(format!("Not saved: {e}. {} is unchanged.", saving.path.display()));
+            }
         }
     }
 
@@ -1206,6 +1278,22 @@ impl WaveApp {
                     _ => "ERR SCRUB <frame> (with a file open) or SCRUB end".to_string(),
                 }
             }
+            // OPEN_PICK <p1> [...]: what Ctrl+O and a drop do (issue #366): with unsaved edits the
+            // open waits behind the prompt, answered by OPEN_ANSWER. Paths split as OPEN_MANY's.
+            "OPEN_PICK" if !rest.trim().is_empty() => {
+                let paths = split_paths(rest);
+                let n = paths.len();
+                if let Some(why) = self.open_blocked_for(&paths) {
+                    return format!("ERR {why}");
+                }
+                self.request_open(paths);
+                format!("OK queued={n} prompt={}", u8::from(self.open_prompt))
+            }
+            // OPEN_ANSWER save|discard|cancel: answers the open prompt (see request_open).
+            "OPEN_ANSWER" => match self.answer_open_prompt(rest.trim(), ctx) {
+                Ok(()) => format!("OK prompt={}", u8::from(self.open_prompt)),
+                Err(e) => format!("ERR {e}"),
+            },
             _ => self.control_dispatch_all(cmd, rest, line, ctx),
         }
     }

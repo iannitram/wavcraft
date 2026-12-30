@@ -3,27 +3,6 @@
 use crate::app::*;
 
 impl WaveApp {
-    /// Start the next queued file when none is opening; report the failures when none is left.
-    /// Waits while the open prompt is up or a save is running (the file opens after it).
-    pub(in crate::app) fn pump_open_queue(&mut self, ctx: &egui::Context) {
-        if self.opening.is_some() || self.open_prompt || self.saving.is_some() || self.quit_prompt_up() || self.open_blocked().is_some() {
-            return;
-        }
-        self.open_after_save = false;
-        if let Some(path) = self.open_queue.pop_front() {
-            self.open(path, ctx);
-        } else if !self.open_failures.is_empty() {
-            let failed = std::mem::take(&mut self.open_failures);
-            let full: Vec<String> = failed.iter().map(|(path, e)| format!("{}: {e}", path.display())).collect();
-            log::warn!(target: "wavcraft", "could not open: {}", full.join("; "));
-            let short: Vec<String> = failed.iter().map(|(path, e)| status_bits::short_failure(path, e)).collect();
-            let full = status_bits::failures(&full);
-            self.error_short = Some((full.clone(), status_bits::failures(&short)));
-            self.error = Some(full);
-            self.notice = None;
-        }
-    }
-
     /// Cancel the file that is opening (A1.1, the status bar's Cancel): stop its worker, which
     /// removes its session folder and whose answer is never read, drop the files queued behind it,
     /// and say so. No document is added.
