@@ -1,6 +1,6 @@
 # `docs/code-map.md` & `ROADMAP.md` 2026-12-29 Stage R Waves 116–125 Audit Delta
 
-This companion audit record captures the exact `docs/code-map.md` and Stage R roadmap updates across **Waves 116–125** (`R1.168`–`R1.174` across `apps/wavcraft/src/`, `R2.286`–`R2.295` across `crates/core/src/`, and `R2.296`–`R2.318` across `crates/core` unit and integration test suites), following the 2026-12-29 Audition 2025 effects parity stack (`#2172`–`#2176`, merged via `#2177`–`#2181` at `25981825`).
+This companion audit record captures the exact `docs/code-map.md` and Stage R roadmap updates across **Waves 116–125** (`#2182` and `#2183`: `R1.168`–`R1.174` across `apps/wavcraft/src/`, `R2.286`–`R2.295` across `crates/core/src/`, and `R2.296`–`R2.318` across `crates/core` unit and integration test suites), following the 2026-12-29 Audition 2025 effects parity stack (`#2172`–`#2176`, merged via `#2177`–`#2181` at `25981825`).
 
 1. **Workspace & Codemap Totals (post-Wave 125)**:
    - Covers **`2,187 / 2,187`** `.rs` files in `crates/` and `apps/` (**`212,847`** lines across 6 workspace packages; **`2,106 / 2,187` = `96.30%`** at `<= 160` lines, **`81`** remaining `> 160` lines), `0` missing paths, `0` ghost rows, `0` file deletions.
@@ -21,11 +21,11 @@ This companion audit record captures the exact `docs/code-map.md` and Stage R ro
 | **Wave 116** | `R2.286` | `crates/core/src/effects/studio_reverb/tank.rs` | `tank.rs` (98L), `tank/filters.rs` (111L), `tank/tail.rs` (90L) |
 | **Wave 116** | `R2.287` | `crates/core/src/effects/dehummer.rs` | `dehummer.rs` (67L), `dehummer/biquad.rs` (86L), `dehummer/runner.rs` (137L) |
 | **Wave 117** | `R1.170` | `apps/wavcraft/src/multitrack_ui/session/lifecycle.rs` | `lifecycle.rs` (97L), `lifecycle/session_ops.rs` (95L) |
-| **Wave 117** | `R1.171` | `apps/wavcraft/src/effect_bodies/mastering.rs` | `mastering.rs` (98L), `mastering/eq_graph.rs` (100L) |
+| **Wave 117** | `R1.171` | `apps/wavcraft/src/effect_bodies/mastering.rs` | `mastering.rs` (98L), `mastering/eq_graph.rs` (95L) |
 | **Wave 117** | `R2.288` | `crates/core/src/effects/eq/parametric/presets.rs` | `presets.rs` (83L), `presets/specs_a.rs` (73L), `presets/specs_b.rs` (79L) |
 | **Wave 117** | `R2.289` | `crates/core/src/effects/factory_presets/mastering.rs` | `mastering.rs` (12L), `mastering/bank_a.rs` (128L), `mastering/bank_b.rs` (128L) |
 | **Wave 118** | `R1.172` | `apps/wavcraft/src/check_panel/run/mod.rs` | `run/mod.rs` (138L), `run/poll.rs` (31L) |
-| **Wave 118** | `R1.173` | `apps/wavcraft/src/effect_bodies/fft_filter.rs` | `fft_filter.rs` (54L), `fft_filter/graph.rs` (131L) |
+| **Wave 118** | `R1.173` | `apps/wavcraft/src/effect_bodies/fft_filter.rs` | `fft_filter.rs` (53L), `fft_filter/graph.rs` (128L) |
 | **Wave 118** | `R2.290` | `crates/core/src/effects/eq/parametric/coeffs.rs` | `coeffs.rs` (125L), `coeffs/design.rs` (108L) |
 | **Wave 118** | `R2.291` | `crates/core/src/effects/mastering/eq.rs` | `eq.rs` (77L), `eq/biquad.rs` (68L), `eq/design.rs` (100L) |
 | **Wave 119** | `R1.174` | `apps/wavcraft/src/effect_bodies.rs` | `effect_bodies.rs` (118L), `effect_bodies/titles.rs` (51L) |
