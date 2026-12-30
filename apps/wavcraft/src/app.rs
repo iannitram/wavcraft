@@ -50,7 +50,7 @@ use wavcraft_core::readout::{self, EditorLayout, Readout};
 use wavcraft_core::recent::{self, Recent};
 use wavcraft_core::resample::Quality;
 use wavcraft_core::save::{
-    AiffKind, Container, ExtraChunk, FileKind, KeptType, Part, SampleType, SaveError, SaveOptions, SizeEstimate, VORBIS_DEFAULT_QUALITY,
+    AiffKind, Container, ExtraChunk, FileKind, KeptType, Part, SampleType, SaveError, SaveFormat, SaveOptions, SizeEstimate, VORBIS_DEFAULT_QUALITY,
     estimate_mp3_size, estimate_size, save_as as save_container, save_format_with, save_mp3, save_vorbis, save_wav_with, write_file,
     write_file_atomic,
 };
