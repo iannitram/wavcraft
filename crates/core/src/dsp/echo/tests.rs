@@ -1,5 +1,13 @@
+//! Unit tests for echo delay, feedback/mix clamping, stereo, and tail handling.
+
 use super::{EchoChannel, echo, echo_stereo_interleaved, echo_with_tail, ms_to_samples};
 
+#[path = "tests/tail_and_edges.rs"]
+mod tail_and_edges;
+#[path = "tests/timing_and_stereo.rs"]
+mod timing_and_stereo;
+
+/// Assert two sample slices match within `tolerance`.
 fn assert_close(actual: &[f32], expected: &[f32], tolerance: f32) {
     assert_eq!(actual.len(), expected.len());
     for (actual, expected) in actual.iter().zip(expected.iter()) {
@@ -98,154 +106,4 @@ fn mix_is_clamped() {
     let below = echo(&input, 3, 0.5, -1.0);
     assert_eq!(above, full);
     assert_eq!(below, input);
-}
-
-#[test]
-fn ms_to_samples_exact() {
-    assert_eq!(ms_to_samples(5.0, 1000.0), 5);
-}
-
-#[test]
-fn ms_to_samples_rounds_down_below_half() {
-    assert_eq!(ms_to_samples(0.4, 1000.0), 0);
-}
-
-#[test]
-fn ms_to_samples_rounds_half_up() {
-    assert_eq!(ms_to_samples(0.5, 1000.0), 1);
-}
-
-#[test]
-fn ms_to_samples_negative_is_zero() {
-    assert_eq!(ms_to_samples(-1.0, 48000.0), 0);
-}
-
-#[test]
-fn ms_to_samples_nan_is_zero() {
-    assert_eq!(ms_to_samples(f32::NAN, 48000.0), 0);
-    assert_eq!(ms_to_samples(5.0, 0.0), 0);
-}
-
-#[test]
-fn ms_delay_impulse_pattern() {
-    let mut input = vec![0.0; 16];
-    input[0] = 1.0;
-    let output = echo(&input, ms_to_samples(5.0, 1000.0), 0.5, 0.5);
-    let mut expected = vec![0.0; 16];
-    expected[0] = 1.0;
-    expected[5] = 0.25;
-    expected[10] = 0.125;
-    expected[15] = 0.0625;
-    assert_close(&output, &expected, 1e-6);
-}
-
-#[test]
-fn stereo_locked_matches_mono_per_channel() {
-    let input = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-    let channel = EchoChannel { delay_samples: 2, feedback: 0.5 };
-    let ignored = EchoChannel { delay_samples: 1, feedback: 0.9 };
-    let output = echo_stereo_interleaved(&input, channel, ignored, 1.0, true);
-    assert_close(&output, &[1.0, 0.0, 0.0, 1.0, 0.5, 0.0, 0.0, 0.5, 0.25, 0.0], 1e-6);
-}
-
-#[test]
-fn stereo_unlocked_is_independent() {
-    let input = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-    let left = EchoChannel { delay_samples: 1, feedback: 0.5 };
-    let right = EchoChannel { delay_samples: 2, feedback: 0.25 };
-    let output = echo_stereo_interleaved(&input, left, right, 1.0, false);
-    assert_close(&output, &[1.0, 1.0, 0.5, 0.0, 0.25, 0.25, 0.125, 0.0], 1e-6);
-}
-
-#[test]
-fn stereo_odd_length_last_sample_is_left() {
-    let input = [1.0, 2.0, 0.0, 4.0, 0.5];
-    let channel = EchoChannel { delay_samples: 1, feedback: 0.5 };
-    let output = echo_stereo_interleaved(&input, channel, channel, 1.0, true);
-    assert_close(&output, &[1.0, 2.0, 0.5, 5.0, 0.75], 1e-6);
-}
-
-#[test]
-fn stereo_empty_is_empty() {
-    let channel = EchoChannel { delay_samples: 1, feedback: 0.5 };
-    assert!(echo_stereo_interleaved(&[], channel, channel, 1.0, false).is_empty());
-}
-
-#[test]
-fn tail_keeps_last_echoes() {
-    let mut input = vec![0.0; 4];
-    input[0] = 1.0;
-    let output = echo_with_tail(&input, 5, 0.5, 1.0, 15);
-    assert_eq!(output.len(), 19);
-    assert_eq!(output[0], 1.0);
-    assert_eq!(output[5], 0.5);
-    assert_eq!(output[10], 0.25);
-    assert_eq!(output[15], 0.125);
-}
-
-#[test]
-fn zero_tail_matches_echo() {
-    let input = [0.3, -0.2, 0.9, 0.0, 0.5];
-    assert_eq!(echo_with_tail(&input, 2, 0.7, 0.6, 0), echo(&input, 2, 0.7, 0.6));
-}
-
-#[test]
-fn ms_to_samples_huge_product_saturates() {
-    assert_eq!(ms_to_samples(1e30, 1e30), usize::MAX);
-}
-
-#[test]
-fn ms_to_samples_f32_overflowing_product_saturates() {
-    assert_eq!(ms_to_samples(2e19, 2e19), usize::MAX);
-}
-
-#[test]
-fn ms_to_samples_max_ms_saturates() {
-    assert_eq!(ms_to_samples(f32::MAX, 48000.0), usize::MAX);
-}
-
-#[test]
-fn ms_to_samples_one_second_at_48k() {
-    assert_eq!(ms_to_samples(1000.0, 48000.0), 48000);
-}
-
-#[test]
-fn ms_to_samples_non_finite_inputs_are_zero() {
-    assert_eq!(ms_to_samples(5.0, f32::INFINITY), 0);
-    assert_eq!(ms_to_samples(5.0, f32::NEG_INFINITY), 0);
-    assert_eq!(ms_to_samples(5.0, f32::NAN), 0);
-    assert_eq!(ms_to_samples(f32::INFINITY, 48000.0), 0);
-    assert_eq!(ms_to_samples(f32::NAN, 48000.0), 0);
-}
-
-#[test]
-fn tail_above_cap_is_clamped_without_abort() {
-    let output = echo_with_tail(&[0.5], 1, 0.5, 0.5, usize::MAX);
-    assert_eq!(output.len(), 2_880_001);
-    assert!(output.iter().all(|sample| sample.is_finite()));
-}
-
-#[test]
-fn tail_at_cap_is_not_changed() {
-    let output = echo_with_tail(&[0.5], 1, 0.5, 0.5, 2_880_000);
-    assert_eq!(output.len(), 2_880_001);
-}
-
-#[test]
-fn tail_below_cap_is_exact() {
-    let output = echo_with_tail(&[0.5, 0.25], 1, 0.5, 0.5, 10);
-    assert_eq!(output.len(), 12);
-}
-
-#[test]
-fn mix_nan_is_dry_identity() {
-    assert_eq!(echo(&[1.0, 0.0, 0.0], 1, 0.5, f32::NAN), vec![1.0, 0.0, 0.0]);
-}
-
-#[test]
-fn stereo_odd_length_unlocked_keeps_independent_channels() {
-    let input = [1.0, 1.0, 0.0, 0.0, 0.0];
-    let left = EchoChannel { delay_samples: 1, feedback: 0.5 };
-    let right = EchoChannel { delay_samples: 2, feedback: 0.25 };
-    assert_close(&echo_stereo_interleaved(&input, left, right, 1.0, false), &[1.0, 1.0, 0.5, 0.0, 0.25], 1e-6);
 }
