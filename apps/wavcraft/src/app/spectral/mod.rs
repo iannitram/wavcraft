@@ -6,7 +6,7 @@
 mod control;
 mod menus;
 mod state;
-mod widgets;
+pub(in crate::app) mod widgets;
 
 pub(super) use state::EditToPicture;
 pub use widgets::divider;
