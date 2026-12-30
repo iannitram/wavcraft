@@ -1,9 +1,13 @@
 # WavCraft Engineering Handoff
 
-**Audited Baseline:** Waves 1–145 (`main` @ `36a16d9a` after `#2182` `7856b213`, `#2183` `9338214a`, `#2184` `d2339fc1`, and `#2185` `36a16d9a`, plus Waves 136–145 `R2.359`–`R2.396` on `2026-12-29`, after Audition 2025 effects parity `#2172`–`#2176` / `#2177`–`#2181` at `25981825`)  
+**Audited Baseline:** Waves 1–155 (`main` @ `36a16d9a` after `#2182` `7856b213`, `#2183` `9338214a`, `#2184` `d2339fc1`, and `#2185` `36a16d9a`, plus Waves 136–145 `R2.359`–`R2.396` on `2026-12-29`, after Audition 2025 effects parity `#2172`–`#2176` / `#2177`–`#2181` at `25981825`)  
 **Companion Plan:** [ROADMAP.md](ROADMAP.md) · [docs/roadmap-stage-r.md](docs/roadmap-stage-r.md) · [docs/code-map.md](docs/code-map.md) · [docs/code-map-2026-12-29-audition-effects-delta.md](docs/code-map-2026-12-29-audition-effects-delta.md) · [docs/code-map-2026-12-29-stage-r-w116-w125-delta.md](docs/code-map-2026-12-29-stage-r-w116-w125-delta.md) · [docs/code-map-2026-12-29-stage-r-w126-w135-delta.md](docs/code-map-2026-12-29-stage-r-w126-w135-delta.md) · [docs/code-map-2026-12-29-stage-r-w136-w145-delta.md](docs/code-map-2026-12-29-stage-r-w136-w145-delta.md) · [AGENTS.md](AGENTS.md)
 
 ---
+
+## Update 2026-12-30
+
+- **Stage R Waves 146–155 (`R1.175`–`R1.195`, `apps/wavcraft/src/app.rs` decomposition):** reduced `app.rs` from `18,119` lines to `2,881` lines (`137,333` B, Train 1 `train/2026-12-30-w146-w150`, `194` new `.rs` files) and `1,911` lines (`85,249` B, Train 2 `train/2026-12-30-w151-w155`, `+17` = `211` new `.rs` files, max `143`L, `89.45%` reduction). Scorecard: `2,517` `.rs` files, `216,102` lines, `2,513` `<= 160`L (`99.84%`), `4` `> 160`L (`app.rs` `1,911`L pinned shell, `noise.rs` `299`L, `win_acl.rs` `177`L, `b058-b.tests.rs` `175`L), `0` forbidden-token delta, `cargo fmt --all -- --check` and `cargo clippy --locked -p wavcraft --all-targets -- -D warnings` pass. See [docs/code-map-2026-12-30-stage-r-w146-w155-delta.md](docs/code-map-2026-12-30-stage-r-w146-w155-delta.md).
 
 ## Update 2026-12-29
 
