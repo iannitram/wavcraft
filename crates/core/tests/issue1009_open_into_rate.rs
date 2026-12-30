@@ -10,6 +10,9 @@ use std::sync::atomic::AtomicBool;
 use wavcraft_core::io::{self, OpenError};
 use wavcraft_core::store::{Store, StoreOptions};
 
+#[path = "issue1009_open_into_rate/cases.rs"]
+mod cases;
+
 const FRAMES: usize = 100;
 const FILE_RATE: u32 = 44_100;
 const DOC_RATE: u32 = 48_000;
@@ -22,6 +25,7 @@ const W64_DATA: [u8; 16] = [0x64, 0x61, 0x74, 0x61, 0xF3, 0xAC, 0xD3, 0x11, 0x8C
 struct TempDir(PathBuf);
 
 impl TempDir {
+    /// Creates a fresh temporary directory for an Open Append rate test.
     fn new(name: &str) -> TempDir {
         let dir = std::env::temp_dir().join(format!("wavcraft-core-issue1009-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -31,6 +35,7 @@ impl TempDir {
 }
 
 impl Drop for TempDir {
+    /// Removes the temporary directory when the test scope ends.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
@@ -41,6 +46,7 @@ fn pcm16(big_endian: bool) -> Vec<u8> {
     (0..FRAMES as i16).flat_map(|i| if big_endian { (i * 100).to_be_bytes() } else { (i * 100).to_le_bytes() }).collect()
 }
 
+/// Builds a minimal mono 16-bit Wave64 file with the given sample `rate`.
 fn w64(rate: u32) -> Vec<u8> {
     let data = pcm16(false);
     let mut fmt = Vec::new();
@@ -65,6 +71,7 @@ fn w64(rate: u32) -> Vec<u8> {
     b
 }
 
+/// Builds a minimal mono 16-bit CAF file with the given sample `rate`.
 fn caf(rate: u32) -> Vec<u8> {
     let data = pcm16(true);
     let mut b = Vec::new();
@@ -85,6 +92,7 @@ fn caf(rate: u32) -> Vec<u8> {
     b
 }
 
+/// Builds a minimal mono 16-bit AU file with the given sample `rate`.
 fn au(rate: u32) -> Vec<u8> {
     let data = pcm16(true);
     let mut b = Vec::new();
@@ -96,12 +104,14 @@ fn au(rate: u32) -> Vec<u8> {
     b
 }
 
+/// Writes `bytes` to `dir/name` and returns the path.
 fn write(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
     let path = dir.join(name);
     std::fs::write(&path, bytes).unwrap();
     path
 }
 
+/// Creates a session store under `dir/s`.
 fn store_in(dir: &Path) -> Store {
     Store::create_session(Some(&dir.join("s")), StoreOptions::default()).unwrap()
 }
@@ -113,52 +123,7 @@ fn append(path: &Path, store: &Store) -> (Result<wavcraft_core::doc::DocState, O
     (r, store.next_block_id() != before)
 }
 
+/// Returns the expected `RateMismatch` error for `FILE_RATE` vs `DOC_RATE`.
 fn mismatch() -> OpenError {
     OpenError::RateMismatch { file: FILE_RATE, expected: DOC_RATE }
-}
-
-#[test]
-fn a_w64_file_with_a_different_rate_is_refused_with_rate_mismatch() {
-    let t = TempDir::new("w64");
-    let store = store_in(&t.0);
-    let (r, _) = append(&write(&t.0, "a.w64", &w64(FILE_RATE)), &store);
-    assert_eq!(r.unwrap_err(), mismatch());
-}
-
-#[test]
-fn a_caf_file_with_a_different_rate_is_refused_with_rate_mismatch() {
-    let t = TempDir::new("caf");
-    let store = store_in(&t.0);
-    let (r, _) = append(&write(&t.0, "a.caf", &caf(FILE_RATE)), &store);
-    assert_eq!(r.unwrap_err(), mismatch());
-}
-
-#[test]
-fn an_au_file_with_a_different_rate_is_refused_with_rate_mismatch() {
-    let t = TempDir::new("au");
-    let store = store_in(&t.0);
-    let (r, _) = append(&write(&t.0, "a.au", &au(FILE_RATE)), &store);
-    assert_eq!(r.unwrap_err(), mismatch());
-}
-
-#[test]
-fn a_refused_w64_caf_or_au_file_writes_no_block_to_the_store() {
-    let t = TempDir::new("noblocks");
-    let store = store_in(&t.0);
-    for (name, bytes) in [("a.w64", w64(FILE_RATE)), ("a.caf", caf(FILE_RATE)), ("a.au", au(FILE_RATE))] {
-        let (_, wrote) = append(&write(&t.0, name, &bytes), &store);
-        assert!(!wrote, "{name}: the store took a block id before the rate was refused");
-    }
-}
-
-#[test]
-fn w64_caf_and_au_files_at_the_documents_rate_still_open_into_the_store() {
-    let t = TempDir::new("same");
-    let store = store_in(&t.0);
-    for (name, bytes) in [("a.w64", w64(DOC_RATE)), ("a.caf", caf(DOC_RATE)), ("a.au", au(DOC_RATE))] {
-        let (r, _) = append(&write(&t.0, name, &bytes), &store);
-        let state = r.unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        assert_eq!(state.len_frames(), FRAMES as u64, "{name}");
-        assert!(state.store().same_store(&store), "{name}");
-    }
 }
