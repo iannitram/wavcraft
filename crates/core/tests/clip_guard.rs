@@ -18,6 +18,7 @@ const LEN: usize = 150_000;
 struct TempDir(PathBuf);
 
 impl TempDir {
+    /// Create a fresh temp directory scoped to this process and `name`.
     fn new(name: &str) -> TempDir {
         let dir = std::env::temp_dir().join(format!("wavcraft-clipguard-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -27,17 +28,20 @@ impl TempDir {
 }
 
 impl Drop for TempDir {
+    /// Remove the temporary directory and its contents.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
+/// Build a document in `dir` backed by the provided per-channel sample slices.
 fn doc_from(dir: &Path, data: &[Vec<f32>]) -> DocState {
     let s = Store::create_with(dir, StoreOptions { cache_bytes: 64 << 20, ..StoreOptions::default() }).unwrap();
     let chans = data.iter().map(|c| Channel::from_pieces(c.chunks(BLOCK_FRAMES).map(|b| Piece::whole(s.append(b).unwrap()).unwrap()))).collect();
     DocState::new(s.clone(), chans, RATE, SourceFormat::synthetic(RATE, data.len() as u16)).unwrap()
 }
 
+/// Read every channel of `doc` into memory for test assertions.
 fn content(doc: &DocState) -> Vec<Vec<f32>> {
     (0..doc.channel_count())
         .map(|c| {
@@ -57,10 +61,12 @@ fn data() -> Vec<Vec<f32>> {
     vec![l, r]
 }
 
+/// Return true when `a` and `b` differ by at most `tol`.
 fn near(a: f32, b: f32, tol: f32) -> bool {
     (a - b).abs() <= tol
 }
 
+/// Compute the maximum absolute sample magnitude across all channels.
 fn peak_of(c: &[Vec<f32>]) -> f32 {
     c.iter().flatten().fold(0.0f32, |p, v| p.max(v.abs()))
 }
@@ -103,81 +109,5 @@ fn headroom_of_silence_is_none() {
     assert_eq!(headroom_db(&doc, 0..1000, ChannelMask::ALL, 0.0).unwrap(), None);
 }
 
-#[test]
-fn guarded_amplify_passes_a_safe_gain_through() {
-    let t = TempDir::new("safe");
-    let d = data();
-    let doc = doc_from(&t.0, &d);
-    let (edit, applied) = amplify_guarded(&doc, 0..LEN as u64, ChannelMask::ALL, 3.0, 0.0, Crossfades::NONE).unwrap();
-    assert_eq!(applied, 3.0);
-    assert_eq!(edit.label, "Amplify");
-    let c = content(&edit.state);
-    // 10^(3/20) = 1.4125375.
-    assert!(near(c[0][100_000], 0.70627, 1e-4));
-    assert!(near(c[0][0], 0.35313, 1e-4));
-    assert!(near(c[1][5], -0.56502, 1e-4));
-    // A cut is never limited.
-    let (edit, applied) = amplify_guarded(&doc, 0..LEN as u64, ChannelMask::ALL, -6.0, -20.0, Crossfades::NONE).unwrap();
-    assert_eq!(applied, -6.0);
-    let c = content(&edit.state);
-    assert!(near(c[0][100_000], 0.25059, 1e-4));
-}
-
-#[test]
-fn guarded_amplify_stops_at_the_ceiling() {
-    let t = TempDir::new("clip");
-    let doc = doc_from(&t.0, &data());
-    let (edit, applied) = amplify_guarded(&doc, 0..LEN as u64, ChannelMask::ALL, 12.0, 0.0, Crossfades::NONE).unwrap();
-    assert!(near(applied, 6.0206, 1e-3), "{applied}");
-    let c = content(&edit.state);
-    assert!(near(c[0][100_000], 1.0, 1e-4));
-    assert!(peak_of(&c) <= 1.0 + 1e-4, "{}", peak_of(&c));
-    // The right channel is scaled by the same gain (x2.0): -0.4 becomes -0.8.
-    assert!(near(c[1][5], -0.8, 1e-4));
-    // A ceiling of -6 dBFS lets only 0.0206 dB through: the 0.5 peak ends at 0.50119.
-    let (edit, applied) = amplify_guarded(&doc, 0..LEN as u64, ChannelMask::ALL, 12.0, -6.0, Crossfades::NONE).unwrap();
-    assert!(near(applied, 0.0206, 1e-3), "{applied}");
-    assert!(near(content(&edit.state)[0][100_000], 0.50119, 1e-4));
-}
-
-#[test]
-fn guarded_amplify_never_boosts_or_cuts_a_range_past_the_ceiling() {
-    let t = TempDir::new("past");
-    let d = data();
-    let doc = doc_from(&t.0, &d);
-    // The 0.5 peak is already above -12 dBFS: a +3 dB request becomes 0 dB, not a cut.
-    let (edit, applied) = amplify_guarded(&doc, 0..LEN as u64, ChannelMask::ALL, 3.0, -12.0, Crossfades::NONE).unwrap();
-    assert_eq!(applied, 0.0);
-    assert_eq!(content(&edit.state), d);
-}
-
-#[test]
-fn guarded_amplify_uses_the_active_channels_and_ignores_silence() {
-    let t = TempDir::new("mask");
-    let d = data();
-    let doc = doc_from(&t.0, &d);
-    // Right channel only: its 0.4 peak allows 7.9588 dB, so +12 dB is cut to that; left is untouched.
-    let (edit, applied) = amplify_guarded(&doc, 0..LEN as u64, ChannelMask::only(1), 12.0, 0.0, Crossfades::NONE).unwrap();
-    assert!(near(applied, 7.9588, 1e-3), "{applied}");
-    let c = content(&edit.state);
-    assert!(near(c[1][5], -1.0, 1e-4));
-    assert_eq!(c[0], d[0]);
-    // Silence has no peak to protect: the full request is applied.
-    let t2 = TempDir::new("mask-silence");
-    let quiet = doc_from(&t2.0, &[vec![0.0f32; 1000]]);
-    let (_edit, applied) = amplify_guarded(&quiet, 0..1000, ChannelMask::ALL, 12.0, 0.0, Crossfades::NONE).unwrap();
-    assert_eq!(applied, 12.0);
-}
-
-#[test]
-fn guarded_amplify_measures_only_its_own_range() {
-    let t = TempDir::new("range");
-    let doc = doc_from(&t.0, &data());
-    // Frames 0..50 000 miss the left peak: the right channel's 0.4 allows 7.9588 dB, not the 6.0206 dB of the whole file.
-    let (edit, applied) = amplify_guarded(&doc, 0..50_000, ChannelMask::ALL, 12.0, 0.0, Crossfades::NONE).unwrap();
-    assert!(near(applied, 7.9588, 1e-3), "{applied}");
-    let c = content(&edit.state);
-    assert!(near(c[1][5], -1.0, 1e-4));
-    // Outside the range nothing moves.
-    assert_eq!(c[0][100_000], 0.5);
-}
+#[path = "clip_guard/amplify.rs"]
+mod amplify;

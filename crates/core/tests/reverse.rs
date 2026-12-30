@@ -15,9 +15,11 @@ use wavcraft_core::store::{BLOCK_FRAMES, Store, StoreOptions};
 
 const RATE: u32 = 48_000;
 
+/// A folder in the system's temp directory, removed when dropped.
 struct TempDir(PathBuf);
 
 impl TempDir {
+    /// Create a fresh temp directory scoped to this process and `name`.
     fn new(name: &str) -> TempDir {
         let dir = std::env::temp_dir().join(format!("wavcraft-reverse-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -27,11 +29,13 @@ impl TempDir {
 }
 
 impl Drop for TempDir {
+    /// Remove the temporary directory and its contents.
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
+/// Build an editor in `dir` backed by the provided per-channel sample slices.
 fn editor(dir: &Path, data: &[Vec<f32>]) -> Editor {
     let s = Store::create_with(dir, StoreOptions { cache_bytes: 64 << 20, ..StoreOptions::default() }).unwrap();
     let chans = data.iter().map(|c| Channel::from_pieces(c.chunks(BLOCK_FRAMES).map(|b| Piece::whole(s.append(b).unwrap()).unwrap()))).collect();
@@ -41,6 +45,7 @@ fn editor(dir: &Path, data: &[Vec<f32>]) -> Editor {
     e
 }
 
+/// Read channel `c` from the editor's current document state.
 fn channel(e: &Editor, c: usize) -> Vec<f32> {
     let doc = e.history.current();
     let mut v = vec![f32::NAN; doc.len_frames() as usize];
@@ -48,14 +53,17 @@ fn channel(e: &Editor, c: usize) -> Vec<f32> {
     v
 }
 
+/// Convert samples to raw IEEE 754 bit patterns for bit-exact comparisons.
 fn bits(v: &[f32]) -> Vec<u32> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 
+/// Look up the action identifier for `effect.reverse`.
 fn reverse_id() -> ActionId {
     by_name("effect.reverse").expect("reverse is in the action table").id
 }
 
+/// Look up the action identifier for `effect.invert`.
 fn invert_id() -> ActionId {
     by_name("effect.invert").expect("invert is in the action table").id
 }
@@ -99,75 +107,5 @@ fn reverse_selection_across_block_boundaries_leaves_outside_untouched() {
     assert_eq!(bits(&channel(&e, 1)), bits(&right));
 }
 
-#[test]
-fn reverse_twice_restores_every_bit() {
-    let tmp = TempDir::new("twice");
-    let frames = 2 * BLOCK_FRAMES + 17;
-    let mut left: Vec<f32> = (0..frames).map(|k| (k as f32 + 1.0) * 0.25).collect();
-    left[100] = -0.0_f32;
-    left[90_000] = 0.0_f32;
-    let right: Vec<f32> = (0..frames).map(|k| -(k as f32 + 1.0) * 0.5).collect();
-    let mut e = editor(&tmp.0, &[left.clone(), right.clone()]);
-    let sel = 10..frames as u64 - 10;
-    e.run(reverse_id(), sel.clone()).unwrap();
-    e.run(reverse_id(), sel).unwrap();
-    assert_eq!(bits(&channel(&e, 0)), bits(&left));
-    assert_eq!(bits(&channel(&e, 1)), bits(&right));
-}
-
-#[test]
-fn reverse_respects_the_active_channel_mask() {
-    let tmp = TempDir::new("mask");
-    let frames = BLOCK_FRAMES + 50;
-    let left: Vec<f32> = (0..frames).map(|k| (k + 1) as f32).collect();
-    let right: Vec<f32> = (0..frames).map(|k| -((k + 1) as f32)).collect();
-    let mut e = editor(&tmp.0, &[left.clone(), right.clone()]);
-    e.channels = ChannelMask::only(1);
-    e.run(reverse_id(), 0..0).unwrap();
-    let want_r: Vec<f32> = right.iter().copied().rev().collect();
-    assert_eq!(bits(&channel(&e, 0)), bits(&left), "disabled left channel untouched");
-    assert_eq!(bits(&channel(&e, 1)), bits(&want_r), "active right channel reversed");
-}
-
-#[test]
-fn reverse_odd_and_single_frame_selections() {
-    let tmp = TempDir::new("odd-single");
-    let input = vec![10.0_f32, 20.0_f32, 30.0_f32, 40.0_f32, 50.0_f32, 60.0_f32, 70.0_f32];
-    let mut e = editor(&tmp.0, std::slice::from_ref(&input));
-    e.run(reverse_id(), 1..6).unwrap();
-    let after_odd = [10.0_f32, 60.0_f32, 50.0_f32, 40.0_f32, 30.0_f32, 20.0_f32, 70.0_f32];
-    assert_eq!(bits(&channel(&e, 0)), bits(&after_odd));
-
-    e.run(reverse_id(), 2..3).unwrap();
-    assert_eq!(bits(&channel(&e, 0)), bits(&after_odd), "reversing one frame changes no sample");
-}
-
-#[test]
-fn reverse_is_repeatable_with_repeat_last_command() {
-    let tmp = TempDir::new("repeat");
-    let input = vec![1.0_f32, 2.0_f32, 3.0_f32, 4.0_f32, 5.0_f32, 6.0_f32];
-    let mut e = editor(&tmp.0, std::slice::from_ref(&input));
-    e.run(reverse_id(), 0..4).unwrap();
-    assert_eq!(bits(&channel(&e, 0)), bits(&[4.0_f32, 3.0_f32, 2.0_f32, 1.0_f32, 5.0_f32, 6.0_f32]));
-    assert_eq!(e.label(ActionId::RepeatLast), "Repeat Reverse");
-    e.run(ActionId::RepeatLast, 2..6).unwrap();
-    assert_eq!(bits(&channel(&e, 0)), bits(&[4.0_f32, 3.0_f32, 6.0_f32, 5.0_f32, 1.0_f32, 2.0_f32]));
-}
-
-#[test]
-fn reverse_and_invert_are_bit_exact_and_commute() {
-    let input = vec![0.25_f32, -0.5_f32, 0.0_f32, -0.0_f32, 1.25_f32];
-    let want = [-1.25_f32, 0.0_f32, -0.0_f32, 0.5_f32, -0.25_f32];
-
-    let tmp1 = TempDir::new("inv-then-rev");
-    let mut e1 = editor(&tmp1.0, std::slice::from_ref(&input));
-    e1.run(invert_id(), 0..0).unwrap();
-    e1.run(reverse_id(), 0..0).unwrap();
-    assert_eq!(bits(&channel(&e1, 0)), bits(&want));
-
-    let tmp2 = TempDir::new("rev-then-inv");
-    let mut e2 = editor(&tmp2.0, std::slice::from_ref(&input));
-    e2.run(reverse_id(), 0..0).unwrap();
-    e2.run(invert_id(), 0..0).unwrap();
-    assert_eq!(bits(&channel(&e2, 0)), bits(&want));
-}
+#[path = "reverse/cases.rs"]
+mod cases;
