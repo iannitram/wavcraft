@@ -1,9 +1,9 @@
-//! Control-channel dispatch handlers for `HOVER`, `HOLD_BUSY`, `OPEN`, `OPEN_PICK`, `OPEN_ANSWER` ....
+//! Control-channel dispatch handlers for `HOVER`, `HOLD_BUSY`, `OPEN`, `IMPORT_RAW`, `INSERT_FILE`, `PLAYBACK`, and `CHANNELS`.
 
 use crate::app::*;
 
 impl WaveApp {
-    /// Dispatch control-channel commands: `HOVER`, `HOLD_BUSY`, `OPEN`, `OPEN_PICK`, `OPEN_ANSWER` ....
+    /// Dispatch control-channel commands: `HOVER`, `HOLD_BUSY`, `OPEN`, `IMPORT_RAW`, `INSERT_FILE`, `PLAYBACK`, and `CHANNELS`.
     pub(in crate::app) fn control_dispatch_group_06_hover(&mut self, cmd: &str, rest: &str, line: &str, ctx: &egui::Context) -> String {
         match cmd {
             // The pointer readout at pixel (x, y) from the editor's top-left corner (A079).
@@ -47,22 +47,6 @@ impl WaveApp {
                 },
                 Err(e) => format!("ERR {e}"),
                 _ => "ERR OPEN <path>".to_string(),
-            },
-            // OPEN_PICK <p1> [...]: what Ctrl+O and a drop do (issue #366): with unsaved edits the
-            // open waits behind the prompt, answered by OPEN_ANSWER. Paths split as OPEN_MANY's.
-            "OPEN_PICK" if !rest.trim().is_empty() => {
-                let paths = split_paths(rest);
-                let n = paths.len();
-                if let Some(why) = self.open_blocked_for(&paths) {
-                    return format!("ERR {why}");
-                }
-                self.request_open(paths);
-                format!("OK queued={n} prompt={}", u8::from(self.open_prompt))
-            }
-            // OPEN_ANSWER save|discard|cancel: answers the open prompt (see request_open).
-            "OPEN_ANSWER" => match self.answer_open_prompt(rest.trim(), ctx) {
-                Ok(()) => format!("OK prompt={}", u8::from(self.open_prompt)),
-                Err(e) => format!("ERR {e}"),
             },
             // IMPORT_RAW <path> rate=<hz> ch=<n> fmt=<s16le|s24be|f32le|u8|...> [offset=<bytes>]
             "IMPORT_RAW" => match parse_import_raw(rest) {

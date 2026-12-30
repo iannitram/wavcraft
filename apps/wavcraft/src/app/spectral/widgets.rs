@@ -18,6 +18,7 @@ pub struct Divider {
 
 impl Divider {
     #[allow(dead_code)]
+    /// Paint the spectral divider bar across `body`.
     pub fn draw(&self, painter: &egui::Painter, body: Rect, show_waveform: bool) {
         if show_waveform {
             let (width, color) = if self.lit { (3.0, theme::pal().text_dim) } else { (1.0, theme::pal().divider) };
