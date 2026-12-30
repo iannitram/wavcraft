@@ -1,4 +1,4 @@
-//! Effect dialog titles and minimum parameter-count guards for bespoke effect bodies.
+//! Audition dialog titles and minimum parameter-count guards for bespoke effect bodies.
 
 use wavcraft_core::effects::{GEQ_MASTER, notch};
 
