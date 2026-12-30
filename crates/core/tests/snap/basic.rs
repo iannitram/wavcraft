@@ -1,0 +1,125 @@
+//! Core snapping, zero-crossing, action naming, and channel-toggle tests.
+
+use wavcraft_core::actions::{ActionId, by_name, id_by_name};
+use wavcraft_core::doc::edit::ChannelMask;
+use wavcraft_core::snap::{SnapSettings, ruler_step, ruler_tick_near, snap_frame};
+
+use super::{RATE, TempDir, doc_from, editor, flip_stereo, on};
+
+#[test]
+fn ruler_ticks_are_the_ones_the_ruler_draws() {
+    assert_eq!(ruler_step(0.0004), 0.001);
+    assert_eq!(ruler_step(0.7), 1.0);
+    // 100 frames a pixel at 48 kHz: 11,000 frames = 0.229 s, so 0.5 s ticks.
+    assert_eq!(ruler_tick_near(24_300, 100.0, RATE), 24_000);
+    assert_eq!(ruler_tick_near(47_000, 100.0, RATE), 48_000);
+}
+
+#[test]
+fn snapping_off_or_nothing_near_changes_nothing() {
+    let t = TempDir::new("off");
+    let doc = doc_from(&t.0, &flip_stereo());
+    let off = SnapSettings { enabled: false, zero_crossings: true, ..on() };
+    assert_eq!(snap_frame(&doc, &off, ChannelMask::ALL, 100.0, &[10_000], 10_100), 10_100);
+    // Reach is 800 frames at 100 frames a pixel; the tick at 0 and the target are farther.
+    assert_eq!(snap_frame(&doc, &on(), ChannelMask::ALL, 100.0, &[1000], 10_000), 10_000);
+    // Past the end is brought back inside.
+    assert_eq!(snap_frame(&doc, &SnapSettings { enabled: false, ..on() }, ChannelMask::ALL, 1.0, &[], 99_999), 20_000);
+}
+
+#[test]
+fn a_frame_snaps_to_the_ruler_a_target_and_the_nearest_wins() {
+    let t = TempDir::new("targets");
+    let doc = doc_from(&t.0, &flip_stereo());
+    // Tick at 12,000 (0.25 s steps? 0.5 s = 24,000): at 100 frames a pixel the ticks are 24,000 apart, so use 0.
+    assert_eq!(snap_frame(&doc, &on(), ChannelMask::ALL, 100.0, &[], 600), 0);
+    // A selection edge at 10,000 pulls 10,500 (500 away, reach 800).
+    assert_eq!(snap_frame(&doc, &on(), ChannelMask::ALL, 100.0, &[10_000], 10_500), 10_000);
+    // Two targets: the nearer one.
+    assert_eq!(snap_frame(&doc, &on(), ChannelMask::ALL, 100.0, &[10_000, 10_400], 10_300), 10_400);
+}
+
+#[test]
+fn zero_crossings_snap_only_when_asked_and_only_on_enabled_channels() {
+    let t = TempDir::new("zero");
+    let doc = doc_from(&t.0, &flip_stereo());
+    let zero = SnapSettings { zero_crossings: true, ..on() };
+    // 2 frames a pixel: reach 16 frames, ruler ticks every 240 (5040 is 37 away).
+    assert_eq!(snap_frame(&doc, &on(), ChannelMask::ALL, 2.0, &[], 5003), 5003);
+    assert_eq!(snap_frame(&doc, &zero, ChannelMask::ALL, 2.0, &[], 5003), 5000);
+    assert_eq!(snap_frame(&doc, &zero, ChannelMask::ALL, 2.0, &[], 4995), 5000);
+    // The right channel alone never crosses; left alone does.
+    assert_eq!(snap_frame(&doc, &zero, ChannelMask::only(1), 2.0, &[], 5003), 5003);
+    assert_eq!(snap_frame(&doc, &zero, ChannelMask::only(0), 2.0, &[], 5003), 5000);
+    // Out of reach (16 frames) of the crossing and of the ticks at 4800 and 5040: stays.
+    assert_eq!(snap_frame(&doc, &zero, ChannelMask::ALL, 2.0, &[], 5020), 5020);
+    // No channel enabled: nothing to look at, no crash.
+    assert_eq!(snap_frame(&doc, &zero, ChannelMask::NONE, 2.0, &[], 5003), 5003);
+}
+
+#[test]
+fn snap_and_channel_actions_have_names_and_keys() {
+    assert_eq!(by_name("view.snap.toggle").map(|a| a.id), Some(ActionId::SnapToggle));
+    assert_eq!(by_name("view.snap.zero.toggle").map(|a| a.id), Some(ActionId::SnapZeroToggle));
+    let keys: Vec<String> = wavcraft_core::shortcuts::BINDINGS
+        .iter()
+        .filter(|b| b.command == wavcraft_core::shortcuts::Command::Action(ActionId::SnapToggle))
+        .map(|b| b.chord.text(false))
+        .collect();
+    assert_eq!(keys, ["S"]);
+    assert_eq!(id_by_name("channel.toggle.1"), Some(ActionId::ToggleChannel(1)));
+    assert_eq!(id_by_name("channel.toggle.64"), None);
+    assert_eq!(id_by_name("channel.toggle.x"), None);
+    assert_eq!(id_by_name("channel.toggle"), None);
+}
+
+#[test]
+fn the_toggles_flip_the_flags_and_the_editor_snaps_with_them() {
+    let t = TempDir::new("toggle");
+    let mut e = editor(&t.0, &flip_stereo());
+    assert!(e.snap.enabled && !e.snap.zero_crossings, "snapping starts on, zero crossings off");
+    assert_eq!(e.snap(5003, 2.0, &[]), 5003);
+    e.run(ActionId::SnapZeroToggle, 0..0).unwrap();
+    assert!(e.snap.zero_crossings);
+    assert_eq!(e.snap(5003, 2.0, &[]), 5000);
+    e.run(ActionId::SnapToggle, 0..0).unwrap();
+    assert!(!e.snap.enabled);
+    assert_eq!(e.snap(5003, 2.0, &[]), 5003, "master switch off");
+    e.run(ActionId::SnapToggle, 0..0).unwrap();
+    assert!(e.snap.enabled);
+    // Snapping is not an edit: no history step.
+    assert_eq!(e.history.steps().len(), 1);
+}
+
+#[test]
+fn channel_toggles_pick_the_channels_edits_and_snapping_act_on() {
+    let t = TempDir::new("chan");
+    let mut e = editor(&t.0, &flip_stereo());
+    assert_eq!(e.enabled_flags(), "11");
+    e.run(ActionId::ToggleChannel(0), 0..0).unwrap();
+    assert_eq!(e.enabled_flags(), "01");
+    // Zero crossings now look at the right channel only, which never crosses.
+    e.snap.zero_crossings = true;
+    assert_eq!(e.snap(5003, 2.0, &[]), 5003);
+    // Silence acts on the enabled (right) channel only.
+    e.run(ActionId::Silence, 100..200).unwrap();
+    let doc = e.history.current();
+    let (mut l, mut r) = ([9.0f32; 1], [9.0f32; 1]);
+    doc.read(0, 150, &mut l).unwrap();
+    doc.read(1, 150, &mut r).unwrap();
+    assert_eq!((l[0], r[0]), (1.0, 0.0));
+    // The last enabled channel cannot be switched off.
+    let out = e.run(ActionId::ToggleChannel(1), 0..0).unwrap();
+    assert_eq!(e.enabled_flags(), "01");
+    assert!(out.message.unwrap().contains("At least one"));
+    // Both again; a channel that does not exist is not available.
+    e.run(ActionId::ToggleChannel(0), 0..0).unwrap();
+    assert_eq!(e.enabled_flags(), "11");
+    assert_eq!(e.channels, ChannelMask::ALL);
+    assert!(!e.enabled(ActionId::ToggleChannel(2), &(0..0)));
+    e.run(ActionId::ToggleChannel(7), 0..0).unwrap();
+    assert_eq!(e.enabled_flags(), "11");
+    // The Up / Down keys still work with the toggles.
+    e.run(ActionId::LeftChannel, 0..0).unwrap();
+    assert_eq!(e.enabled_flags(), "10");
+}

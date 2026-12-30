@@ -1,11 +1,11 @@
 //! Background runner state for Effects › Run Episode Check.
 
+mod poll;
 mod refresh;
 mod worker;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::TryRecvError;
 
 use wavcraft_core::DocState;
 use wavcraft_core::check::Report;
@@ -111,30 +111,6 @@ impl CheckRun {
         self.job
             .as_ref()
             .map_or_else(|| if self.checked.is_some() { 1.0 } else { 0.0 }, |j| j.progress.load(Ordering::Relaxed).min(STEPS) as f32 / STEPS as f32)
-    }
-
-    /// Take a finished scan's result (call every frame). True when a run ended this call.
-    pub fn poll(&mut self) -> bool {
-        let Some(job) = &self.job else { return false };
-        match job.result.try_recv() {
-            Ok(Ok(Some((report, loudness)))) => {
-                if let Some(j) = self.job.take() {
-                    log::info!(target: "wavcraft", "episode check: {} findings{}", report.findings.len(), if report.truncated { " (truncated)" } else { "" });
-                    self.checked = Some(Checked { state: j.state, report, loudness });
-                }
-            }
-            Ok(Ok(None)) => self.job = None,
-            Ok(Err(e)) => {
-                self.job = None;
-                self.error = Some(format!("Episode Check: {e}"));
-            }
-            Err(TryRecvError::Empty) => return false,
-            Err(TryRecvError::Disconnected) => {
-                self.job = None;
-                self.error = Some("Episode Check: the scan stopped unexpectedly".to_string());
-            }
-        }
-        true
     }
 
     /// The last finished check.

@@ -1,66 +1,18 @@
+//! Stateful filter-compressor-filter chain for the Vocal Enhancer effect.
+
+mod modes;
+
 use std::collections::VecDeque;
 
+use self::modes::{MODES, Mode};
 use super::super::compressors::Latent;
 use super::MODE;
 use super::filter::{Filter, Shape};
 use super::softener::Softener;
-use Shape::{HighPass, LowPass, Peak};
 
-/// One mode's fixed settings.
-struct Mode {
-    /// Filters before the compressor, and after it.
-    before: &'static [Shape],
-    after: &'static [Shape],
-    threshold_db: f64,
-    ratio: f64,
-    attack_ms: f64,
-    /// How fast the level detector falls.
-    detector_ms: f64,
-    /// The highest level the detector reads.
-    ceiling: f64,
-    /// Gain after the compressor, dB.
-    gain_db: f64,
-    /// Sudden starts are softened.
-    soft: bool,
-}
-
-const MODES: [Mode; 3] = [
-    Mode {
-        before: &[HighPass(120.0, 0.841), Peak(2771.0, 0.909, 2.103), LowPass(16116.0, 0.561)],
-        after: &[HighPass(105.0, 1.349)],
-        threshold_db: -14.55,
-        ratio: 5.26,
-        attack_ms: 0.23,
-        detector_ms: 0.0,
-        ceiling: 1.0,
-        gain_db: 4.0,
-        soft: true,
-    },
-    Mode {
-        before: &[HighPass(219.1, 0.78), Peak(4713.0, 0.912, 3.0), LowPass(15334.0, 0.561)],
-        after: &[HighPass(156.9, 0.91)],
-        threshold_db: -14.55,
-        ratio: 5.26,
-        attack_ms: 0.23,
-        detector_ms: 0.0,
-        ceiling: 1.0,
-        gain_db: 4.0,
-        soft: true,
-    },
-    Mode {
-        before: &[HighPass(37.0, 1.21), HighPass(20.0, 0.29), Peak(2552.0, 0.4, -4.2), Peak(326.0, 1.09, 2.1)],
-        after: &[],
-        threshold_db: -9.556,
-        ratio: 3.68,
-        attack_ms: 3.36,
-        detector_ms: 0.46,
-        ceiling: f64::INFINITY,
-        gain_db: -1.301,
-        soft: false,
-    },
-];
-
+/// Look-ahead delay before the compressor in milliseconds.
 const LOOK_AHEAD_MS: f64 = 1.0;
+/// Compressor release time constant in milliseconds.
 const RELEASE_MS: f64 = 50.0;
 
 /// The share a follower moves each frame for a time constant of `ms`.
@@ -68,6 +20,7 @@ fn share(ms: f64, rate: f64) -> f64 {
     if ms <= 0.0 { 1.0 } else { 1.0 - (-1000.0 / (ms * rate)).exp() }
 }
 
+/// Per-channel pre-filter, look-ahead line, and post-filter state.
 struct Lane {
     before: Vec<Filter>,
     after: Vec<Filter>,
@@ -91,6 +44,7 @@ pub(super) struct Chain {
 }
 
 impl Chain {
+    /// Construct a Vocal Enhancer chain for `channels` at sample `rate` using parameters `p`.
     pub(super) fn new(p: &[f64], channels: usize, rate: u32) -> Chain {
         let rate = f64::from(rate.max(1));
         let mode = &MODES[(p.get(MODE).copied().unwrap_or(0.0).round() as usize).min(MODES.len() - 1)];
