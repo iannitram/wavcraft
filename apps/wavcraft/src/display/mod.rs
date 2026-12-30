@@ -13,7 +13,9 @@ mod rect;
 #[cfg(test)]
 mod tests;
 
-pub use dpi::{column_x, hairline, physical_columns, sane_scale};
+#[cfg(test)]
+pub use dpi::hairline;
+pub use dpi::{column_x, physical_columns, sane_scale};
 pub use keeper::WindowKeeper;
 pub use rect::PxRect;
 #[cfg(test)]

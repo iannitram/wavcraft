@@ -19,6 +19,7 @@ pub fn column_x(left_points: f32, i: usize, ppp: f32) -> f32 {
 }
 
 /// A line one physical pixel wide, in points.
+#[cfg(test)]
 pub fn hairline(ppp: f32) -> f32 {
     1.0 / sane_scale(ppp)
 }
