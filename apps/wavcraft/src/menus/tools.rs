@@ -62,7 +62,7 @@ pub fn toolbar() -> Vec<Entry> {
 pub fn toolbar_buttons(podcast: bool) -> Vec<Entry> {
     let drawn = |e: &Entry| match e {
         Entry::Sep => true,
-        Entry::Item(i) => !matches!(i.cmd, Cmd::Tool(_) | Cmd::PlayStop) && !(podcast && i.name == "view.spectral.toggle"),
+        Entry::Item(i) => !(matches!(i.cmd, Cmd::Tool(_) | Cmd::PlayStop) || (podcast && i.name == "view.spectral.toggle")),
     };
     let mut out: Vec<Entry> = Vec::new();
     for e in toolbar().into_iter().filter(drawn) {

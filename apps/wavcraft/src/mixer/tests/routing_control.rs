@@ -101,3 +101,24 @@ fn a_fader_change_is_in_the_session_state() {
     // Without a session the verb says so.
     assert!(MixerModel::new().control("state", None).starts_with("ERR MIXER: no multitrack session"));
 }
+
+#[test]
+fn solo_safe_stays_audible_unless_muted() {
+    let mut m = model();
+    let (a, b) = (id(&m, 0), id(&m, 1));
+    assert!(m.set(b, SetCmd { solo: Some(true), ..SetCmd::default() }).is_ok());
+    assert!(!m.audible(a), "unsoloed track is silenced while another is soloed");
+    let mut found = false;
+    if let Some(track) = m.mt.session.track_mut(a) {
+        track.mixer.solo_safe = true;
+        found = true;
+    }
+    assert!(found, "track a must exist");
+    assert!(m.audible(a), "solo-safe track stays audible while another is soloed");
+    assert!(m.set(a, SetCmd { mute: Some(true), ..SetCmd::default() }).is_ok());
+    assert!(!m.audible(a), "mute overrides solo-safe");
+    assert!(m.set(a, SetCmd { solo: Some(true), ..SetCmd::default() }).is_ok());
+    assert!(!m.audible(a), "mute overrides solo and solo-safe together");
+    assert!(m.set(a, SetCmd { mute: Some(false), ..SetCmd::default() }).is_ok());
+    assert!(m.audible(a), "unmuted solo + solo-safe track is audible");
+}

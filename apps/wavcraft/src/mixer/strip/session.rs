@@ -14,6 +14,7 @@ pub fn master_id(s: &Session) -> Option<TrackId> {
     s.tracks.iter().find(|t| t.kind == TrackKind::Master).map(|t| t.id)
 }
 
+/// Whether any active track in `s` is currently soloed.
 pub fn any_solo(s: &Session) -> bool {
     s.tracks.iter().any(|t| t.mixer.solo && !t.inactive)
 }
@@ -24,7 +25,7 @@ pub fn audible(s: &Session, id: TrackId) -> bool {
     if t.kind == TrackKind::Master {
         return true;
     }
-    !(t.mixer.mute || (any_solo(s) && !t.mixer.solo && !t.mixer.solo_safe))
+    !t.mixer.mute && (t.mixer.solo || t.mixer.solo_safe || !any_solo(s))
 }
 
 /// Apply `cmd` to a strip of `s`; the model clamps what it is given (fader -144..+12 dB, pan -1..1).
