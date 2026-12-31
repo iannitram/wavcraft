@@ -1,0 +1,238 @@
+[
+  [
+    "https://github.com/iannitram/wavcraft/issues/2213",
+    "File > Export > File and Save Selection As hardcode WAV and bypass the Export dialog",
+    [
+      "bug",
+      "confirmed",
+      "size:medium",
+      "kind:ui",
+      "feature:export-batch"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2214",
+    "Save As / Export and Convert Sample Type leave Noise shaping enabled when Dithering is unchecked",
+    [
+      "bug",
+      "confirmed",
+      "design-pass",
+      "size:easy",
+      "kind:ui",
+      "feature:export-batch"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2215",
+    "Input monitoring leaves RMS meter stuck at -inf, and WAVCRAFT_FAKE_INPUT syntax differs between InputMonitor and Recording",
+    [
+      "bug",
+      "confirmed",
+      "platform:linux",
+      "size:easy",
+      "kind:state",
+      "feature:recording"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2216",
+    "Preferences > Audio Hardware renders stray comma `(, 2 channels, ...)` when audio host name is empty",
+    [
+      "bug",
+      "confirmed",
+      "design-pass",
+      "size:easy",
+      "kind:ui",
+      "feature:platform"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2217",
+    "Switching to Podcast Clean/Check/Publish steps narrows the editor without refitting full-file zoom",
+    [
+      "bug",
+      "confirmed",
+      "design-pass",
+      "size:easy",
+      "kind:ui",
+      "feature:faces"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2218",
+    "Design pass: Replace missing-glyph Unicode tofu boxes with crisp vector icons across chrome, menus, transport, and shortcuts",
+    [
+      "design-pass",
+      "bug",
+      "confirmed",
+      "platform:linux",
+      "size:medium",
+      "kind:ui",
+      "feature:shell"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2219",
+    "Design pass: Refine Dark and Light theme visuals \u2014 remove wireframe button clutter, unify surface tiers, and add primary CTA styling",
+    [
+      "design-pass",
+      "size:medium",
+      "kind:ui",
+      "feature:faces"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2220",
+    "Design pass: Reconcile Dark waveform selection color with Appearance settings and soften harsh solid-white block",
+    [
+      "design-pass",
+      "size:easy",
+      "kind:ui",
+      "feature:display"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2221",
+    "Design pass: Redesign the empty editor state (remove red gridlines, center CTA buttons, polish empty panels)",
+    [
+      "design-pass",
+      "size:easy",
+      "kind:ui",
+      "feature:faces"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2222",
+    "Design pass: Keep file telemetry visible in status bar during notices/errors/progress, use alert/caution roles, and veil busy editor",
+    [
+      "design-pass",
+      "size:medium",
+      "kind:ui",
+      "feature:shell"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2223",
+    "Design pass: Fix Effect - Mastering right-column group boxes staircasing left and overlapping Equalizer Q labels",
+    [
+      "design-pass",
+      "bug",
+      "confirmed",
+      "size:easy",
+      "kind:ui",
+      "feature:effects"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2224",
+    "Design pass: Fix Light-theme plots in Effect - Distortion and Effect - FFT Filter (harsh white grid on black ground)",
+    [
+      "design-pass",
+      "bug",
+      "confirmed",
+      "size:easy",
+      "kind:ui",
+      "feature:effects"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2225",
+    "Design pass: Unify Effect - Parametric Equalizer header/footer icons and fix crowded frequency tick labels (607080 / 6k7k8k)",
+    [
+      "design-pass",
+      "size:easy",
+      "kind:ui",
+      "feature:effects"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2226",
+    "Design pass: Polish DeHummer, Dynamics, Center Channel Extractor, and Studio Reverb dialog layouts",
+    [
+      "design-pass",
+      "size:easy",
+      "kind:ui",
+      "feature:effects"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2227",
+    "Design pass: Add the new Audition 2025 effect dialogs and populated editor states to design-surfaces.tsv",
+    [
+      "design-pass",
+      "size:easy",
+      "kind:docs",
+      "feature:effects"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2228",
+    "Design pass: Give the Editor room to breathe \u2014 cap/scroll the Right Dock, fit Bottom Dock height, fix Properties clipping, and dock Metadata as a tab",
+    [
+      "design-pass",
+      "size:medium",
+      "kind:ui",
+      "feature:shell"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2229",
+    "Design pass: Polish Editor rulers, dedicated Marker lane, Episode Map viewport contrast, and channel badges",
+    [
+      "design-pass",
+      "size:medium",
+      "kind:ui",
+      "feature:display"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2230",
+    "Design pass: Upgrade Episode Check rows (channel tags, color-coded severity pills, highlighted failing metrics, and maximized readability)",
+    [
+      "design-pass",
+      "size:easy",
+      "kind:ui",
+      "feature:episode-check"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2231",
+    "Design pass: Polish Effects Rack, Files, Markers, Tools, Match Loudness, and floating panel chrome",
+    [
+      "design-pass",
+      "size:medium",
+      "kind:ui",
+      "feature:shell"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2232",
+    "Design pass: Polish Transport, Time, Selection/View, Levels track contrast, and multi-file Document Tabs",
+    [
+      "design-pass",
+      "size:medium",
+      "kind:ui",
+      "feature:transport"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2233",
+    "Design pass: Streamline Podcast face top chrome and add Studio/Podcast switch to Workbench toolbar",
+    [
+      "design-pass",
+      "size:medium",
+      "kind:ui",
+      "feature:faces"
+    ]
+  ],
+  [
+    "https://github.com/iannitram/wavcraft/issues/2234",
+    "Design pass: Polish Preferences Appearance, View menu height, Keyboard Shortcuts key caps, Gain HUD, and About dialog",
+    [
+      "design-pass",
+      "size:easy",
+      "kind:ui",
+      "feature:shell"
+    ]
+  ]
+]
