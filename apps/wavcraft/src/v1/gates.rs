@@ -20,7 +20,7 @@ pub fn tool_offered_in(release: bool, name: &str) -> bool {
 pub fn save_formats_in(release: bool, first: SaveFormat) -> Vec<SaveFormat> {
     let mut formats: Vec<SaveFormat> = Vec::with_capacity(6);
     for f in [first, SaveFormat::Wav, SaveFormat::Aiff, SaveFormat::Flac, SaveFormat::Mp3, SaveFormat::Vorbis] {
-        if !formats.contains(&f) && !(release && f == SaveFormat::Vorbis) {
+        if !(formats.contains(&f) || (release && f == SaveFormat::Vorbis)) {
             formats.push(f);
         }
     }
@@ -38,5 +38,5 @@ pub fn effect_rows_in(release: bool) -> Vec<&'static Action> {
 pub fn command_offered_in(release: bool, name: &str) -> bool {
     let effect_out = name.strip_prefix("effect.").is_some_and(|id| wavcraft_core::effects::OUT_OF_V1.contains(&id));
     let diag_out = DIAGNOSTICS_COMMANDS.contains(&name) && !offered_in(release, Feature::Diagnostics);
-    !(release && effect_out) && !diag_out && tool_offered_in(release, name)
+    !(diag_out || (release && effect_out)) && tool_offered_in(release, name)
 }
